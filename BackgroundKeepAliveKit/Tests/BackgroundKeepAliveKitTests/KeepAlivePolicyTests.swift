@@ -40,8 +40,8 @@ final class KeepAlivePolicyTests: XCTestCase {
         let deadline = now.addingTimeInterval(360)
         let snoozeEnd = now.addingTimeInterval(900)
         XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: snoozeEnd), snoozeEnd)
-        XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: now), deadline)
-        XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: nil), deadline)
+        XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: now), deadline.addingTimeInterval(5))
+        XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: nil), deadline.addingTimeInterval(5))
     }
 
     func testAnActiveInterruptionCannotBeClearedByADataWake() {

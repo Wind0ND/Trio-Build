@@ -13,7 +13,10 @@ struct KeepAliveInterruptionState {
 
 struct KeepAliveReminderPolicy {
     static func fireDate(deadline: Date, snoozeUntil: Date?) -> Date {
-        max(deadline, snoozeUntil ?? deadline)
+        // A five-minute grid with about one minute of transport/storage latency can
+        // reach the six-minute boundary just before the next accepted sample commits.
+        // Only notification delivery gets this tolerance; freshness and recovery do not.
+        max(deadline.addingTimeInterval(5), snoozeUntil ?? deadline)
     }
     static func acknowledgementAfterSample(_ acknowledged: Date?, sample: Date?, now: Date) -> Date? {
         guard let acknowledged, acknowledged <= now,

@@ -8,7 +8,7 @@ Design: retain synchronous journal mutations and persistence. Queue only bounded
 
 - [ ] Add app bridge concurrency tests and neutral injection seam; run against synchronous diagnostic emission and observe lock-probe failure.
 - [ ] Queue diagnostics, rerun those tests plus alert navigation, reminder and diagnostics regressions; compile the app with Xcode26.5 on macOS.
-- [ ] Analyze fresh CGM alerts separately, apply only an evidenced correction, retain six-minute stale-data and dosing guards.
+- [ ] KeepAlive: retain six-minute stale-data/recovery and dosing guards; schedule notification atmax(deadline+5s,snoozeUntil) so the normal grid arriving1–2s after the boundary can replace it. Real gaps still notify at6m5s, and a longer snooze expires at its original time. Old-code replay tests failed as expected in46248149785 (28tests,2failures); PrivacyKit43passed.
 - [ ] Review exact diff, record real command exits/logs and remaining device limits. No TestFlight publication in this task unless requested.
 
 Execution: Codex inline. Independent worktree fix/journal-deadlock-cgm-20261129. Do not merge build40 or roll back the120h/144h policy. No speculative clinical changes.
