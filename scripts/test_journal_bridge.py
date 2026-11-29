@@ -26,6 +26,8 @@ assert bridge.count('import UIKit') == 1
 bridge = bridge.replace('import UIKit', 'enum UIApplication { static let protectedDataDidBecomeAvailableNotification = Notification.Name("test.protectedData") }')
 (root / 'Sources/JournalProbe/AlertJournalStore.swift').write_text(bridge, encoding='utf-8')
 (root / 'Sources/JournalProbe/DiagnosticEvents.swift').write_bytes((repo / 'Trio/Sources/Logger/Export/DiagnosticEvents.swift').read_bytes())
+identifiers = (repo / 'Trio/Sources/Models/NotificationIdentifiers.swift').read_text(encoding='utf-8').split('enum NotificationCategoryIdentifier')[0]
+(root / 'Sources/JournalProbe/NotificationIdentifiers.swift').write_text(identifiers, encoding='utf-8')
 tests = (repo / 'TrioTests/Logging/DiagnosticEventTests.swift').read_text(encoding='utf-8').split('@Suite("Diagnostic Event Tests", .serialized)')[0]
 assert 'struct HiroAlertJournalConcurrencyTests' in tests
 tests = tests.replace('@testable import Trio', '@testable import JournalProbe')
