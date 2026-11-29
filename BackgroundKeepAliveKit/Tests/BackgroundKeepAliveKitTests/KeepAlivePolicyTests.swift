@@ -3,6 +3,25 @@ import XCTest
 @testable import BackgroundKeepAliveKit
 
 final class KeepAlivePolicyTests: XCTestCase {
+    func testNextGridStoredTwoSecondsAfterStaleBoundaryCanCancelNotificationBeforeDelivery() {
+        let sample = Date(timeIntervalSince1970: 1_800_000_000)
+        let deadline = sample.addingTimeInterval(360)
+        let nextStored = deadline.addingTimeInterval(2)
+        var policy = KeepAlivePolicy()
+        XCTAssertTrue(policy.accept(sample, now: sample.addingTimeInterval(60)))
+        XCTAssertTrue(policy.isStale(now: deadline, interval: 360), "Six-minute freshness cutoff stays unchanged")
+        let fireDate = KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: nil)
+        XCTAssertGreaterThan(fireDate, nextStored, "Allow the normal grid write to replace the pending notification")
+        XCTAssertLessThanOrEqual(fireDate.timeIntervalSince(deadline), 5, "A real outage must still notify promptly")
+        XCTAssertTrue(policy.accept(sample.addingTimeInterval(300), now: nextStored))
+        XCTAssertFalse(policy.isStale(now: nextStored, interval: 360))
+    }
+
+    func testDeliveryToleranceDoesNotMoveARealOutageOrExtendGlobalSnooze() {
+        let deadline = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: nil), deadline.addingTimeInterval(5))
+        XCTAssertEqual(KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: deadline.addingTimeInterval(600)), deadline.addingTimeInterval(600))
+    }
     private let now = Date(timeIntervalSince1970: 10_000)
 
     func testForegroundRecoversMissingInterruptionEndAndRespectsOtherAudio() {
