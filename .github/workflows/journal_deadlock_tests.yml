@@ -1,0 +1,55 @@
+name: Alert journal deadlock regression
+on:
+  push:
+    branches: [fix/journal-deadlock-cgm-20261129]
+    paths:
+      - HiroExtensions/AlertJournalStore.swift
+      - TrioTests/Logging/DiagnosticEventTests.swift
+      - .github/workflows/journal_deadlock_tests.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  journal:
+    runs-on: macos-26
+    steps:
+      - run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: macOS-journal-deadlock-${{ github.sha }}
+          restore-keys: |
+            macOS-journal-deadlock-
+            macOS-loop-recovery-release-
+            macOS-dd-
+      - run: python3 scripts/apply_zh_hans.py
+      - name: Run real journal bridge concurrency tests
+        run: |
+          set -o pipefail
+          xcodebuild test -workspace Trio.xcworkspace -scheme 'Trio Tests' \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -only-testing:TrioTests/HiroAlertJournalConcurrencyTests \
+            -resultBundlePath "$RUNNER_TEMP/journal.xcresult" \
+            -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
+            -parallel-testing-enabled NO -skipPackagePluginValidation -skipMacroValidation \
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY='-' CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM='' \
+            PROVISIONING_PROFILE_SPECIFIER='' 2>&1 | tee journal-tests.log
+      - name: Export actual test summary
+        if: always()
+        run: xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/journal.xcresult" > journal-summary.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: journal-test-evidence
+          path: |
+            journal-tests.log
+            journal-summary.json
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: macOS-journal-deadlock-${{ github.sha }}

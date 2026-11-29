@@ -1,7 +1,74 @@
 import Foundation
 import Testing
+import XCTest
+import PrivacyKit
 
 @testable import Trio
+
+@Suite("Alert journal lock ordering", .serialized) struct HiroAlertJournalConcurrencyTests {
+    private final class DiagnosticProbe: @unchecked Sendable {
+        let repository: AlertJournalRepository
+        let expectation: XCTestExpectation
+        private let lock = NSLock()
+        private var captured: [(String, Bool)] = []
+        init(repository: AlertJournalRepository, expectedCount: Int) {
+            self.repository = repository
+            expectation = XCTestExpectation(description: "Journal diagnostics emitted")
+            expectation.expectedFulfillmentCount = expectedCount
+        }
+        func record(feature: String, stage: String, outcome: String) {
+            // Model SwiftUI's callback reading the journal on another thread.
+            // A timeout breaks the old lock cycle so the regression test itself cannot hang.
+            let readFinished = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                _ = self.repository.unavailable
+                readFinished.signal()
+            }
+            let unlocked = readFinished.wait(timeout: .now() + 0.5) == .success
+            lock.lock(); captured.append(("\(feature).\(stage).\(outcome)", unlocked)); lock.unlock()
+            expectation.fulfill()
+        }
+        var events: [(String, Bool)] { lock.lock(); defer { lock.unlock() }; return captured }
+    }
+
+    @MainActor @Test("Diagnostic callbacks can read the journal without waiting on its mutation lock")
+    func diagnosticLockOrder() async {
+        let repository = AlertJournalRepository(read: { nil }, write: { _ in })
+        let probe = DiagnosticProbe(repository: repository, expectedCount: 3)
+        let journal = HiroAlertJournal(repository: repository, diagnosticRecorder: probe.record)
+        let entry = JournalAlert(source: "test", kind: "lock-order", title: "", body: "", issuedAt: Date())
+        await Task.detached {
+            journal.issue(entry)
+            journal.issue(entry) // Existing occurrence must not duplicate its diagnostic.
+            journal.triggered(id: entry.id)
+            journal.resolve(source: entry.source, kind: entry.kind)
+        }.value
+        #expect(await XCTWaiter.fulfillment(of: [probe.expectation], timeout: 5) == .completed)
+        #expect(probe.events.map { $0.0 } == ["alerts.plan.scheduled", "alerts.trigger.fired", "alerts.cancel.cancelled"])
+        #expect(probe.events.allSatisfy { $0.1 }, "Diagnostic emission must not hold the journal lock")
+        #expect(journal.recent().first?.resolvedAt != nil)
+    }
+
+    @MainActor @Test("Protected-data retry preserves queued alerts and emits their diagnostics outside the lock")
+    func protectedDataRetry() async {
+        var accessible = false
+        let repository = AlertJournalRepository(read: {
+            guard accessible else { throw CocoaError(.fileReadNoPermission) }
+            return nil
+        }, write: { _ in })
+        let probe = DiagnosticProbe(repository: repository, expectedCount: 1)
+        let journal = HiroAlertJournal(repository: repository, diagnosticRecorder: probe.record)
+        let entry = JournalAlert(source: "test", kind: "retry", title: "", body: "", issuedAt: Date())
+        journal.issue(entry)
+        #expect(probe.events.isEmpty)
+        accessible = true
+        repository.retry()
+        #expect(await XCTWaiter.fulfillment(of: [probe.expectation], timeout: 5) == .completed)
+        #expect(probe.events.map { $0.0 } == ["alerts.plan.scheduled"])
+        #expect(probe.events.allSatisfy { $0.1 }, "Retry must not emit diagnostics under the journal lock")
+        #expect(journal.recent().contains { $0.id == entry.id })
+    }
+}
 
 @Suite("Diagnostic Event Tests", .serialized) struct DiagnosticEventTests {
     private static func defaults() -> UserDefaults {

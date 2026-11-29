@@ -9,14 +9,22 @@ final class HiroAlertJournal: @unchecked Sendable {
     static let changed = Notification.Name("com.hiro.alertJournal.changed")
     static let occurrenceKey = AlertUserInfoKey.occurrence.rawValue
     private let repository: AlertJournalRepository
+    private let diagnosticRecorder: (String, String, String) -> Void
     private var observer: NSObjectProtocol?
     var unavailable: Bool { repository.unavailable }
 
-    private init() {
+    init(repository: AlertJournalRepository, diagnosticRecorder: @escaping (String, String, String) -> Void = {
+        DiagnosticEventStore.shared.record(feature: $0, stage: $1, outcome: $2)
+    }) {
+        self.repository = repository
+        self.diagnosticRecorder = diagnosticRecorder
+    }
+
+    private convenience init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("HiroExtensions", isDirectory: true)
         let url = folder.appendingPathComponent("alert-journal.json")
-        repository = AlertJournalRepository(read: {
+        self.init(repository: AlertJournalRepository(read: {
             do { return try Data(contentsOf: url) }
             catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { return nil }
         }, write: { data in
@@ -24,7 +32,7 @@ final class HiroAlertJournal: @unchecked Sendable {
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             var excluded = URLResourceValues(); excluded.isExcludedFromBackup = true
             var target = url; try target.setResourceValues(excluded)
-        })
+        }))
         observer = Foundation.NotificationCenter.default.addObserver(
             forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.repository.retry(); self?.notify() }
@@ -37,14 +45,14 @@ final class HiroAlertJournal: @unchecked Sendable {
             let existed = $0.entries.contains { $0.id == entry.id }
             $0.issue(entry, now: now)
             if !existed && $0.entries.contains(where: { $0.id == entry.id }) {
-                DiagnosticEventStore.shared.record(feature: "alerts", stage: "plan", outcome: "scheduled")
+                self.recordDiagnostic(feature: "alerts", stage: "plan", outcome: "scheduled")
             }
         }
     }
     func triggered(id: UUID, at date: Date = Date(), delivered: Bool = false) {
         update {
             if $0.markTriggered(id: id, at: date, delivered: delivered) {
-                DiagnosticEventStore.shared.record(feature: "alerts", stage: delivered ? "delivery" : "trigger",
+                self.recordDiagnostic(feature: "alerts", stage: delivered ? "delivery" : "trigger",
                                                   outcome: delivered ? "delivered" : "fired")
             }
         }
@@ -65,7 +73,7 @@ final class HiroAlertJournal: @unchecked Sendable {
         let now = Date(); update {
             let before = $0.entries
             $0.resolve(source: source, kind: kind, at: now)
-            if before != $0.entries { DiagnosticEventStore.shared.record(feature: "alerts", stage: "cancel", outcome: "cancelled") }
+            if before != $0.entries { self.recordDiagnostic(feature: "alerts", stage: "cancel", outcome: "cancelled") }
         }
     }
     func dataInterruption(deadline: Date?, deliveredAt: Date? = nil) {
@@ -77,7 +85,7 @@ final class HiroAlertJournal: @unchecked Sendable {
             }
             if let exact {
                 if let deliveredAt, journal.markTriggered(id: exact.id, at: deliveredAt, delivered: true) {
-                    DiagnosticEventStore.shared.record(feature: "alerts", stage: "delivery", outcome: "delivered")
+                    self.recordDiagnostic(feature: "alerts", stage: "delivery", outcome: "delivered")
                 }
                 return
             }
@@ -91,7 +99,7 @@ final class HiroAlertJournal: @unchecked Sendable {
                 issuedAt: deadline)
             journal.issue(entry, now: now)
             if let deliveredAt, journal.markTriggered(id: entry.id, at: deliveredAt, delivered: true) {
-                DiagnosticEventStore.shared.record(feature: "alerts", stage: "delivery", outcome: "delivered")
+                self.recordDiagnostic(feature: "alerts", stage: "delivery", outcome: "delivered")
             }
         }
     }
@@ -107,5 +115,8 @@ final class HiroAlertJournal: @unchecked Sendable {
     }
     private func notify() {
         DispatchQueue.main.async { Foundation.NotificationCenter.default.post(name: Self.changed, object: nil) }
+    }
+    private func recordDiagnostic(feature: String, stage: String, outcome: String) {
+        diagnosticRecorder(feature, stage, outcome)
     }
 }
