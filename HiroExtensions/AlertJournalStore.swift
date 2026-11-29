@@ -117,6 +117,11 @@ final class HiroAlertJournal: @unchecked Sendable {
         DispatchQueue.main.async { Foundation.NotificationCenter.default.post(name: Self.changed, object: nil) }
     }
     private func recordDiagnostic(feature: String, stage: String, outcome: String) {
-        diagnosticRecorder(feature, stage, outcome)
+        // Repository mutations (including protected-data retries) hold its lock.
+        // UserDefaults diagnostics synchronously notify SwiftUI: emitting here
+        // can invert that lock against SwiftUI's main-thread update lock.
+        DispatchQueue.main.async {
+            self.diagnosticRecorder(feature, stage, outcome)
+        }
     }
 }

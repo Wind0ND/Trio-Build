@@ -9,10 +9,28 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   journal:
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
+      - name: Await predecessor build cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/46247912108'
+          for attempt in range(30):
+              request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  run = json.load(response)
+              print('Predecessor build:', run['status'], flush=True)
+              if run['status'] == 'completed':
+                  break
+              time.sleep(30)
+          PY
       - run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
       - uses: actions/checkout@v5
         with:
@@ -26,12 +44,12 @@ jobs:
             macOS-loop-recovery-release-
             macOS-dd-
       - run: python3 scripts/apply_zh_hans.py
-      - name: Run real journal bridge concurrency tests
+      - name: Run app and journal concurrency regressions
         run: |
           set -o pipefail
           xcodebuild test -workspace Trio.xcworkspace -scheme 'Trio Tests' \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
-            -only-testing:TrioTests/HiroAlertJournalConcurrencyTests \
+            -only-testing:TrioTests \
             -resultBundlePath "$RUNNER_TEMP/journal.xcresult" \
             -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
             -parallel-testing-enabled NO -skipPackagePluginValidation -skipMacroValidation \
@@ -41,6 +59,9 @@ jobs:
       - name: Export actual test summary
         if: always()
         run: xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/journal.xcresult" > journal-summary.json
+      - name: Require executed app tests
+        run: |
+          python3 -c 'import json; r=json.load(open("journal-summary.json")); print(r); assert r["totalTestCount"] >= 1000; assert r["failedTests"] == 0'
       - uses: actions/upload-artifact@v6
         if: always()
         with:
