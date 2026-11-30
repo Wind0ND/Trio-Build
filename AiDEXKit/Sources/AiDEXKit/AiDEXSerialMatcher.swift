@@ -21,7 +21,8 @@ public struct AiDEXSerialMatcher: Equatable, Sendable {
     /// A system-connected candidate is selected only when its full sensor name
     /// matches uniquely. Missing names and ambiguous matches keep discovery open.
     func uniqueMatchingIndex(in localNames: [String?]) -> Int? {
-        nil
+        let indices = localNames.indices.filter { matches(localName: localNames[$0]) }
+        return indices.count == 1 ? indices[0] : nil
     }
 
     /// Trims surrounding whitespace and case-folds. A serial pasted together

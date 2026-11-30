@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreBluetooth
 import Foundation
+import UIKit
 
 public enum AiDEXNativeConnectionState: String, Codable, Sendable {
     case stopped, scanning, connecting, authenticating, waitingForData, receiving, disconnected
@@ -75,10 +76,14 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             CBCentralManagerOptionRestoreIdentifierKey: "hiro.aidex.native",
             CBCentralManagerOptionShowPowerAlertKey: false
         ])
+        for name in [UIApplication.didBecomeActiveNotification, UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(discoveryVisibilityChanged), name: name, object: nil)
+        }
     }
 
     public func stop() {
         running = false
+        NotificationCenter.default.removeObserver(self)
         generation = UUID()
         watchdog?.cancel(); reconnectTask?.cancel(); pollTask?.cancel()
         central?.stopScan()
@@ -132,14 +137,34 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     }
 
     private func connectSelected() {
-        guard running, !blocked, let central, central.state == .poweredOn else { return }
+        guard running, !blocked, peripheral == nil, let central, central.state == .poweredOn else { return }
         reconnectTask?.cancel()
         if let selectedID, let known = central.retrievePeripherals(withIdentifiers: [selectedID]).first {
             connect(known)
-        } else {
-            setState(.scanning)
-            central.scanForPeripherals(withServices: Self.services, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+            return
         }
+
+        // A sensor already connected to iOS need not advertise again. Its cached
+        // name only nominates a candidate; existing DIS/auth/data checks still apply.
+        var seen = Set<UUID>()
+        let connected = central.retrieveConnectedPeripherals(withServices: Self.services)
+            .filter { seen.insert($0.identifier).inserted }
+        if let index = matcher.uniqueMatchingIndex(in: connected.map(\.name)) {
+            connect(connected[index])
+            return
+        }
+
+        setState(.scanning)
+        // AiDEX may omit service UUIDs from advertisements. iOS background
+        // discovery requires explicit services; foreground setup scans all names.
+        let services = UIApplication.shared.applicationState == .background ? Self.services : nil
+        central.scanForPeripherals(withServices: services, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+    }
+
+    @objc private func discoveryVisibilityChanged() {
+        guard running, peripheral == nil else { return }
+        central?.stopScan()
+        connectSelected()
     }
 
     private func connect(_ device: CBPeripheral) {
@@ -400,7 +425,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
                                            advertisementData: [String: Any], rssi RSSI: NSNumber) {
         MainActor.assumeIsolated {
             guard central === self.central, running, self.peripheral == nil,
-                  matcher.matches(localName: advertisementData[CBAdvertisementDataLocalNameKey] as? String) else { return }
+                  matcher.matches(localName: (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name) else { return }
             connect(peripheral)
         }
     }

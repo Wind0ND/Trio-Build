@@ -8,6 +8,9 @@ with a normal MicroTech device-catalog entry.
 ## Native connection
 
 - Select each sensor by its own scanned/entered serial, never a hardcoded name.
+- Discover a uniquely matching system-connected sensor before scanning; initial
+  foreground discovery also handles advertisements without service UUIDs. Names
+  nominate candidates only; serial/authentication/sample validation is retained.
 - F001 challenge / PAIR, CRC8-checked F002 BOND, sensor-specific AES-CFB128.
 - CRC16-checked native notifications and connected broadcast responses.
 - Validated device session time and a durable minute watermark; no repeated,

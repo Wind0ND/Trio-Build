@@ -16,6 +16,13 @@ only after official activation. This supports investigating activation-time
 pairing/bonding; settings visibility alone does not establish whether the sensor
 advertised beforehand, nor expose the application's PAIR credential.
 
+The later screenshot's `notFound` outcome is generated only while the probe is
+still scanning, after 45 seconds measured from scan start. It therefore reports
+no matching advertisement name in that window; it cannot diagnose rejection by
+F001/F002 because the probe never connects or authenticates. The earlier matched
+state was during warmup. Do not merge these attempts into a claimed post-warmup
+authenticated connection without readings.
+
 ## Public implementation evidence (checked 2026-11-30)
 
 - [Arrow36's reader](https://github.com/Arrow36/aidex-x-linx-ble-reader)
