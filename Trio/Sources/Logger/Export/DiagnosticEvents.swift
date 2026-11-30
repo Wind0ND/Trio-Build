@@ -63,7 +63,7 @@ enum DiagnosticEventContract {
             stages: [
                 "scan",
                 "match",
-                "reading"
+                "reading", "connection", "authentication", "clock", "forwarding"
             ],
             outcomes: [
                 "started",
@@ -76,7 +76,7 @@ enum DiagnosticEventContract {
                 "present",
                 "unsupported_frame",
                 "checksum_mismatch",
-                "reading_unavailable"
+                "reading_unavailable", "connecting", "connected", "disconnected", "succeeded", "failed", "rejected", "submitted"
             ]
         ),
         "sibionics": Feature(

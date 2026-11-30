@@ -34,7 +34,7 @@ final class AiDEXDiagnosticEventTests: XCTestCase {
     func testOnlyTheSmallFiniteSetsAreExposed() {
         XCTAssertEqual(
             Set(AiDEXDiagnosticEvent.Stage.allCases.map(\.rawValue)),
-            Set(["match", "reading", "scan"])
+            Set(["match", "reading", "scan", "connection", "authentication", "clock", "forwarding"])
         )
         XCTAssertEqual(
             Set(AiDEXDiagnosticEvent.Outcome.allCases.map(\.rawValue)),
@@ -49,7 +49,8 @@ final class AiDEXDiagnosticEventTests: XCTestCase {
                 "reading_unavailable",
                 "started",
                 "unavailable",
-                "unsupported_frame"
+                "unsupported_frame",
+                "connecting", "connected", "disconnected", "succeeded", "failed", "rejected", "submitted"
             ])
         )
     }

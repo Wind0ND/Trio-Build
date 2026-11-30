@@ -21,7 +21,8 @@ import UIKit
         "AccuChekCgmManager": "AccuChek",
         "EversenseCGMManager": "EversenseKit",
         "SyaiCGMManager": "SyaiCGMManager",
-        "OttaiCGMManager": "OttaiCGMManager"
+        "OttaiCGMManager": "OttaiCGMManager",
+        "HiroAiDEXCGMManager": "AiDEXCGMManager"
     ]
 
     // MARK: - Integrity

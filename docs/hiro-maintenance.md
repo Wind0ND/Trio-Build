@@ -4,7 +4,7 @@
 
 当前官方同步点：nightscout/Trio dev `4df4e806bda36f76cc9c6ea716506e4864d4a72f`（1.0.2.100）；同步前 hiro42：`56425e0df065fbaa3fb2734644276766234b0375`。
 
-自有模块以 `HiroExtensions`、`HiroBranding`、`HiroLoggingKit`、`OttaiKit`、`AiDEXKit`、`SiBionicsKit`、`CGMSetupKit`、`BackgroundKeepAliveKit`、`PrivacyKit` 及移宇 `MedtrumKit` 定制代码为独立维护对象。此次同步前后的上述既有目录内容相同，新增日志策略单独维护。
+自有模块以 `HiroExtensions`、`HiroBranding`、`HiroLoggingKit`、`OttaiKit`、`AiDEXKit`、`SiBionicsKit`、`CGMSetupKit`、`BackgroundKeepAliveKit`、`PrivacyKit` 及移宇 `MedtrumKit` 定制代码为独立维护对象。上游合并阶段保留既有目录；之后用户另行要求 AiDEX X 正式直连，新增原生协议/连接归 AiDEXKit，宿主适配位于 `Trio/Sources/APS/CGM/AiDEX`，在设备目录与统一诊断处接入。个人传感器序列号不得写死。其他既有模块不因 AiDEX 接入改写，日志策略单独维护。
 
 共享接入点的合并必须人工核对：APS执行上下文/延期脉冲及取消保护、CGM真实/模拟数据归属、App后台与恢复入口、警报occurrence/静默例外/历史锁顺序、实时活动隐私、外部剂量持久化、工程目标与本地包依赖。官方治疗配置由官方模块维护，自有接入仅保留必要适配。
 

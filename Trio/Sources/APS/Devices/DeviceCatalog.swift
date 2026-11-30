@@ -46,6 +46,7 @@ enum DeviceManufacturer: CaseIterable {
     case insulet
     case medtronic
     case medtrum
+    case microtech
     case roche
     case senseonics
     case sooil
@@ -62,6 +63,7 @@ enum DeviceManufacturer: CaseIterable {
         case .insulet: return "Insulet"
         case .medtronic: return "Medtronic"
         case .medtrum: return "Medtrum"
+        case .microtech: return "MicroTech"
         case .roche: return "Roche"
         case .senseonics: return "Senseonics"
         case .sooil: return "SOOIL"
@@ -439,6 +441,13 @@ extension DeviceCatalog {
             name: "Ottai",
             supportedModels: ["M8"],
             icon: .uiBundle(identifier: "org.loopkit.OttaiKitUI", asset: "ottaiSensor")
+        ),
+
+        CGMCatalogEntry(
+            .managed(HiroAiDEXCGMManager.self, id: "AiDEXCGMManager"),
+            manufacturer: .microtech,
+            name: "AiDEX X",
+            supportedModels: ["GX-01S"]
         ),
 
         CGMCatalogEntry(.native(.nightscout), manufacturer: .otherSources, icon: .trio(asset: "owl")),

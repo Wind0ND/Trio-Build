@@ -107,6 +107,19 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private func setState(_ next: AiDEXNativeConnectionState) {
         guard state != next else { return }
         state = next
+        switch next {
+        case .scanning: AiDEXDiagnosticEvent.record(.scan, .started)
+        case .connecting: AiDEXDiagnosticEvent.record(.connection, .connecting)
+        case .authenticating: AiDEXDiagnosticEvent.record(.authentication, .started)
+        case .waitingForData: AiDEXDiagnosticEvent.record(.authentication, .succeeded)
+        case .receiving: AiDEXDiagnosticEvent.record(.reading, .present)
+        case .disconnected: AiDEXDiagnosticEvent.record(.connection, .disconnected)
+        case .bluetoothUnavailable: AiDEXDiagnosticEvent.record(.connection, .unavailable)
+        case .unsupported: AiDEXDiagnosticEvent.record(.connection, .unsupportedFrame)
+        case .authenticationFailed: AiDEXDiagnosticEvent.record(.authentication, .failed)
+        case .invalidData: AiDEXDiagnosticEvent.record(.reading, .checksumMismatch)
+        case .stopped: AiDEXDiagnosticEvent.record(.connection, .cancelled)
+        }
         onEvent?(.state(next))
     }
 
@@ -144,17 +157,25 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         watchdog?.cancel()
         let token = generation
         watchdog = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 40_000_000_000)
+            let timeout: UInt64 = self?.sessionKey == nil ? 40_000_000_000 : 6_000_000_000
+            try? await Task.sleep(nanoseconds: timeout)
             guard !Task.isCancelled, let self, self.generation == token, self.running else { return }
             if self.sessionKey == nil { self.fail(.authenticationFailed, block: true) }
-            else if self.pendingCommand != nil { self.fail(.disconnected, block: false) }
+            else if let opcode = self.pendingCommand {
+                self.pendingCommand = nil
+                if opcode == 0 { self.beginStreamingCommands() }
+                else if opcode == 0x21, self.startDate == nil { self.fail(.unsupported, block: true) }
+                else { self.sendNextCommand() } // optional metadata/control replies never refresh a reading
+            }
         }
     }
 
     private func fail(_ reason: AiDEXNativeConnectionState, block: Bool) {
         blocked = block
-        setState(reason)
         watchdog?.cancel(); pollTask?.cancel()
+        generation = UUID()
+        resetLink()
+        setState(reason)
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
     }
 
@@ -272,8 +293,16 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     private func receivedResponse(_ encrypted: Data) {
         guard let sessionKey,
-              let plain = AiDEXNativeCrypto.decrypt(encrypted, key: sessionKey, iv: material.iv),
-              AiDEXNativeProtocol.validResponse(plain) else { setState(.invalidData); return }
+              let plain = AiDEXNativeCrypto.decrypt(encrypted, key: sessionKey, iv: material.iv) else { return }
+        // Some firmware ACKs optional device-info / push-mode requests without a CRC.
+        // These ACKs advance only the control queue and can never create a glucose sample.
+        if plain.count == 2, let opcode = plain.first, opcode == pendingCommand, [0x10,0x34].contains(opcode) {
+            pendingCommand = nil
+            watchdog?.cancel()
+            sendNextCommand()
+            return
+        }
+        guard AiDEXNativeProtocol.validResponse(plain) else { setState(.invalidData); return }
         let opcode = plain[plain.startIndex]
         let bytes = [UInt8](plain)
         if bytes[1] == 0 {
@@ -289,13 +318,14 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     }
 
     private func deliver(_ reading: AiDEXNativeReading) {
-        guard startDate != nil else { return }
+        guard running, !blocked, sessionKey != nil, startDate != nil else { return }
         if !credentialPublished, let pairKey, let peripheral {
             savedPairKey = pairKey
             selectedID = peripheral.identifier
             credentialPublished = true
             onEvent?(.validatedCredential(pairKey: pairKey, peripheralID: peripheral.identifier))
         }
+        guard running, !blocked, sessionKey != nil else { return }
         setState(.receiving)
         onEvent?(.reading(reading, receivedAt: Date()))
     }
@@ -341,7 +371,14 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         MainActor.assumeIsolated {
             guard central === self.central, running else { return }
             if central.state == .poweredOn { connectSelected() }
-            else { watchdog?.cancel(); pollTask?.cancel(); setState(.bluetoothUnavailable) }
+            else {
+                generation = UUID()
+                watchdog?.cancel(); pollTask?.cancel(); reconnectTask?.cancel()
+                peripheral?.delegate = nil
+                peripheral = nil
+                resetLink()
+                setState(.bluetoothUnavailable)
+            }
         }
     }
 
@@ -400,7 +437,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
-            guard peripheral === self.peripheral, running else { return }
+            guard peripheral === self.peripheral, running, !blocked else { return }
             guard error == nil, let services = peripheral.services, !services.isEmpty else { fail(.unsupported, block: true); return }
             outstandingServices = Set(services.map(\.uuid))
             for service in services {
@@ -411,7 +448,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
-            guard peripheral === self.peripheral, running else { return }
+            guard peripheral === self.peripheral, running, !blocked else { return }
             guard error == nil else { fail(.unsupported, block: true); return }
             for characteristic in service.characteristics ?? [] { characteristics[characteristic.uuid] = characteristic }
             outstandingServices.remove(service.uuid)
@@ -421,7 +458,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            guard peripheral === self.peripheral, running else { return }
+            guard peripheral === self.peripheral, running, !blocked,
+                  characteristics[characteristic.uuid] === characteristic else { return }
             guard error == nil, characteristic.isNotifying, notificationQueue.first === characteristic else { fail(.authenticationFailed, block: true); return }
             notificationQueue.removeFirst()
             enableNextNotification()
@@ -430,14 +468,16 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            guard peripheral === self.peripheral, running else { return }
+            guard peripheral === self.peripheral, running, !blocked,
+                  characteristics[characteristic.uuid] === characteristic else { return }
             handleValue(characteristic, error: error)
         }
     }
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            guard peripheral === self.peripheral, running else { return }
+            guard peripheral === self.peripheral, running, !blocked,
+                  characteristics[characteristic.uuid] === characteristic else { return }
             if error != nil { fail(.authenticationFailed, block: true) }
         }
     }

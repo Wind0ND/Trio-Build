@@ -1,10 +1,26 @@
 # AiDEXKit
 
-An independent, display-only Swift package for a first-pass AiDEX foreground
-probe in Trio. It is not a CGM driver and is not part of `DeviceCatalog`, any
-enabled CGM source, persistence, Nightscout, alerts or loop input.
+Independent AiDEX protocol and Bluetooth support. The original foreground probe
+remains display-only. A separate native connection is used by hiro's LoopKit
+adapter (`Trio/Sources/APS/CGM/AiDEX`) for an already-activated AiDEX X sensor,
+with a normal MicroTech device-catalog entry.
 
-## What it does
+## Native connection
+
+- Select each sensor by its own scanned/entered serial, never a hardcoded name.
+- F001 challenge / PAIR, CRC8-checked F002 BOND, sensor-specific AES-CFB128.
+- CRC16-checked native notifications and connected broadcast responses.
+- Validated device session time and a durable minute watermark; no repeated,
+  regressing, future or stale sample is refreshed into a new reading.
+- CoreBluetooth restoration and push notifications for background operation.
+  Exact firmware acceptance and sustained background delivery require device
+  verification; simulator results do not establish either.
+- No activation, reset, unpair, calibration, raw-current conversion or lifetime
+  writes. Host freshness checks and alerts remain enabled.
+- Per-sensor authentication credentials are held in the host Keychain. Only
+  finite state transitions are added to diagnostics.
+
+## Original foreground probe
 
 - Accepts the sensor serial from a box code, photo, or manual entry. The serial
   stays in the active view and session.
@@ -37,10 +53,10 @@ implementation written from the documented layout.
 ## Limits
 
 - Exact domestic firmware behavior remains unverified.
-- There is no Apple SDK or Swift compiler in the Windows verification
-  environment, so the package tests are provided but could not be executed
-  there.
-- This is an experimental display-only probe. It must never be used for dosing.
+- Windows has no Apple SDK. Actual package and iOS compilation checks run in
+  macOS CI, with evidence separate from physical-device validation.
+- The original foreground probe remains display-only and never replaces the
+  configured CGM. The separate native adapter owns formal input.
 
 ## Tests
 

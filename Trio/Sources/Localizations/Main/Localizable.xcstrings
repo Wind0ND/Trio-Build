@@ -1,6 +1,281 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Connect an activated AiDEX X sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接已激活的 AiDEX X 传感器"
+          }
+        }
+      }
+    },
+    "Activate and warm up the sensor in the official app first. This connection keeps the current session and does not reset or activate it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在官方 App 中激活传感器并完成预热。此连接保留当前会话，不会重置或重新激活传感器。"
+          }
+        }
+      }
+    },
+    "Choose another sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他传感器"
+          }
+        }
+      }
+    },
+    "Scan or enter this sensor's serial. Each replacement sensor is configured separately." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描或输入当前传感器的序列号。更换后需单独配置新的传感器。"
+          }
+        }
+      }
+    },
+    "Enter a valid ten-character AiDEX X serial." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入有效的十位 AiDEX X 序列号。"
+          }
+        }
+      }
+    },
+    "Connect sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接传感器"
+          }
+        }
+      }
+    },
+    "Sensor reading time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器读数时间"
+          }
+        }
+      }
+    },
+    "Use as CGM source" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用作血糖来源"
+          }
+        }
+      }
+    },
+    "Only validated, current readings are sent to Trio. Existing closed-loop freshness checks and alerts remain active." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅将通过校验的当前读数传给 Trio。保留现有闭环数据时效校验和警报。"
+          }
+        }
+      }
+    },
+    "Retry connection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新连接"
+          }
+        }
+      }
+    },
+    "No recent sensor reading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无近期传感器读数"
+          }
+        }
+      }
+    },
+    "Remove this sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除此传感器"
+          }
+        }
+      }
+    },
+    "To use a replacement, remove this CGM source and add the new sensor by its own serial. Removing it here does not reset the sensor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换时，先移除此血糖来源，再用新传感器的序列号重新添加。在此移除不会重置传感器。"
+          }
+        }
+      }
+    },
+    "Remove this sensor?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除此传感器？"
+          }
+        }
+      }
+    },
+    "Sensor session time changed. Add the correct sensor again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器会话时间发生变化。请重新添加正确的传感器。"
+          }
+        }
+      }
+    },
+    "Not connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接"
+          }
+        }
+      }
+    },
+    "Searching for the selected sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜索选定的传感器"
+          }
+        }
+      }
+    },
+    "Authenticating sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在验证传感器"
+          }
+        }
+      }
+    },
+    "Waiting for a valid sensor reading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待有效的传感器读数"
+          }
+        }
+      }
+    },
+    "Receiving sensor readings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在接收传感器读数"
+          }
+        }
+      }
+    },
+    "Disconnected. Reconnecting to the selected sensor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接已断开，正在重新连接选定的传感器。"
+          }
+        }
+      }
+    },
+    "Bluetooth is unavailable. Check permission and Bluetooth settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蓝牙不可用。请检查蓝牙权限和系统蓝牙设置。"
+          }
+        }
+      }
+    },
+    "Unsupported sensor protocol or unavailable session time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持此传感器协议，或无法获取会话时间。"
+          }
+        }
+      }
+    },
+    "Sensor authentication failed. Keep the existing sensor session and export diagnostics." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器认证失败。请保留现有传感器会话并导出诊断日志。"
+          }
+        }
+      }
+    },
+    "Sensor data failed validation. Waiting for a valid reading." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器数据未通过校验，正在等待有效读数。"
+          }
+        }
+      }
+    },
     "" : {
       "localizations" : {
         "bg" : {

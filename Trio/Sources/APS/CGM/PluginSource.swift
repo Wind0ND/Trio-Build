@@ -328,6 +328,10 @@ extension PluginSource: CGMManagerDelegate {
                 sensorActivatedAt = cgmTransmitterManager.state.activatedAt
                 sensorStartDate = cgmTransmitterManager.state.activatedAt
                 sensorTransmitterID = cgmTransmitterManager.state.mac
+            } else if let cgmTransmitterManager = cgmManager as? HiroAiDEXCGMManager {
+                sensorActivatedAt = cgmTransmitterManager.sensorStartedAt
+                sensorStartDate = cgmTransmitterManager.sensorStartedAt
+                sensorTransmitterID = nil
             } else if let cgmTransmitterManager = cgmManager as? SyaiKit.SyaiCGMManager {
                 sensorActivatedAt = cgmTransmitterManager.state.activatedAt
                 sensorStartDate = cgmTransmitterManager.state.activatedAt

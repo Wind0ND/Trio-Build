@@ -1,5 +1,18 @@
 # Third-party notices
 
+## Native GATT protocol evidence
+
+The native implementation was independently written from protocol descriptions
+and standard cryptographic algorithms. No GPL/unlicensed source was copied or
+ported from the reference implementations:
+
+- [ctqvva/JugglucoNG native AiDEX protocol](https://github.com/ctqvva/JugglucoNG/tree/82bc2fb7823be5dbce69c1f98c5d5a406112646c/Common/src/main/java/tk/glucodata/drivers/aidex/native),
+  commit 82bc2fb7823be5dbce69c1f98c5d5a406112646c.
+- The locally archived iGlucco protocol research in this project.
+
+AES-CFB128 vectors are from NIST SP 800-38A F.3. MD5 challenge/IV derivation
+follows the existing sensor protocol.
+
 ## AiDEX advertisement protocol reference
 
 The advertisement layout and checksum behavior were implemented from the public

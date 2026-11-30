@@ -13,6 +13,10 @@ public enum AiDEXDiagnosticEvent {
         case scan
         case match
         case reading
+        case connection
+        case authentication
+        case clock
+        case forwarding
     }
 
     public enum Outcome: String, CaseIterable, Sendable {
@@ -27,6 +31,7 @@ public enum AiDEXDiagnosticEvent {
         case unsupportedFrame = "unsupported_frame"
         case checksumMismatch = "checksum_mismatch"
         case readingUnavailable = "reading_unavailable"
+        case connecting, connected, disconnected, succeeded, failed, rejected, submitted
     }
 
     public static func record(

@@ -1,4 +1,6 @@
 import Foundation
+import AiDEXKit
+import LoopKit
 import LoopKitUI
 import Testing
 @testable import Trio
@@ -27,4 +29,66 @@ struct AiDEXCGMIntegrationTests {
         #expect(!first.cgmManagerStatus.hasValidSensorSession)
         #expect(!second.cgmManagerStatus.hasValidSensorSession)
     }
+
+    @MainActor @Test("Actual adapter forwards current samples once, preserves their dates and blocks a changed session clock")
+    func forwardingAndRestore() async throws {
+        let now = Date()
+        let start = now.addingTimeInterval(-5_460)
+        let delegate = AiDEXTestDelegate()
+        let queue = DispatchQueue(label: "AiDEXIntegrationTest.delegate")
+        let manager = try #require(HiroAiDEXCGMManager(serial: "TEST000001"))
+        manager.delegateQueue = queue
+        manager.cgmManagerDelegate = delegate
+        manager.ingestNativeEvent(.state(.waitingForData))
+        manager.ingestNativeEvent(.sessionStart(start))
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 90, glucoseMgdL: 123), receivedAt: now))
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 90, glucoseMgdL: 124), receivedAt: now))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in queue.async { continuation.resume() } }
+        #expect(delegate.samples.count == 1)
+        #expect(delegate.samples.first?.date == start.addingTimeInterval(5_400))
+        #expect(delegate.samples.first?.isDisplayOnly == false)
+        #expect(manager.cgmManagerStatus.hasValidSensorSession)
+
+        let restored = try #require(HiroAiDEXCGMManager(rawState: manager.rawState))
+        restored.delegateQueue = queue
+        restored.cgmManagerDelegate = delegate
+        restored.ingestNativeEvent(.state(.waitingForData))
+        restored.ingestNativeEvent(.sessionStart(start))
+        restored.ingestNativeEvent(.reading(.init(elapsedMinutes: 90, glucoseMgdL: 123), receivedAt: now))
+        restored.ingestNativeEvent(.reading(.init(elapsedMinutes: 91, glucoseMgdL: 125), receivedAt: now))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in queue.async { continuation.resume() } }
+        #expect(delegate.samples.count == 2)
+        #expect(delegate.samples.last?.date == now)
+        #expect(restored.rawState["lastAcceptedMinute"] as? Int == 91)
+        restored.ingestNativeEvent(.sessionStart(start.addingTimeInterval(3_600)))
+        restored.ingestNativeEvent(.reading(.init(elapsedMinutes: 92, glucoseMgdL: 126), receivedAt: now))
+        #expect(restored.isInoperable)
+        #expect(!restored.cgmManagerStatus.hasValidSensorSession)
+        #expect(restored.rawState["lastAcceptedMinute"] as? Int == 91)
+        manager.cgmManagerDelegate = nil
+        restored.cgmManagerDelegate = nil
+    }
+}
+
+private final class AiDEXTestDelegate: CGMManagerDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [NewGlucoseSample] = []
+    var samples: [NewGlucoseSample] { lock.lock(); defer { lock.unlock() }; return stored }
+    func startDateToFilterNewData(for _: CGMManager) -> Date? { nil }
+    func cgmManager(_: CGMManager, hasNew result: CGMReadingResult) {
+        if case let .newData(samples) = result { lock.lock(); stored.append(contentsOf: samples); lock.unlock() }
+    }
+    func cgmManager(_: CGMManager, hasNew _: [PersistedCgmEvent]) {}
+    func cgmManagerWantsDeletion(_: CGMManager) async {}
+    func cgmManagerDidUpdateState(_: CGMManager) {}
+    func cgmManager(_: CGMManager, didUpdate _: CGMManagerStatus) {}
+    func credentialStoragePrefix(for _: CGMManager) -> String { "test.aidex" }
+    func deviceManager(_: LoopKit.DeviceManager, logEventForDeviceIdentifier _: String?, type _: DeviceLogEntryType,
+                       message _: String, completion: ((Error?) -> Void)?) { completion?(nil) }
+    @MainActor func issueAlert(_: LoopKit.Alert) async {}
+    @MainActor func retractAlert(identifier _: LoopKit.Alert.Identifier) async {}
+    @MainActor func doesIssuedAlertExist(identifier _: LoopKit.Alert.Identifier) async throws -> Bool { false }
+    @MainActor func lookupAllUnretracted(managerIdentifier _: String) async throws -> [LoopKit.PersistedAlert] { [] }
+    @MainActor func lookupAllUnacknowledgedUnretracted(managerIdentifier _: String) async throws -> [LoopKit.PersistedAlert] { [] }
+    @MainActor func recordRetractedAlert(_: LoopKit.Alert, at _: Date) async throws {}
 }
