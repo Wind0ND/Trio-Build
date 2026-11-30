@@ -417,6 +417,19 @@ final class BaseTherapyProfileManager: TherapyProfileManager, Injectable, @unche
 
     // MARK: Operations
 
+    /// Keep the profile transaction separate from its later recomputation, which waits for loop admission.
+    private func withDeliveryMutation<T: Sendable>(_ operation: @escaping @Sendable() async throws -> T) async throws -> T {
+        await apsManager.beginTherapyProfileMutation()
+        do {
+            let value = try await operation()
+            await apsManager.endTherapyProfileMutation()
+            return value
+        } catch {
+            await apsManager.endTherapyProfileMutation()
+            throw error
+        }
+    }
+
     @discardableResult func saveLiveSettings(
         expectedActiveName: String,
         expectedFingerprint: String,
@@ -424,27 +437,29 @@ final class BaseTherapyProfileManager: TherapyProfileManager, Injectable, @unche
         write: @escaping @Sendable() async throws -> Void
     ) async throws -> TrioTherapyProfile {
         let (saved, stored) = try await serializer.run { () -> (TrioTherapyProfile, Bool) in
-            var state = try await self.loadState()
-            guard let active = state.activeProfile else { throw TherapyProfileError.storageFailed }
-            guard active.name == expectedActiveName, active.matchesFingerprint(expectedFingerprint) else {
-                warning(.settings, "Therapy settings edit refused, the active profile changed while editing")
-                throw TherapyProfileError.activeProfileChanged(expected: expectedActiveName, current: active.name)
-            }
-            if writesBasalSchedule, self.isPumpSuspended {
-                warning(.settings, "Basal schedule not sent, the pump is suspended")
-                throw TherapyProfileError.pumpSuspended
-            }
-            try await write()
-            let live = self.liveProfile(named: active.name)
-            if let index = state.profiles.firstIndex(where: { $0.name == active.name }) {
-                state.profiles[index] = live
-            }
-            do {
-                try await self.store(state.stored)
-                return (live, true)
-            } catch {
-                warning(.settings, "Storing the therapy profiles after a therapy settings edit failed", error: error)
-                return (live, false)
+            return try await self.withDeliveryMutation {
+                var state = try await self.loadState()
+                guard let active = state.activeProfile else { throw TherapyProfileError.storageFailed }
+                guard active.name == expectedActiveName, active.matchesFingerprint(expectedFingerprint) else {
+                    warning(.settings, "Therapy settings edit refused, the active profile changed while editing")
+                    throw TherapyProfileError.activeProfileChanged(expected: expectedActiveName, current: active.name)
+                }
+                if writesBasalSchedule, self.isPumpSuspended {
+                    warning(.settings, "Basal schedule not sent, the pump is suspended")
+                    throw TherapyProfileError.pumpSuspended
+                }
+                try await write()
+                let live = self.liveProfile(named: active.name)
+                if let index = state.profiles.firstIndex(where: { $0.name == active.name }) {
+                    state.profiles[index] = live
+                }
+                do {
+                    try await self.store(state.stored)
+                    return (live, true)
+                } catch {
+                    warning(.settings, "Storing the therapy profiles after a therapy settings edit failed", error: error)
+                    return (live, false)
+                }
             }
         }
         await didChange(liveSettings: saved, fromEditor: true, profilesStored: stored)
@@ -491,19 +506,23 @@ final class BaseTherapyProfileManager: TherapyProfileManager, Injectable, @unche
                 throw TherapyProfileError.invalidValues(reason)
             }
 
-            let previousLive = self.liveProfile(named: state.activeProfileName)
-            try await self.syncPump(target)
-            state.activeProfileName = target.name
-            let switchDate = self.now()
-            state.scheduledSwitchesSettledAt = switchDate
-            try await self.commit(
-                state,
-                live: target,
-                previousLive: previousLive,
-                switchDate: switchDate,
-                switchTrigger: trigger
-            )
-            return (target, switchDate)
+            let preparedState = state
+            return try await self.withDeliveryMutation {
+                var state = preparedState
+                let previousLive = self.liveProfile(named: state.activeProfileName)
+                try await self.syncPump(target)
+                state.activeProfileName = target.name
+                let switchDate = self.now()
+                state.scheduledSwitchesSettledAt = switchDate
+                try await self.commit(
+                    state,
+                    live: target,
+                    previousLive: previousLive,
+                    switchDate: switchDate,
+                    switchTrigger: trigger
+                )
+                return (target, switchDate)
+            }
         }
         if switchDate != nil {
             info(.settings, "Therapy profile \(profile.fingerprint(units: .mgdL)) is active")
@@ -570,12 +589,16 @@ final class BaseTherapyProfileManager: TherapyProfileManager, Injectable, @unche
                 try await self.store(state.stored)
                 return (updated, false, true)
             }
-            if updated.basal != original.basal {
-                try await self.syncPump(updated)
+            let preparedState = state
+            return try await self.withDeliveryMutation {
+                var state = preparedState
+                if updated.basal != original.basal {
+                    try await self.syncPump(updated)
+                }
+                state.activeProfileName = updated.name
+                try await self.commit(state, live: updated, previousLive: original)
+                return (updated, !updated.hasSameValues(as: original), true)
             }
-            state.activeProfileName = updated.name
-            try await self.commit(state, live: updated, previousLive: original)
-            return (updated, !updated.hasSameValues(as: original), true)
         }
 
         guard changed else { return saved }
@@ -734,21 +757,28 @@ final class BaseTherapyProfileManager: TherapyProfileManager, Injectable, @unche
             return .failed(due, reason: reason)
         }
 
-        let previousLive = liveProfile(named: state.activeProfileName)
-        do {
-            try await syncPump(target)
-        } catch {
-            return .retrying(due, reason: error.localizedDescription)
+        let preparedState = state
+        return try await withDeliveryMutation {
+            var state = preparedState
+            guard !self.isBolusInProgress else {
+                return .retrying(due, reason: String(localized: "A bolus was in progress."))
+            }
+            let previousLive = self.liveProfile(named: state.activeProfileName)
+            do {
+                try await self.syncPump(target)
+            } catch {
+                return .retrying(due, reason: error.localizedDescription)
+            }
+            state.activeProfileName = target.name
+            state.scheduledSwitchesSettledAt = due.date
+            do {
+                try await self.commit(state, live: target, previousLive: previousLive, switchDate: now, switchTrigger: .scheduled)
+            } catch {
+                try? await self.settleScheduledSwitches(at: now)
+                return .failed(due, reason: error.localizedDescription)
+            }
+            return .switched(due, target, at: now)
         }
-        state.activeProfileName = target.name
-        state.scheduledSwitchesSettledAt = due.date
-        do {
-            try await commit(state, live: target, previousLive: previousLive, switchDate: now, switchTrigger: .scheduled)
-        } catch {
-            try? await settleScheduledSwitches(at: now)
-            return .failed(due, reason: error.localizedDescription)
-        }
-        return .switched(due, target, at: now)
     }
 
     private var isBolusInProgress: Bool {

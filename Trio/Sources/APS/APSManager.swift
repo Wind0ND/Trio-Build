@@ -36,6 +36,8 @@ protocol APSManager {
     /// before the change landed. Concurrent calls collapse into the one already running. Algorithm
     /// errors propagate to the caller.
     func determineBasalSync() async throws
+    func beginTherapyProfileMutation() async
+    func endTherapyProfileMutation() async
     func simulateDetermineBasal(
         simulatedCarbsAmount: Decimal,
         simulatedBolusAmount: Decimal,
@@ -48,6 +50,10 @@ protocol APSManager {
 }
 
 extension APSManager {
+    // Test/dry-run APS implementations do not dispatch pump commands.
+    func beginTherapyProfileMutation() async {}
+    func endTherapyProfileMutation() async {}
+
     /// `enactBolus(amount:isSMB:completion:)`, reporting success and the message.
     func enactBolus(amount: Double, isSMB: Bool, callback: ((Bool, String) -> Void)?) async {
         await enactBolus(amount: amount, isSMB: isSMB) { (result: BolusEnactmentResult) in
@@ -129,6 +135,8 @@ struct LoopRetryLease: Sendable {
 
 actor LoopGuard {
     private var isRunning = false
+    private var isChangingTherapy = false
+    private var therapyWaiters: [CheckedContinuation<Void, Never>] = []
     private var isDeterminingStandalone = false
     private var loopWaiters: [CheckedContinuation<Void, Never>] = []
     private(set) var pendingRetryDate: Date?
@@ -164,7 +172,7 @@ actor LoopGuard {
             guard allowsRetry else { cancelPendingRetry(id: retryID); return false }
         }
         if !allowsRetry { cancelPendingRetry() }
-        guard !isRunning else { return false }
+        guard !isRunning, !isChangingTherapy else { return false }
         let previousStart = max(lastLoopStartDate, lastAdmittedStart ?? .distantPast)
         let previousSuccess = max(lastLoopDate, lastSuccessfulCompletion ?? .distantPast)
         if previousSuccess > previousStart {
@@ -253,6 +261,25 @@ actor LoopGuard {
         let waiters = loopWaiters
         loopWaiters.removeAll()
         waiters.forEach { $0.resume() }
+        resumeTherapyWaiters()
+    }
+
+    func beginTherapyProfileMutation() async {
+        while isRunning || isDeterminingStandalone || isChangingTherapy {
+            await withCheckedContinuation { therapyWaiters.append($0) }
+        }
+        isChangingTherapy = true
+    }
+
+    func endTherapyProfileMutation() {
+        isChangingTherapy = false
+        resumeTherapyWaiters()
+    }
+
+    private func resumeTherapyWaiters() {
+        let waiters = therapyWaiters
+        therapyWaiters.removeAll()
+        waiters.forEach { $0.resume() }
     }
 
     /// Returns once no loop is running.
@@ -265,13 +292,14 @@ actor LoopGuard {
     /// runs, since it computes the same state. `requestStart` ignores this claim: a skipped loop has a
     /// therapy cost, an overlapping determination only wastes work.
     func tryStartStandaloneDetermination() -> Bool {
-        guard !isDeterminingStandalone else { return false }
+        guard !isDeterminingStandalone, !isChangingTherapy else { return false }
         isDeterminingStandalone = true
         return true
     }
 
     func finishStandaloneDetermination() {
         isDeterminingStandalone = false
+        resumeTherapyWaiters()
     }
 }
 
@@ -306,6 +334,7 @@ struct AutomaticDeliveryContext: Equatable {
     var automaticBolusAllowed = true
     var pumpSessionID: Data?
     var pumpSessionStartedAt: Date?
+    var therapyRevision: UUID?
 
     func canResumeDeferredRequest(current: Self, refreshedAt: Date?, now: Date, deliveryIsUncertain: Bool) -> Bool {
         guard self == current, pumpID != nil, mode.automation != .off, !deliveryIsUncertain, let refreshedAt else { return false }
@@ -347,6 +376,7 @@ final class BaseAPSManager: APSManager, Injectable {
     @Injected() private var trioAlertManager: TrioAlertManager!
     @Persisted(key: "lastLoopStartDate") private var lastLoopStartDate: Date = .distantPast
     private var lastDosingMode: DosingMode?
+    @SyncAccess private var therapyDeliveryRevision = UUID()
     @Persisted(key: "lastLoopDate") var lastLoopDate: Date = .distantPast {
         didSet {
             lastLoopDateSubject.send(lastLoopDate)
@@ -631,7 +661,8 @@ final class BaseAPSManager: APSManager, Injectable {
             mockPump: pump is MockPumpManager,
             automaticBolusAllowed: capability?.allowsAutomaticBolus ?? true,
             pumpSessionID: capability?.sessionID,
-            pumpSessionStartedAt: capability?.sessionStartedAt
+            pumpSessionStartedAt: capability?.sessionStartedAt,
+            therapyRevision: therapyDeliveryRevision
         )
     }
 
@@ -897,6 +928,16 @@ final class BaseAPSManager: APSManager, Injectable {
                 throw APSError.apsError(message: "Error determining basal: \(error.localizedDescription)")
             }
         }
+    }
+
+    func beginTherapyProfileMutation() async {
+        await loopGuard.beginTherapyProfileMutation()
+        therapyDeliveryRevision = UUID()
+    }
+
+    func endTherapyProfileMutation() async {
+        therapyDeliveryRevision = UUID()
+        await loopGuard.endTherapyProfileMutation()
     }
 
     func determineBasalSync() async throws {
