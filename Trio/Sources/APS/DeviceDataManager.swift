@@ -540,20 +540,6 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: status.basalDeliveryState,
             uncertain: status.deliveryIsUncertain, isCurrentPump: true)
         if let observed { suspended.send(observed.suspended) }
-        switch status.basalDeliveryState {
-        case let .active(at):
-            if at == .distantPast {
-                scheduledBasal.send(nil) // pump is not currently available
-            } else {
-                scheduledBasal.send(observed == nil ? nil : true)
-            }
-        case .suspended:
-            scheduledBasal.send(observed == nil ? nil : false)
-        case .pumpInoperable:
-            break // pump is not currently available; leave `suspended` as is
-        default:
-            scheduledBasal.send(observed == nil ? nil : false)
-        }
 
         if status.insulinType != oldStatus.insulinType {
             settingsManager.updateInsulinCurve(status.insulinType)
