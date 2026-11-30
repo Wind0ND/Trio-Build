@@ -172,7 +172,7 @@ enum OttaiSettingsAlert: Identifiable {
         needsOfficialAppClosed = cgmManager.needsOfficialAppClosed
 
         guard let activatedAt = state.activatedAt,
-              let duration = state.activeDuration,
+              let duration = state.lifecycleDuration,
               let preheatDuration = state.preheatDuration,
               let age = cgmManager.sensorAge
         else {

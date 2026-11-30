@@ -1,6 +1,56 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Resume the saved lifetime activation for this sensor. The original target is retained." : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续此传感器已保存的寿命激活流程，沿用首次确认的目标。"
+          }
+        }
+      }
+    },
+    "Program lifetime when activating this new sensor" : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新传感器激活时写入寿命参数"
+          }
+        }
+      }
+    },
+    "Uses the cloud-rated wear plus %lld extra days, capped at 30 days. Exact device readback is required before activation. Firmware acceptance and accuracy beyond rated wear are unverified; host glucose eligibility remains rated." : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标为云端额定寿命加 %lld 天，最多请求30天。激活前必须从设备精确读回目标。固件是否接受、超额定期限后的准确性仍待真机验证；传给主应用的血糖仍受额定期限限制。"
+          }
+        }
+      }
+    },
+    "Set Ottai extra wear days above zero in settings to enable this option." : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先在设置中将欧态延长佩戴天数设为大于0，才能启用此选项。"
+          }
+        }
+      }
+    },
+    "New-sensor lifetime (experimental)" : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新传感器寿命写入（实验）"
+          }
+        }
+      }
+    },
     "If the sensor is already linked to an Ottai account, sign in with that account to add it to Trio." : {
       "localizations" : {
         "zh-Hans" : {

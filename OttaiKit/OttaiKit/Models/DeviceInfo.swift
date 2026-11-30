@@ -21,6 +21,18 @@ public struct DeviceInfo: Equatable, Sendable, Identifiable, RawRepresentable {
     public let expireTime: Date?
     public let activeDuration: TimeInterval
     public let preheatDuration: TimeInterval
+    /// activeDuration remains cloud-rated, including the host glucose gate.
+    public let requestedDeviceDurationSeconds: UInt32?
+    public let verifiedDeviceDurationSeconds: UInt32?
+    public var lifecycleDuration: TimeInterval {
+        verifiedDeviceDurationSeconds.map(TimeInterval.init) ?? OttaiWearExtension.extendedWear(activeDuration)
+    }
+    public func withVerifiedLifetime(requested: UInt32, verified: UInt32) -> DeviceInfo {
+        DeviceInfo(mac: mac, serialNo: serialNo, batchNo: batchNo, deviceType: deviceType, deviceVersion: deviceVersion,
+            coefficients: coefficients, k: k, b: b, produceTime: produceTime, expireTime: expireTime,
+            activeDuration: activeDuration, preheatDuration: preheatDuration,
+            requestedDeviceDurationSeconds: requested, verifiedDeviceDurationSeconds: verified)
+    }
 
     public var id: String { mac }
 
@@ -36,7 +48,9 @@ public struct DeviceInfo: Equatable, Sendable, Identifiable, RawRepresentable {
         produceTime: Date,
         expireTime: Date? = nil,
         activeDuration: TimeInterval,
-        preheatDuration: TimeInterval
+        preheatDuration: TimeInterval,
+        requestedDeviceDurationSeconds: UInt32? = nil,
+        verifiedDeviceDurationSeconds: UInt32? = nil
     ) {
         self.mac = mac
         self.serialNo = serialNo
@@ -50,6 +64,8 @@ public struct DeviceInfo: Equatable, Sendable, Identifiable, RawRepresentable {
         self.expireTime = expireTime
         self.activeDuration = activeDuration
         self.preheatDuration = preheatDuration
+        self.requestedDeviceDurationSeconds = requestedDeviceDurationSeconds
+        self.verifiedDeviceDurationSeconds = verifiedDeviceDurationSeconds
     }
 
     public var calibration: Calibration {
@@ -77,6 +93,12 @@ public struct DeviceInfo: Equatable, Sendable, Identifiable, RawRepresentable {
         expireTime = rawValue["expireTime"] as? Date
         self.activeDuration = activeDuration
         self.preheatDuration = preheatDuration
+        requestedDeviceDurationSeconds = (rawValue["requestedDeviceDurationSeconds"] as? NSNumber).flatMap { UInt32(exactly: $0.doubleValue) }
+        verifiedDeviceDurationSeconds = (rawValue["verifiedDeviceDurationSeconds"] as? NSNumber).flatMap { UInt32(exactly: $0.doubleValue) }
+        if rawValue["requestedDeviceDurationSeconds"] != nil || rawValue["verifiedDeviceDurationSeconds"] != nil {
+            guard let requested = requestedDeviceDurationSeconds, let verified = verifiedDeviceDurationSeconds,
+                  requested > 0, requested <= 30 * 86400, requested == verified else { return nil }
+        }
     }
 
     public var rawValue: RawValue {
@@ -94,6 +116,8 @@ public struct DeviceInfo: Equatable, Sendable, Identifiable, RawRepresentable {
         raw["expireTime"] = expireTime
         raw["activeDurationSeconds"] = activeDuration
         raw["preheatDurationSeconds"] = preheatDuration
+        raw["requestedDeviceDurationSeconds"] = requestedDeviceDurationSeconds
+        raw["verifiedDeviceDurationSeconds"] = verifiedDeviceDurationSeconds
         return raw
     }
 }

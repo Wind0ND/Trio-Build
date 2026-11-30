@@ -88,6 +88,7 @@ public enum OttaiSensorLifecycle: Equatable {
         hasLiveMonitor: Bool,
         reportedFault: OttaiSensorFault.Kind? = nil,
         activeDuration: TimeInterval? = nil,
+        verifiedDuration: TimeInterval? = nil,
         preheatDuration: TimeInterval? = nil,
         now: Date = Date()
     ) -> OttaiSensorLifecycle {
@@ -96,7 +97,7 @@ public enum OttaiSensorLifecycle: Equatable {
         case .signalImplausible: return .failed
         case .deviceStateUnactivated: return .unactivated
         case .deviceStateObsolete: // generic state for "not working"
-            if let activatedAt, let wear = activeDuration.map(OttaiWearExtension.extendedWear),
+            if let activatedAt, let wear = (verifiedDuration ?? activeDuration.map(OttaiWearExtension.extendedWear)),
                let age = Self.age(activatedAt: activatedAt, sensorAge: sensorAge, now: now),
                age >= wear // beyond expiration date
             {
@@ -111,7 +112,7 @@ public enum OttaiSensorLifecycle: Equatable {
         // always returns real durations, so they're present or absent together. No
         // placeholder default: a missing duration means the lifecycle isn't known
         // yet, not that a generic 14-day/30-min guess applies.
-        guard let activatedAt, let wear = activeDuration.map(OttaiWearExtension.extendedWear),
+        guard let activatedAt, let wear = (verifiedDuration ?? activeDuration.map(OttaiWearExtension.extendedWear)),
               let warmup = preheatDuration else {
             return .noSensor
         }

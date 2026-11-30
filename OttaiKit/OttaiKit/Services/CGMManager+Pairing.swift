@@ -12,9 +12,14 @@ import Foundation
 public extension OttaiCGMManager {
     func activateSensor(
         preselectedMAC: String? = nil,
+        programNewSensorLifetime: Bool = false,
         onStage: @Sendable @escaping (OttaiPairingService.Stage) -> Void = { _ in }
     ) async throws {
         #if targetEnvironment(simulator)
+            let pendingLifetime = try OttaiLifetimeActivationStore().load()
+            if programNewSensorLifetime || pendingLifetime != nil {
+                throw OttaiPairingService.Failure.underlying("Lifetime programming requires a physical sensor. The simulator has not verified a device lifetime.")
+            }
             try await simulateActivation(mac: preselectedMAC, onStage: onStage)
         #else
         guard let sensorKit, let calibrationProvider else { throw AttachError.notConfigured }
@@ -26,6 +31,26 @@ public extension OttaiCGMManager {
             boundSensorLookup: makeBoundSensorLookup()
         )
         do {
+            let lifetimeStore = OttaiLifetimeActivationStore()
+            let pendingLifetime = try lifetimeStore.load()
+            if programNewSensorLifetime || pendingLifetime != nil {
+                let days = programNewSensorLifetime ? UserDefaults.standard.integer(forKey: OttaiWearExtension.defaultsKey) : nil
+                let outcome = try await service.activateWithLifetime(
+                    preselectedIdentity: preselectedMAC.map { OttaiSensorIdentity(mac: $0) }, extraDays: days,
+                    store: lifetimeStore, onStage: onStage)
+                // Save the verified record before clearing the recoverable intent.
+                await MainActor.run { self.applyAttachOutcome(outcome) }
+                guard let verified = outcome.deviceInfo.verifiedDeviceDurationSeconds else {
+                    throw OttaiActivationSequence.LifetimeError.invalidReadback
+                }
+                // setState's history mirror is nonthrowing; independently confirm
+                // its durable result before dropping the only recoverable intent.
+                guard OttaiSensorHistoryStore.load().contains(where: {
+                    $0.mac == outcome.mac && $0.deviceInfo.verifiedDeviceDurationSeconds == verified
+                }) else { throw FailureToPersistLifetime() }
+                try lifetimeStore.clear()
+                return
+            }
             let pendingBind = state.sensors.pendingBind
             let outcome = try await service.activate(
                 preselectedIdentity: preselectedMAC.map { OttaiSensorIdentity(mac: $0) },
@@ -99,4 +124,8 @@ public extension OttaiCGMManager {
             self.cgmManagerDelegate?.cgmManager(self, hasNew: [event])
         }
     }
+}
+
+private struct FailureToPersistLifetime: LocalizedError {
+    var errorDescription: String? { "The verified sensor record could not be saved. The pending activation was kept; retry to recover it." }
 }

@@ -12,6 +12,7 @@ import LoopKit
 import LoopKitUI
 import Observation
 import OttaiKit
+import HiroSibionicsKit
 import SwiftDate
 import SwiftUI
 import SyaiKit
@@ -980,6 +981,12 @@ extension Home {
             case let ottai as OttaiKit.OttaiCGMManager:
                 return ottai.sensorExpirationDate
 
+            case let aidex as HiroAiDEXCGMManager:
+                return aidex.sensorExpirationDate
+
+            case let sibionics as SibionicsCGMManager:
+                return sibionics.sensorExpirationDate
+
             case let syai as SyaiKit.SyaiCGMManager:
                 return syai.sensorExpirationDate
 
@@ -1030,6 +1037,12 @@ extension Home {
 
             case let ottai as OttaiKit.OttaiCGMManager:
                 return ottai.sensorWarmupEndDate
+
+            case let aidex as HiroAiDEXCGMManager:
+                return aidex.sensorWarmupEndDate
+
+            case let sibionics as SibionicsCGMManager:
+                return sibionics.sensorWarmupEndDate
 
             case let syai as SyaiKit.SyaiCGMManager:
                 return syai.sensorWarmupEndDate

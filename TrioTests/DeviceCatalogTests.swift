@@ -22,7 +22,8 @@ import UIKit
         "EversenseCGMManager": "EversenseKit",
         "SyaiCGMManager": "SyaiCGMManager",
         "OttaiCGMManager": "OttaiCGMManager",
-        "HiroAiDEXCGMManager": "AiDEXCGMManager"
+        "HiroAiDEXCGMManager": "AiDEXCGMManager",
+        "SibionicsCGMManager": "SiBionicsCGMManager"
     ]
 
     // MARK: - Integrity
@@ -246,6 +247,7 @@ import UIKit
         // AiDEX X deliberately uses the CGM category glyph; no product photo is bundled.
         #expect(gapNames == [
             "AiDEX X",
+            "SiBionics",
             "FreeStyle Libre 1 / 2 / 2+",
             "FreeStyle Libre 3 / 3+ (Beta)",
             "Dexcom G5",

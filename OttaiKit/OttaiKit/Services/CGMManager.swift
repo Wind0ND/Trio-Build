@@ -155,12 +155,10 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
     }
 
     public var sensorExpirationDate: Date? {
-        guard let activatedAt = state.activatedAt, let activeDuration = state.activeDuration else {
+        guard let activatedAt = state.activatedAt, let wear = state.lifecycleDuration else {
             return nil
         }
-        // Report the window we actually enforce: the cloud duration plus the
-        // user's extra days, so "Ends at" and the lifecycle agree.
-        return activatedAt.addingTimeInterval(OttaiWearExtension.extendedWear(activeDuration))
+        return activatedAt.addingTimeInterval(wear)
     }
 
     public var sensorWarmupEndDate: Date? {
@@ -185,6 +183,7 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
             hasLiveMonitor: hasLiveLink,
             reportedFault: state.sensorFault,
             activeDuration: state.activeDuration,
+            verifiedDuration: state.sensors.current()?.deviceInfo.verifiedDeviceDurationSeconds.map(TimeInterval.init),
             preheatDuration: state.preheatDuration
         )
     }

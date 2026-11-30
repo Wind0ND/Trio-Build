@@ -108,6 +108,7 @@ public final class OttaiBLE: @unchecked Sendable {
     /// streaming starts on a fresh, locally authenticated connection.
     public func activateRemotely(
         identity: OttaiSensorIdentity,
+        authenticateOnly: Bool = false,
         authorize: @Sendable (_ authDev: Data, _ authFlag: Data) async throws -> OttaiRemoteActivation
     ) async throws -> RemoteActivationOutcome {
         let peripheral = try await connect(mac: identity.mac, expectedPeripheralID: nil, scanTimeout: scanTimeout)
@@ -116,6 +117,12 @@ public final class OttaiBLE: @unchecked Sendable {
         let firmware = await readFirmware(peripheral)
         try refuseUnverifiedFirmware(peripheral: peripheral, firmwareVersion: firmware.version, parseVersion: firmware.parseVersion)
 
+        if authenticateOnly {
+            let rawState = try await peripheral.read(OttaiGATT.cmd)
+            guard rawState.count == 1, rawState.first == 2 else {
+                throw OttaiActivationSequence.LifetimeError.invalidState(rawState.first.map(Int.init) ?? -1)
+            }
+        }
         let authDev: Data
         let authFlag: Data
         do {
@@ -140,6 +147,13 @@ public final class OttaiBLE: @unchecked Sendable {
         }
         logger.debug("remote auth: server answer written")
 
+        if authenticateOnly {
+            let rawState = try await peripheral.read(OttaiGATT.cmd)
+            guard rawState.count == 1, rawState.first == 2 else {
+                throw OttaiActivationSequence.LifetimeError.invalidState(rawState.first.map(Int.init) ?? -1)
+            }
+            return RemoteActivationOutcome(peripheralID: peripheral.peripheralID, firmwareVersion: firmware.version, didActivate: false)
+        }
         var didActivate = false
         do {
             logger.info("activating sensor mac=\(OttaiRedact.mac(identity.mac)) fw=\"\(firmware.version)\"")
@@ -154,6 +168,26 @@ public final class OttaiBLE: @unchecked Sendable {
             firmwareVersion: firmware.version,
             didActivate: didActivate
         )
+    }
+
+    /// Fresh local authentication gives the phone this connection's AES key.
+    /// Do not use connectAndAuth: its ordinary BLE interval write must not run
+    /// before the lifecycle gate, including a read-only state-3 resume.
+    public func programLifetime(
+        identity: OttaiSensorIdentity, keyGroup: OttaiKeyGroup, coefficients: [Double],
+        requestedSeconds: UInt32, activationMayHaveStarted: Bool,
+        beforeActivation: () throws -> Void
+    ) async throws -> UUID {
+        let peripheral = try await connect(mac: identity.mac, expectedPeripheralID: nil, scanTimeout: scanTimeout)
+        defer { peripheral.disconnect() }
+        let firmware = await readFirmware(peripheral)
+        try refuseUnverifiedFirmware(peripheral: peripheral, firmwareVersion: firmware.version, parseVersion: firmware.parseVersion)
+        let key = try await OttaiBLEAuthV2.authenticate(transport: peripheral, mac: identity.mac, keyGroup: keyGroup)
+        try await OttaiActivationSequence.runLifetime(
+            transport: peripheral, coefficients: coefficients, sessionKey: key,
+            requestedSeconds: requestedSeconds, activationMayHaveStarted: activationMayHaveStarted,
+            beforeActivation: beforeActivation)
+        return peripheral.peripheralID
     }
 
     public func rawChannels(from frame: OttaiDecryptedFrame) throws -> OttaiGlucoseDecoder.RawChannels {

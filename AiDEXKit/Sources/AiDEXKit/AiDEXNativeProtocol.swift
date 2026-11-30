@@ -73,6 +73,28 @@ public enum AiDEXNativeProtocol {
         return body + Data([UInt8(crc & 255), UInt8(crc >> 8)])
     }
 
+    /// SET_NEW_SENSOR from the public JetFoxy/AidexKit protocol implementation.
+    /// UTC with an explicit zero timezone/DST avoids applying DST twice.
+    /// This builder is separate from the read-only command allowlist; only an
+    /// explicit activation session may send it after a verified empty clock.
+    public static func activationCommand(startedAt date: Date) -> Data? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let year = calendar.component(.year, from: date)
+        guard (2020...2100).contains(year) else { return nil }
+        let body = Data([0x20, UInt8(year & 255), UInt8(year >> 8),
+                         UInt8(calendar.component(.month, from: date)), UInt8(calendar.component(.day, from: date)),
+                         UInt8(calendar.component(.hour, from: date)), UInt8(calendar.component(.minute, from: date)),
+                         UInt8(calendar.component(.second, from: date)), 0, 0])
+        let crc = crc16(body)
+        return body + Data([UInt8(crc & 255), UInt8(crc >> 8)])
+    }
+
+    public static func activationAccepted(_ data: Data) -> Bool {
+        let bytes = [UInt8](data)
+        return bytes.count == 4 && validResponse(data) && bytes[0] == 0x20 && bytes[1] == 1
+    }
+
     /// Connected 0x11 replies carry the same measurement fields as advertisements.
     /// Call only after verifying the complete encrypted response's CRC16.
     public static func connectedBroadcast(_ response: Data) -> AiDEXNativeReading? {

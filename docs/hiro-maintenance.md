@@ -15,3 +15,5 @@
 重复正常日志只在诊断输出层合并；不能据此跳过持久化、设备指令、心跳或警报。设备恢复读取的完整状态/输注证据不得省略。
 
 配置切换接入采用共享执行互斥及therapy revision：等待当前闭环结束，阻止配置写入期间启动新闭环；完成/失败释放后才重算。首次计算与延期重试核对revision；已经接受并持久化的脉冲计划继续沿用原有配套段、到期取消、IOB及警报语义，不声称revision会撤销这类既有计划。
+
+2026-12-01 CGM流程移植：微泰原生激活与附近发现继续归AiDEXKit及宿主AiDEX目录；硅基完整实现独立归HiroSibionicsKit（MIT来源JetFoxy/SibionicsKit 50ec3eaf，保留NOTICE和Vendor算法原始声明），原SiBionicsKit探测包保留，不受大小写重名影响。欧态只扩展自有激活流程，协议事实独立实现，不复制GPL参考驱动。CGM数据仍统一进入现有PluginSource/FetchGlucoseManager/GlucoseStorage；本轮不修改过滤、平滑、闭环节奏或泵保护。用户明确这轮先小验证发真机，完整回归在反馈之后，不把小验证写成完整验收。

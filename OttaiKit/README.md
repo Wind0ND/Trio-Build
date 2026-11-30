@@ -23,3 +23,16 @@ or otherwise depend on the SyaiKit target.
 - `Scripts/gen_pbxproj.py` is the controlled generator for `OttaiKit.xcodeproj`.
   Re-run it after adding/removing target-level folders; both targets use Xcode
   synchronized folder groups, so source files themselves need no project edits.
+
+
+### Explicit new-sensor lifetime programming
+
+The pairing confirmation offers a **default-off** option to snapshot `ottaiExtraWearDays` for a fresh sensor. It requests cloud-rated seconds plus those days, capped at 30 days (a request bound, not proven hardware support). Normal activation still uses the server-provided frames unchanged.
+
+The opted-in path performs remote authentication **without activation**, binds to retrieve that sensor's coefficients and key group, then locally authenticates a fresh link. It writes one AES-ECB/zero-padded target and requires exact readback before RTC/activate, then state 3 and a second exact readback. State 0/1/4+ is refused; state 3 can only resume the same durable activation attempt read-only. No automatic target reduction, reset, ended-sensor recovery, destruction-time or OTA write is added.
+
+`Documents/ottai/ottai_pending_lifetime.plist` atomically preserves the selected sensor, extra-days snapshot, cloud-rated metadata, credentials, requested seconds and activation-attempt time. Missing/corrupt credentials and persistence errors stop the flow. Relaunching onboarding resumes that intent; it is cleared only after the verified sensor record is saved. Keep this file for recovery after an interrupted operation. A different sensor cannot consume the intent.
+
+`DeviceInfo.activeDuration` remains cloud-rated. Requested and verified device durations are separate, survive restore/calibration/cloud refresh, and verified duration controls lifecycle/display without adding extra days again. Host/closed-loop glucose eligibility still uses cloud-rated wear. A successful parameter readback does not establish glucose accuracy or continued sampling beyond rated wear.
+
+Small macOS protocol check: `python3 OttaiActivationTests/run.py` from repository root. The runner copies actual production sources into a disposable Swift package, uses simulated GATT only, and never contacts a sensor/server. Root integration supplies iOS compilation/signing. Real firmware acceptance and long-term operation require the user's fresh-sensor device test.

@@ -1,0 +1,219 @@
+/* UI copy owned by HiroSibionicsKitUI. English is the source language. */
+
+/* Settings: navigation title and toolbar */
+"settings.title" = "Sensor";
+"settings.done" = "Done";
+
+/* Settings: absence values. "unavailable" means no data source, "unknown" means no fact yet. */
+"settings.unavailable" = "Not available";
+"settings.unknown" = "Unknown";
+
+/* Settings: sensor section */
+"settings.section.sensor" = "Sensor";
+"settings.sensor.model" = "Model";
+"settings.sensor.protocol" = "Protocol";
+"settings.sensor.serial" = "Sensor serial";
+"settings.sensor.shortCode" = "Short code";
+"settings.protocol.unknown" = "Not identified";
+"settings.protocol.chinese" = "Chinese";
+"settings.protocol.v120" = "V120";
+
+/* Settings: status section */
+"settings.section.status" = "Status";
+"settings.status.state" = "Status";
+"settings.status.battery" = "Battery";
+"settings.status.age" = "Age";
+"settings.status.lifetime" = "Official lifetime";
+"settings.status.sessionStart" = "Session start";
+"settings.status.lifeUsed" = "Lifetime used";
+"settings.connection.idle" = "Idle";
+"settings.connection.scanning" = "Searching for sensor";
+"settings.connection.connecting" = "Connecting";
+"settings.connection.authenticating" = "Authenticating";
+"settings.connection.syncing" = "Syncing";
+"settings.connection.streaming" = "Streaming";
+"settings.connection.restoringHistory" = "Restoring history";
+"settings.connection.wrongVariant" = "Wrong sensor model";
+"settings.connection.addressUnavailable" = "Sensor address unavailable";
+
+/* Settings: durations and percentages */
+"settings.duration.day" = "%ld day";
+"settings.duration.days" = "%ld days";
+"settings.duration.hour" = "%ld hour";
+"settings.duration.hours" = "%ld hours";
+"settings.duration.minute" = "%ld minute";
+"settings.duration.minutes" = "%ld minutes";
+"settings.percent" = "%ld%%";
+
+/* Settings: history restore */
+"settings.section.history" = "History";
+"settings.history.state" = "Restore";
+"settings.history.restoring" = "Restoring history";
+"settings.history.idle" = "Idle";
+"settings.history.failed" = "History restore did not finish";
+"settings.history.progress" = "Restore progress";
+"settings.history.restore" = "Restore history";
+"settings.history.footer" = "Stored history is replayed without publishing readings. You can close this screen; the restore continues.";
+
+/* Settings: sensitivity */
+"settings.section.sensitivity" = "Sensitivity";
+"settings.sensitivity.value" = "Sensitivity";
+"settings.sensitivity.draft" = "New value";
+"settings.sensitivity.editor" = "Sensitivity";
+"settings.sensitivity.change" = "Change sensitivity";
+"settings.sensitivity.confirmationTitle" = "Change sensitivity?";
+"settings.sensitivity.confirmationMessage" = "Readings are recalculated from the sensor history stored on this phone using the new value. Change it only when you know the sensor's real sensitivity: a wrong value makes every reading wrong.";
+"settings.sensitivity.apply" = "Change sensitivity";
+"settings.sensitivity.unchanged" = "That is already the current sensitivity.";
+"settings.sensitivity.unsupported" = "Sensitivity must be between 0.80 and 2.50.";
+"settings.sensitivity.replayInProgress" = "Wait for the history restore to finish before changing sensitivity.";
+"settings.sensitivity.source.shortCode" = "From the sensor's short code";
+"settings.sensitivity.source.probeCode" = "From the probe code";
+"settings.sensitivity.source.variantDefault" = "Model default — no sensor code was read";
+"settings.sensitivity.source.manual" = "Set manually";
+"settings.sensitivity.footer" = "Sensitivity seeds the vendor core's sensor-signal scaling; the core then keeps its own running estimate, shown above as Active sensitivity. The vendor rounds the seed into steps, so a small change can do nothing. The value read from the sensor label is the accurate one. A reference reading is what corrects the published value to a fingerstick.";
+"settings.sensitivity.active" = "Active sensitivity";
+"settings.sensitivity.active.footnote" = "The vendor core's running estimate. This is what currently scales the sensor signal, and it drifts away from the seeded value.";
+
+/* Settings: reference readings */
+"settings.section.reference" = "Reference readings";
+"settings.reference.add" = "Add reference";
+"settings.reference.remove" = "Remove reference";
+"settings.reference.clear" = "Remove all references";
+"settings.reference.clearTitle" = "Remove all references?";
+"settings.reference.clearMessage" = "The published value returns to the sensor's factory pipeline.";
+"settings.reference.correction" = "Current correction";
+"settings.reference.offset" = "%+.1f mg/dL";
+"settings.reference.detail" = "%@ · sensor %.0f mg/dL";
+"settings.reference.date" = "Taken at";
+"settings.reference.value" = "Reference mg/dL";
+"settings.reference.sheetTitle" = "Add reference";
+"settings.reference.sheetFooter" = "The sensor value is taken from the reading nearest this time. The correction takes effect from that minute on.";
+"settings.reference.save" = "Save";
+"settings.reference.unchanged" = "That reference is already stored.";
+"settings.reference.noSensorValue" = "No sensor reading is close enough to that time. Add the reference while a current reading is shown, or restore the sensor history first.";
+"settings.reference.unsupportedValue" = "A reference must be between 18 and 630 mg/dL.";
+"settings.reference.replayInProgress" = "Wait for the history restore to finish before adding a reference.";
+"settings.reference.footer" = "A reference is a fingerstick or the vendor app's own value. The correction is applied to the sensor's displayed value, which is the stage the vendor app calibrates, and the stored history is replayed through it. With no references the factory value is published unchanged.";
+
+/* Settings: SIBIONICS2 maintenance reset */
+"settings.section.reset" = "Maintenance reset";
+"settings.reset.automatic" = "Automatic maintenance reset";
+"settings.reset.due" = "The maintenance reset is due.";
+"settings.reset.postpone" = "Remind me in 2 hours";
+"settings.reset.footer" = "The automatic reset is off by default. When turned on, this is the same maintenance reset the vendor app performs: it restarts the sensor's wear cycle, and wearing the sensor past its official lifetime is unofficial and not supported by the manufacturer. The reset is only sent automatically when your glucose is steady and in range; if the wear runs past its expected end the kit shows a warning instead of writing on its own.";
+"settings.reset.action" = "Reset sensor now";
+"settings.reset.title" = "Reset the sensor?";
+"settings.reset.explanation" = "This is the same maintenance reset the vendor app performs: it restarts the sensor's wear cycle, and wearing the sensor past its official lifetime is unofficial and not supported by the manufacturer.";
+"settings.reset.lastReset" = "Last reset: %@";
+"settings.reset.result.sent" = "Sent";
+"settings.reset.result.recorded" = "Recorded";
+"settings.reset.notSent" = "The reset was not sent. The sensor must be connected with a current reading, and a recent reset blocks another one.";
+
+/* Settings: diagnostics */
+"settings.section.diagnostics" = "Diagnostics";
+"settings.diagnostics.empty" = "No diagnostic lines yet.";
+"settings.diagnostics.explainer" = "The last 200 log lines. Sensor serials and Bluetooth addresses are replaced by hashed identifiers.";
+"settings.diagnostics.share" = "Share diagnostics";
+
+/* Settings: delete CGM */
+"settings.delete.action" = "Delete CGM";
+"settings.delete.title" = "Delete this sensor?";
+"settings.delete.explanation" = "This removes the sensor from the app and stops its Bluetooth connection. The sensor itself is not reset and keeps running until its wear ends.";
+
+/* Onboarding: shared actions */
+"onboarding.cancel" = "Cancel";
+"onboarding.done" = "Done";
+
+/* Onboarding: pairing failures */
+"onboarding.failure.wrongVariant" = "The sensor is not answering as the selected model. Re-run setup with the model printed on the package.";
+"onboarding.failure.addressUnavailable" = "The sensor's Bluetooth address could not be read. Keep the sensor nearby and try again.";
+"onboarding.failure.historyRestoreTimedOut" = "History restore timed out. Readings resume when the sensor's stored data is available.";
+"onboarding.failure.setupTimedOut" = "Connection setup timed out. Move closer to the sensor and try again.";
+"onboarding.failure.authenticationFailed" = "The sensor rejected the connection. Check the sensor model and try again.";
+
+/* Onboarding: rejected QR payloads */
+"onboarding.error.qrIncomplete" = "This SiBionics sensor code is incomplete or damaged. Scan the label again.";
+"onboarding.error.foreignGS1" = "This is a GS1 label, but not a SiBionics sensor code. Check that you scanned the sensor's own label.";
+"onboarding.error.notSensorCode" = "That code is not a SiBionics sensor code. Scan the data-matrix label on the sensor package.";
+"onboarding.error.scanLabelInstead" = "A typed serial cannot reproduce the sensor code printed on the label, so it could pair the sensor with the wrong sensitivity. Scan the label, or paste the full code from it.";
+"onboarding.error.experimentalConfirmation" = "This sensor model is experimental. Confirm that you understand the risk before pairing.";
+
+/* Onboarding: upgrade notice */
+"onboarding.upgrade.title" = "Restore sensor history";
+"onboarding.upgrade.button" = "Restore history";
+"onboarding.upgrade.message" = "This sensor was paired with the previous SiBionics driver. Its old calibration entries are not kept: they were taken against another pipeline, so readings resume from the sensor's factory pipeline until you add a reference reading. The sensor's stored history is downloaded so readings can continue without a gap; that can take a few minutes.";
+
+/* Onboarding: experimental model confirmation */
+"onboarding.experimental.title" = "Experimental sensor model";
+"onboarding.experimental.pairAnyway" = "Pair anyway";
+"onboarding.experimental.message" = "This model has not been tested on real hardware. It may not produce readings. Only pair it if you have a working alternative.";
+
+/* Onboarding: screen titles */
+"onboarding.title.add" = "Add Sensor";
+"onboarding.title.scan" = "Scan Sensor";
+"onboarding.title.review" = "Confirm Sensor";
+"onboarding.title.progress" = "Sensor";
+
+/* Onboarding: model picker */
+"onboarding.variant.explainer" = "Supports legacy GS1 CN (AA55), GS1 EU/Hematonix and SiBionics 2 (V120). These models remain experimental. GS3 V2/V3 are not supported. Choose the exact model printed on the package.";
+"onboarding.variant.section" = "Sensor model";
+"onboarding.variant.experimental" = "Experimental — not tested on real hardware";
+"onboarding.variant.scan" = "Scan sensor label";
+
+/* Onboarding: QR scanner */
+"onboarding.scanner.instruction" = "Scan the GS1 data-matrix on the sensor package.";
+"onboarding.scanner.chooseAnother" = "Choose another model";
+"onboarding.scanner.manualHint" = "Camera not working? Paste the full code from the label, or type the SiBionics 2 serial.";
+"onboarding.scanner.manualPlaceholder" = "Full code or SiBionics 2 serial";
+"onboarding.scanner.manualButton" = "Use code";
+"onboarding.camera.missingUsage" = "This app is missing the camera permission description it needs to scan. Add NSCameraUsageDescription to the app's Info.plist.";
+"onboarding.camera.declined" = "Camera access was declined. Grant it in Settings to scan the sensor label.";
+"onboarding.camera.denied" = "Camera access is off for this app. Turn it on in Settings › Privacy › Camera to scan the sensor label.";
+"onboarding.camera.restricted" = "This device does not allow camera access.";
+"onboarding.camera.unavailable" = "The camera is unavailable.";
+"onboarding.camera.missing" = "No camera is available on this device.";
+"onboarding.camera.failed" = "The camera could not be started.";
+
+/* Onboarding: nearby-sensor discovery, the label-free pairing path */
+"onboarding.title.findDevice" = "Nearby Sensors";
+"onboarding.scanner.findNearby" = "Find nearby";
+"onboarding.findDevice.instruction" = "Sensors that are running nearby appear here, strongest first. Tap the one to pair.";
+"onboarding.findDevice.section" = "Nearby sensors";
+"onboarding.findDevice.searching" = "Looking for nearby sensors…";
+"onboarding.findDevice.empty" = "No sensor found yet. Keep the sensor nearby, or scan the label instead.";
+"onboarding.findDevice.unnamed" = "Unnamed device";
+"onboarding.findDevice.rssi" = "%ld dBm";
+"onboarding.findDevice.scanInstead" = "Scan the label instead";
+"onboarding.findDevice.footer" = "A nearby sensor does not reveal its model or the code printed on its label. Scanning the label reads both and can give a more precise sensitivity.";
+"onboarding.findDevice.error.noName" = "This nearby device does not advertise a sensor name, so it cannot be identified. Scan the label instead.";
+
+/* Onboarding: identity review */
+"onboarding.review.section" = "Sensor";
+"onboarding.review.model" = "Model";
+"onboarding.review.serial" = "Sensor serial";
+"onboarding.review.batch" = "Batch";
+"onboarding.review.shortCode" = "Short code";
+"onboarding.review.experimentalWarning" = "This model is experimental and has not been tested on real hardware. Confirm before pairing.";
+"onboarding.review.pair" = "Pair sensor";
+"onboarding.review.warnings" = "Before you pair";
+"onboarding.review.sensitivityFallback" = "No short code for this sensor could be read, so its sensitivity is the model default and accuracy may be lower. Scanning the label fixes this, and you can set it yourself later in Settings → Sensitivity.";
+"onboarding.review.probeCodeMissing" = "This SiBionics 2 sensor was paired without its probe code, so its sensitivity is the model default and accuracy may be lower. Scanning the label fixes this, and you can set it yourself later in Settings → Sensitivity.";
+"onboarding.review.warmup" = "Warm-up takes about %ld hours. Readings are not available until it ends.";
+
+/* Onboarding: post-pair status */
+"onboarding.status.connecting" = "Connecting to the sensor…";
+"onboarding.status.keepNearby" = "Keep the app open and the sensor nearby.";
+"onboarding.status.warmUp" = "Sensor warm-up";
+"onboarding.status.restoring" = "Restoring history";
+"onboarding.status.restoringDetail" = "The sensor's stored history is downloading. No readings are shown until this finishes. You can close this screen; the restore continues.";
+"onboarding.status.ready" = "Sensor connected";
+"onboarding.status.readyDetail" = "Readings will appear as they arrive.";
+"onboarding.status.failed" = "The sensor could not start";
+"onboarding.status.restoreHistory" = "Restore sensor history";
+"onboarding.status.warmupNoEnd" = "Readings start after the warm-up (about %ld hours).";
+"onboarding.status.warmupFinishing" = "Warm-up is finishing. Readings will appear shortly.";
+"onboarding.status.warmupMinutes" = "About %ld minutes of warm-up remain. Readings start after that.";
+
+/* Onboarding: unofficial and unaffiliated disclaimer */
+"onboarding.disclaimer" = "HiroSibionicsKit is unofficial and is not affiliated with SiBionics. It makes no accuracy claim. Readings feed an automated insulin delivery system, so keep a working alternative available.";

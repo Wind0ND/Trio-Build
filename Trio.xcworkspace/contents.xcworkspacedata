@@ -55,4 +55,7 @@
    <FileRef
       location = "group:OttaiKit/OttaiKit.xcodeproj">
    </FileRef>
+   <FileRef
+      location = "group:HiroSibionicsKit/HiroSibionicsKit.xcodeproj">
+   </FileRef>
 </Workspace>

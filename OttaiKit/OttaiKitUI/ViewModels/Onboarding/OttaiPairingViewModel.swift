@@ -32,6 +32,9 @@ import OttaiKit
     @Published var statusText = String(localized: "Starting…", bundle: .ottaiUI, comment: "pairing initial status")
     @Published var errorMessage: String?
     @Published var isFinished = false
+    @Published var programNewSensorLifetime = false
+    @Published private(set) var hasPendingLifetimeActivation = false
+    var extraWearDays: Int { max(0, UserDefaults.standard.integer(forKey: OttaiWearExtension.defaultsKey)) }
     /// True while the system NFC sheet is up. Repeated taps are ignored rather
     /// than replacing the completion of the in-flight read.
     @Published var isWakingWithNFC = false
@@ -93,7 +96,14 @@ import OttaiKit
         self.cgmManager = cgmManager
         self.onCreated = onCreated
         self.onNeedsLogin = onNeedsLogin
-        knownMACs = Set(cgmManager.state.sensors.history().map(\.mac))
+        let pending = try? OttaiLifetimeActivationStore().load()
+        knownMACs = Set(cgmManager.state.sensors.history().map(\.mac)).subtracting(pending.map { [$0.mac] } ?? [])
+        if let pending {
+            selectedMAC = pending.mac
+            hasPendingLifetimeActivation = true
+            phase = .confirming
+            return
+        }
         // Without a usable camera there's nothing to choose between.
         if canScanApplicator {
             phase = .choosingMethod
@@ -291,7 +301,7 @@ import OttaiKit
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.cgmManager.activateSensor(preselectedMAC: mac, onStage: { [weak self] stage in
+                try await self.cgmManager.activateSensor(preselectedMAC: mac, programNewSensorLifetime: self.programNewSensorLifetime, onStage: { [weak self] stage in
                     Task { @MainActor in
                         guard let self else { return }
                         self.statusText = Self.text(for: stage)

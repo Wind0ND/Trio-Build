@@ -65,6 +65,91 @@ public enum OttaiActivationSequence {
         logger.debug("activation: write sequence complete")
     }
 
+    public enum LifetimeError: Error, LocalizedError {
+        case invalidState(Int), invalidRequest, invalidReadback, invalidSessionKey
+        case durationMismatch(expected: UInt32, actual: UInt32)
+        public var errorDescription: String? {
+            switch self {
+            case let .invalidState(state): return "Sensor state \(state) does not permit new-sensor lifetime programming. No reset was attempted."
+            case .invalidRequest: return "Choose positive extra days for a fresh sensor. The request must remain within 30 days."
+            case .invalidReadback: return "The sensor did not return a valid lifetime. Activation has not been verified."
+            case let .durationMismatch(expected, actual): return "The sensor returned \(actual) seconds instead of \(expected). Activation has not been verified."
+            case .invalidSessionKey: return "The sensor's authenticated AES session key is missing."
+            }
+        }
+    }
+
+    /// One explicit target, never negotiation/reset. State 3 resumes read-only
+    /// only when the same durable intent recorded an activation attempt.
+    public static func runLifetime(
+        transport: OttaiGATTTransport, coefficients: [Double], sessionKey: Data,
+        requestedSeconds: UInt32, activationMayHaveStarted: Bool,
+        beforeActivation: () throws -> Void
+    ) async throws {
+        guard sessionKey.count == 16 else { throw LifetimeError.invalidSessionKey }
+        guard requestedSeconds > 0, requestedSeconds <= 30 * 86400,
+              !coefficients.isEmpty, coefficients.count <= 255,
+              coefficients.allSatisfy({ $0.isFinite && Float($0).isFinite })
+        else { throw LifetimeError.invalidRequest }
+        try Task.checkCancellation()
+        let state = try await lifetimeCmdState(transport)
+        if state == 3, activationMayHaveStarted {
+            try await verifyDuration(transport, sessionKey: sessionKey, expected: requestedSeconds)
+            return
+        }
+        guard state == 2 else { throw LifetimeError.invalidState(state) }
+        let aes = AESECB()
+        let duration = try aes.encryptECB(
+            OttaiActivationFrame.zeroPadToBlock(OttaiActivationFrame.activeDurationPayload(seconds: requestedSeconds)),
+            key: sessionKey, padding: false)
+        let activate = try aes.encryptECB(
+            OttaiActivationFrame.zeroPadToBlock(Data(OttaiActivationFrame.cmdActivate)), key: sessionKey, padding: false)
+        try Task.checkCancellation()
+        try await write(.coefficient, OttaiActivationFrame.coefficientFrame(coefficients), to: OttaiGATT.ctlDevice, transport)
+        try Task.checkCancellation()
+        try await write(.duration, duration, to: OttaiGATT.activeDuration, transport)
+        // A GATT write ACK does not prove that firmware accepted the target.
+        try await verifyDuration(transport, sessionKey: sessionKey, expected: requestedSeconds)
+        try Task.checkCancellation()
+        // The durable timestamp must exist before clock/activation writes.
+        try beforeActivation()
+        try Task.checkCancellation()
+        try await write(.rtc, OttaiActivationFrame.rtcPayload(epochSeconds: 0), to: OttaiGATT.currentTime, transport)
+        try Task.checkCancellation()
+        try await write(.activate, activate, to: OttaiGATT.cmd, transport)
+        let finalState = try await lifetimeCmdState(transport)
+        guard finalState == 3 else { throw LifetimeError.invalidState(finalState) }
+        try await verifyDuration(transport, sessionKey: sessionKey, expected: requestedSeconds)
+        logger.info("explicit lifetime activation verified: requested=\(requestedSeconds)s readback=\(requestedSeconds)s state=3")
+    }
+
+    private static func lifetimeCmdState(_ transport: OttaiGATTTransport) async throws -> Int {
+        let data = try await transport.read(OttaiGATT.cmd)
+        guard data.count == 1, let first = data.first else { throw LifetimeError.invalidReadback }
+        return Int(first)
+    }
+
+    private static func verifyDuration(_ transport: OttaiGATTTransport, sessionKey: Data, expected: UInt32) async throws {
+        let actual = try durationSeconds(from: try await transport.read(OttaiGATT.activeDuration), sessionKey: sessionKey)
+        guard actual == expected else { throw LifetimeError.durationMismatch(expected: expected, actual: actual) }
+    }
+
+    /// AES first; four-byte plaintext (or a zero-padded plaintext block) is
+    /// accepted for firmware returning it. Other lengths/padding fail closed.
+    public static func durationSeconds(from raw: Data, sessionKey: Data) throws -> UInt32 {
+        guard sessionKey.count == 16 else { throw LifetimeError.invalidSessionKey }
+        func parse(_ data: Data) -> UInt32? {
+            let b = Array(data)
+            guard b.count == 4 || (b.count == 16 && b.dropFirst(4).allSatisfy({ $0 == 0 })) else { return nil }
+            let seconds = UInt32(b[0]) | UInt32(b[1]) << 8 | UInt32(b[2]) << 16 | UInt32(b[3]) << 24
+            return seconds > 0 && seconds <= 30 * 86400 ? seconds : nil
+        }
+        if raw.count == 16, let decrypted = try? AESECB().decryptECB(raw, key: sessionKey, padding: false),
+           let seconds = parse(decrypted) { return seconds }
+        if let seconds = parse(raw) { return seconds }
+        throw LifetimeError.invalidReadback
+    }
+
     private static func write(
         _ step: Step, _ data: Data, to characteristic: CBUUID, _ transport: OttaiGATTTransport
     ) async throws {

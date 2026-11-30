@@ -9,6 +9,7 @@ import LibreTransmitter
 import LoopKit
 import LoopKitUI
 import OttaiKit
+import HiroSibionicsKit
 import SyaiKit
 
 final class PluginSource: GlucoseSource {
@@ -328,6 +329,10 @@ extension PluginSource: CGMManagerDelegate {
                 sensorActivatedAt = cgmTransmitterManager.state.activatedAt
                 sensorStartDate = cgmTransmitterManager.state.activatedAt
                 sensorTransmitterID = cgmTransmitterManager.state.mac
+            } else if let cgmTransmitterManager = cgmManager as? SibionicsCGMManager {
+                sensorActivatedAt = cgmTransmitterManager.sensorStartedAt
+                sensorStartDate = cgmTransmitterManager.sensorStartedAt
+                sensorTransmitterID = cgmTransmitterManager.sensorIdentifier
             } else if let cgmTransmitterManager = cgmManager as? HiroAiDEXCGMManager {
                 sensorActivatedAt = cgmTransmitterManager.sensorStartedAt
                 sensorStartDate = cgmTransmitterManager.sensorStartedAt

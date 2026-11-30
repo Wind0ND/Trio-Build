@@ -47,6 +47,7 @@ public struct OttaiCGMManagerState: RawRepresentable, Equatable {
     public var peripheralID: UUID? { sensors.current()?.peripheralID }
     public var activatedAt: Date? { sensors.current()?.activatedAt }
     public var activeDuration: TimeInterval? { sensors.current()?.deviceInfo.activeDuration }
+    public var lifecycleDuration: TimeInterval? { sensors.current()?.deviceInfo.lifecycleDuration }
     public var preheatDuration: TimeInterval? { sensors.current()?.deviceInfo.preheatDuration }
 
     public var latestSample: GlucoseSample?

@@ -57,6 +57,47 @@ final class ActivationTests: XCTestCase {
         } catch {}
     }
 
+    func testNormalRemoteActivationOrderIsUnchanged() async throws {
+        let transport = FakeTransport(state: 2, duration: duration, key: key)
+        let activation = OttaiRemoteActivation(authHost: Data(), authFlag: Data(), coefficientFrame: Data([9]), durationFrame: Data([1]), activateFrame: Data([3]))
+        try await OttaiActivationSequence.run(transport: transport, activation: activation)
+        XCTAssertEqual(transport.events, ["read.cmd", "write.coefficient", "write.duration", "write.rtc", "write.activate"])
+    }
+
+    func testMissingReadbackOrDurableWriteFailureNeverStartsClock() async throws {
+        for missingReadback in [true, false] {
+            let transport = FakeTransport(state: 2, duration: duration, key: key)
+            transport.missingReadback = missingReadback
+            do {
+                try await OttaiActivationSequence.runLifetime(transport: transport, coefficients: [1], sessionKey: key,
+                    requestedSeconds: duration, activationMayHaveStarted: false, beforeActivation: { throw TestError.disk })
+                XCTFail("must fail")
+            } catch {}
+            XCTAssertFalse(transport.events.contains("write.rtc"))
+            XCTAssertFalse(transport.events.contains("write.activate"))
+        }
+    }
+
+    func testInterruptedCommandResumesWithoutRewriting() async throws {
+        let transport = FakeTransport(state: 2, duration: duration, key: key)
+        transport.disconnectOnActivate = true
+        var armed = false
+        do {
+            try await OttaiActivationSequence.runLifetime(transport: transport, coefficients: [1], sessionKey: key,
+                requestedSeconds: duration, activationMayHaveStarted: false, beforeActivation: { armed = true })
+            XCTFail("must propagate interrupted command")
+        } catch {}
+        XCTAssertTrue(armed)
+        XCTAssertEqual(transport.state, 3)
+        transport.events = []
+        transport.disconnectOnActivate = false
+        try await OttaiActivationSequence.runLifetime(transport: transport, coefficients: [1], sessionKey: key,
+            requestedSeconds: duration, activationMayHaveStarted: armed, beforeActivation: { XCTFail("no rearm") })
+        XCTAssertEqual(transport.events, ["read.cmd", "read.duration"])
+    }
+
+    private enum TestError: Error { case disk }
+
     func testAESKnownVectorAndPlainReadback() throws {
         let ciphertext = try AESECB().encryptECB(Data(repeating: 0, count: 16), key: key, padding: false)
         XCTAssertEqual(ciphertext.map { String(format: "%02x", $0) }.joined(), "66e94bd4ef8a2c3b884cfa59ca342b2e")
@@ -81,11 +122,45 @@ final class ActivationTests: XCTestCase {
         XCTAssertEqual(store.current()?.deviceInfo.verifiedDeviceDurationSeconds, duration)
     }
 
+    func testPostActivationReadbackMismatchIsNotVerified() async throws {
+        let transport = FakeTransport(state: 2, duration: duration, key: key)
+        transport.postActivationDuration = duration - 1
+        do {
+            try await OttaiActivationSequence.runLifetime(transport: transport, coefficients: [1], sessionKey: key,
+                requestedSeconds: duration, activationMayHaveStarted: false, beforeActivation: {})
+            XCTFail("post-activation mismatch must not succeed")
+        } catch {}
+        XCTAssertEqual(transport.state, 3)
+        XCTAssertEqual(transport.events.last, "read.duration")
+    }
+
+    func testArmedFaultSensorIsStillNeverWritten() async throws {
+        let transport = FakeTransport(state: 4, duration: duration, key: key)
+        do {
+            try await OttaiActivationSequence.runLifetime(transport: transport, coefficients: [1], sessionKey: key,
+                requestedSeconds: duration, activationMayHaveStarted: true, beforeActivation: {})
+            XCTFail("fault state must not resume")
+        } catch {}
+        XCTAssertEqual(transport.events, ["read.cmd"])
+    }
+
+    func testCorruptPendingCredentialsFailClosed() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = OttaiLifetimeActivationStore(fileURL: url)
+        let raw: [String: Any] = ["mac": "TEST", "deviceVersion": "V1.7", "extraDays": 7, "requestedSeconds": 1814400]
+        try PropertyListSerialization.data(fromPropertyList: raw, format: .binary, options: 0).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertThrowsError(try store.load())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testIntentSurvivesDiskReloadIncludingCredentialsAndAttempt() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = OttaiLifetimeActivationStore(fileURL: url)
         var intent = OttaiLifetimeActivationIntent(mac: "TEST", deviceVersion: "V1.7", extraDays: 7)
         intent.activationAttemptedAt = Date(timeIntervalSince1970: 1234)
+        intent.deviceInfo = DeviceInfo(mac: "TEST", serialNo: "", batchNo: "", deviceType: "", deviceVersion: "V1.7", coefficients: [1], k: 1, b: 0, produceTime: .distantPast, activeDuration: 14 * 86400, preheatDuration: 1800)
+        intent.keyGroup = OttaiKeyGroup(raw: Data(repeating: 9, count: 96))
         intent.requestedSeconds = duration
         try store.save(intent)
         XCTAssertEqual(try store.load(), intent)
@@ -102,17 +177,22 @@ private final class FakeTransport: OttaiGATTTransport {
     let key: Data
     var events: [String] = []
     var durationWire: Data?
+    var missingReadback = false
+    var disconnectOnActivate = false
+    var postActivationDuration: UInt32?
+    enum LinkError: Error { case disconnected }
     init(state: Int, duration: UInt32, key: Data) { self.state = state; self.duration = duration; self.key = key }
     func read(_ characteristic: CBUUID) async throws -> Data {
         if characteristic == OttaiGATT.cmd { events.append("read.cmd"); return Data([UInt8(state)]) }
         events.append("read.duration")
-        return try AESECB().encryptECB(OttaiActivationFrame.zeroPadToBlock(OttaiActivationFrame.activeDurationPayload(seconds: duration)), key: key, padding: false)
+        if missingReadback { return Data() }
+        return try AESECB().encryptECB(OttaiActivationFrame.zeroPadToBlock(OttaiActivationFrame.activeDurationPayload(seconds: state == 3 ? (postActivationDuration ?? duration) : duration)), key: key, padding: false)
     }
     func write(_ data: Data, to characteristic: CBUUID, withResponse: Bool) async throws {
         if characteristic == OttaiGATT.activeDuration { events.append("write.duration"); durationWire = data }
         else if characteristic == OttaiGATT.ctlDevice { events.append("write.coefficient") }
         else if characteristic == OttaiGATT.currentTime { events.append("write.rtc") }
-        else if characteristic == OttaiGATT.cmd { events.append("write.activate"); state = activatedState }
+        else if characteristic == OttaiGATT.cmd { events.append("write.activate"); state = activatedState; if disconnectOnActivate { throw LinkError.disconnected } }
     }
     func notifications(for characteristic: CBUUID) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
     func disconnect() {}

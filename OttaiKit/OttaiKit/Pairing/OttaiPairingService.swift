@@ -261,6 +261,75 @@ public final class OttaiPairingService {
         )
     }
 
+    /// Explicit new-sensor path. The ordinary remote-frame activation above is
+    /// unchanged. Pending credentials allow resume without validation/bind again.
+    public func activateWithLifetime(
+        preselectedIdentity: OttaiSensorIdentity?, extraDays: Int?,
+        store: OttaiLifetimeActivationStore = OttaiLifetimeActivationStore(),
+        onStage: @Sendable @escaping (Stage) -> Void = { _ in }
+    ) async throws -> AttachOutcome {
+        guard let binder else { throw Failure.underlying("Log in to Ottai first.") }
+        let identity = try await resolveIdentity(knownIdentity: preselectedIdentity, onStage: onStage)
+        var intent: OttaiLifetimeActivationIntent
+        if let pending = try store.load() {
+            guard pending.mac == identity.mac else {
+                throw Failure.underlying("Resume the pending lifetime activation with the same sensor before selecting another sensor.")
+            }
+            intent = pending
+        } else {
+            guard let extraDays, extraDays > 0 else { throw OttaiActivationSequence.LifetimeError.invalidRequest }
+            onStage(.resolvingCalibration)
+            let validation = try await calibrationProvider.validate(mac: identity.mac)
+            guard validation.mac.uppercased() == identity.mac.uppercased() else {
+                throw Failure.underlying("Ottai validated a different sensor. Activation stopped.")
+            }
+            intent = OttaiLifetimeActivationIntent(mac: identity.mac, deviceVersion: validation.deviceVersion, extraDays: extraDays)
+            intent.expectedCoefficients = validation.coefficients
+            try store.save(intent)
+        }
+        try Task.checkCancellation()
+        if intent.deviceInfo == nil || intent.keyGroup == nil {
+            // Authentication only: no coefficient/duration/RTC/cmd write.
+            onStage(.handshaking)
+            let provider = calibrationProvider
+            let remote = try await sensorKit.activateRemotely(identity: identity, authenticateOnly: true) { authDev, authFlag in
+                try await provider.authorizeActivation(mac: identity.mac, authDev: authDev, authFlag: authFlag)
+            }
+            onStage(.binding)
+            let version = intent.deviceVersion.isEmpty ? Self.deviceVersion(fromFirmware: remote.firmwareVersion) : intent.deviceVersion
+            let (provisioning, method) = try await bindAndProvision(
+                OttaiPendingBind(mac: identity.mac, deviceVersion: version, activatedAt: Date()),
+                binder: binder, expectedCoefficients: intent.expectedCoefficients)
+            guard provisioning.keyGroup.raw.count == 96 else { throw Failure.noKeyGroup }
+            intent.deviceInfo = provisioning.deviceInfo
+            intent.keyGroup = provisioning.keyGroup
+            intent.methodBlob = method
+            intent.requestedSeconds = try OttaiLifetimeActivationIntent.targetSeconds(
+                rated: provisioning.deviceInfo.activeDuration, extraDays: intent.extraDays)
+            try store.save(intent)
+        }
+        guard let deviceInfo = intent.deviceInfo, let keyGroup = intent.keyGroup,
+              let requested = intent.requestedSeconds,
+              requested == (try OttaiLifetimeActivationIntent.targetSeconds(rated: deviceInfo.activeDuration, extraDays: intent.extraDays))
+        else { throw Failure.underlying("Pending lifetime activation has incomplete credentials or target. No activation was attempted.") }
+        onStage(.activating)
+        let peripheralID = try await sensorKit.programLifetime(
+            identity: identity, keyGroup: keyGroup, coefficients: deviceInfo.coefficients,
+            requestedSeconds: requested, activationMayHaveStarted: intent.activationAttemptedAt != nil,
+            beforeActivation: {
+                intent.activationAttemptedAt = Date()
+                try store.save(intent)
+            })
+        guard let activatedAt = intent.activationAttemptedAt else {
+            throw Failure.underlying("No durable activation timestamp exists. Activation has not been verified.")
+        }
+        let verifiedInfo = deviceInfo.withVerifiedLifetime(requested: requested, verified: requested)
+        intent.deviceInfo = verifiedInfo
+        try store.save(intent)
+        let session = try await connect(identity: identity, keyGroup: keyGroup, expectedPeripheralID: peripheralID, onStage: onStage)
+        return makeOutcome(mac: identity.mac, session: session, deviceInfo: verifiedInfo, activatedAt: activatedAt, methodBlob: intent.methodBlob)
+    }
+
     /// Binds the activated sensor and resolves its own record: the bind
     /// response first, then the bound-sensor lookup. A failed bind is not
     /// fatal by itself, since the sensor may already be bound from an earlier

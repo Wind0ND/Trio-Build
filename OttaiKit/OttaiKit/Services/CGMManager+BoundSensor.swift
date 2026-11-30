@@ -95,7 +95,12 @@ public extension OttaiCGMManager {
             }
         #endif
         guard let lookup = makeBoundSensorLookup() else { throw BoundSensorError.notConfigured }
-        return try await lookup.boundSensor()
+        // Bootstrap binds before hardware activation. Do not offer that record
+        // as an ordinary already-active sensor while its durable intent is pending.
+        let pending = try OttaiLifetimeActivationStore().load()
+        let bound = try await lookup.boundSensor()
+        if let pending, bound?.mac == pending.mac { return nil }
+        return bound
     }
 
     /// Takes over a sensor that is already activated and bound: no activation

@@ -1,0 +1,92 @@
+name: HiroSibionicsKit
+options:
+  bundleIdPrefix: org.loopkit
+  deploymentTarget:
+    iOS: "17.6"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.6"
+    CLANG_ENABLE_MODULES: YES
+    GENERATE_INFOPLIST_FILE: YES
+    DEFINES_MODULE: YES
+    SKIP_INSTALL: YES
+    # LoopKit / LoopKitUI are framework targets of the sibling LoopKit project in the
+    # harness workspace. They land in the shared BUILT_PRODUCTS_DIR, so the kit resolves
+    # them there instead of through a SwiftPM dependency (LoopKit's Package.swift is broken).
+    FRAMEWORK_SEARCH_PATHS: $(inherited) $(BUILT_PRODUCTS_DIR)
+
+targets:
+  HiroSibionicsKit:
+    type: framework
+    platform: iOS
+    scheme:
+      testTargets:
+        - HiroSibionicsKitTests
+    sources:
+      - path: HiroSibionicsKit
+      - path: SibionicsCore/Sources/SibionicsCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.loopkit.HiroSibionicsKit
+    dependencies:
+      - framework: LoopKit.framework
+        embed: false
+
+  HiroSibionicsKitUI:
+    type: framework
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: HiroSibionicsKitUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.loopkit.HiroSibionicsKitUI
+    dependencies:
+      - target: HiroSibionicsKit
+        embed: false
+      - framework: LoopKit.framework
+        embed: false
+      - framework: LoopKitUI.framework
+        embed: false
+
+  HiroSibionicsKitPlugin:
+    type: framework
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: HiroSibionicsKitPlugin
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.loopkit.HiroSibionicsKitPlugin
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: HiroSibionicsKitPlugin/Info.plist
+        WRAPPER_EXTENSION: loopplugin
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @loader_path/Frameworks
+    dependencies:
+      - target: HiroSibionicsKit
+        embed: true
+      - target: HiroSibionicsKitUI
+        embed: true
+      - framework: LoopKit.framework
+        embed: false
+      - framework: LoopKitUI.framework
+        embed: false
+
+  HiroSibionicsKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: HiroSibionicsKitTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.loopkit.HiroSibionicsKitTests
+    dependencies:
+      - target: HiroSibionicsKit
+      - target: HiroSibionicsKitUI
+      - target: HiroSibionicsKitPlugin
+        link: false
+        embed: false

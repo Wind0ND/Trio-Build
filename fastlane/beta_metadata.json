@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Refined device connection compatibility for focused on-device testing. Existing alerts and viewing protection are retained."
+    "whats_new": "Added nearby device discovery and expanded setup for focused on-device testing. Existing processing, alerts and viewing protection are retained."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "改进设备连接兼容性，用于定向真机测试。保留现有警报与查看保护。"
+    "whats_new": "新增附近设备发现与设置流程，用于定向真机测试。保留现有数据处理、警报与查看保护。"
   }
 }

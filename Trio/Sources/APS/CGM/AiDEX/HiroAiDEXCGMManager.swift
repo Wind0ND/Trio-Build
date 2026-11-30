@@ -27,6 +27,9 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private var deleted = false
     private var clockMismatch = false
     private var loggedForwarding = false
+    private var activateNewSensor = false
+    private var activationAttemptedAt: Date?
+    private var clockVerified = false
     @MainActor private var connection: AiDEXNativeConnection?
     private let statusObservers = WeakSynchronizedSet<CGMManagerStatusObserver>()
 
@@ -47,6 +50,8 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
               let matcher = AiDEXSerialMatcher(serial: sourceSerial),
               AiDEXNativeCrypto.material(serial: matcher.serial) != nil else { return nil }
         serial = matcher.serial
+        activateNewSensor = rawState["activateNewSensor"] as? Bool ?? false
+        activationAttemptedAt = rawState["activationAttemptedAt"] as? Date
         selectedPeripheralID = (rawState["peripheralID"] as? String).flatMap(UUID.init(uuidString:))
         if let start = rawState["startedAt"] as? Date {
             timeline = AiDEXDirectTimeline(startedAt: start, lastAcceptedMinute: rawState["lastAcceptedMinute"] as? Int)
@@ -56,7 +61,11 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         super.init()
     }
 
-    convenience init?(serial: String) { self.init(rawState: ["version": 1, "serial": serial]) }
+    convenience init?(serial: String, peripheralID: UUID? = nil, activateNewSensor: Bool = false) {
+        var state: RawStateValue = ["version": 1, "serial": serial, "activateNewSensor": activateNewSensor]
+        state["peripheralID"] = peripheralID?.uuidString
+        self.init(rawState: state)
+    }
 
     private func locked<T>(_ action: () -> T) -> T {
         lock.lock()
@@ -72,6 +81,8 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             raw["lastAcceptedMinute"] = timeline?.lastAcceptedMinute
             raw["lastGlucose"] = latest?.value
             raw["lastSampleDate"] = latest?.date
+            raw["activateNewSensor"] = activateNewSensor
+            raw["activationAttemptedAt"] = activationAttemptedAt
             return raw // Authentication keys are kept in Keychain, never in exported manager state.
         }
     }
@@ -81,7 +92,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     }
     var isOnboarded: Bool { true }
     var isInoperable: Bool {
-        locked { clockMismatch || expired || [.unsupported, .authenticationFailed].contains(connectionState) }
+        locked { clockMismatch || expired || [.unsupported, .authenticationFailed, .activationUnconfirmed].contains(connectionState) }
     }
     // Called only while holding the state lock.
     private var expired: Bool {
@@ -95,6 +106,25 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     var expectedGlucoseSampleInterval: TimeInterval { 60 }
     var appURL: URL? { nil }
     var sensorStartedAt: Date? { locked { timeline?.startedAt } }
+    var sensorExpirationDate: Date? {
+        locked { timeline?.startedAt.addingTimeInterval(TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60) }
+    }
+    // The protocol reference expects about seven minutes. A validated hardware
+    // glucose frame ends the displayed warmup sooner; no synthetic sample is made.
+    var sensorWarmupEndDate: Date? {
+        locked { latest == nil ? timeline?.startedAt.addingTimeInterval(7 * 60) : nil }
+    }
+    var canCompleteSetup: Bool {
+        locked {
+            guard !deleted, !clockMismatch, !expired, clockVerified, let timeline,
+                  [.waitingForData, .receiving].contains(connectionState) else { return false }
+            if let latest {
+                let age = Date().timeIntervalSince(latest.date)
+                return age >= 0 && age < 360
+            }
+            return Date() < timeline.startedAt.addingTimeInterval(7 * 60)
+        }
+    }
     var latestSampleDate: Date? { locked { latest?.date } }
     var latestGlucose: Double? { locked { latest?.value } }
 
@@ -105,7 +135,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                 (age.map { $0 >= 0 && $0 < 360 } ?? false) &&
                 [.waitingForData, .receiving, .disconnected, .connecting, .authenticating].contains(connectionState)
             return CGMManagerStatus(hasValidSensorSession: usable,
-                isInoperable: clockMismatch || expired || [.unsupported, .authenticationFailed].contains(connectionState),
+                isInoperable: clockMismatch || expired || [.unsupported, .authenticationFailed, .activationUnconfirmed].contains(connectionState),
                 lastCommunicationDate: latest?.date, device: device)
         }
     }
@@ -147,9 +177,13 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     @MainActor func startConnection() {
         guard connection == nil, !locked({ deleted }) else { return }
         #if !targetEnvironment(simulator)
-        let identifier = locked { selectedPeripheralID }
-        guard let native = AiDEXNativeConnection(serial: serial, peripheralID: identifier, pairKey: readPairKey()) else { return }
+        let snapshot = locked { (selectedPeripheralID, activateNewSensor && timeline == nil, activationAttemptedAt, timeline?.startedAt) }
+        let attempted = snapshot.2 ?? readActivationAttempt()
+        guard let native = AiDEXNativeConnection(serial: serial, peripheralID: snapshot.0, pairKey: readPairKey(),
+                                                 activateNewSensor: snapshot.1, activationAttemptedAt: attempted,
+                                                 expectedStart: snapshot.3) else { return }
         connection = native
+        native.persistActivationAttempt = { [weak self] date in self?.saveActivationAttempt(date) ?? false }
         native.onEvent = { [weak self] event in self?.ingestNativeEvent(event) }
         native.start()
         #endif
@@ -162,7 +196,12 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         guard !locked({ deleted }) else { return }
         switch event {
         case let .state(state):
-            locked { connectionState = state }
+            locked {
+                connectionState = state
+                if ![.waitingForData, .receiving].contains(state) { clockVerified = false }
+            }
+        case let .activationAttempted(date):
+            locked { activationAttemptedAt = date }
         case let .sessionStart(start):
             let hadClock = locked { timeline != nil }
             locked {
@@ -170,6 +209,8 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                     clockMismatch = true
                     pendingSample = nil
                 } else if timeline == nil { timeline = AiDEXDirectTimeline(startedAt: start) }
+                clockVerified = !clockMismatch
+                if !clockMismatch { activateNewSensor = false }
             }
             if locked({ clockMismatch }) { AiDEXDiagnosticEvent.record(.clock, .rejected) }
             else if !hadClock { AiDEXDiagnosticEvent.record(.clock, .succeeded) }
@@ -262,9 +303,35 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
+    private var activationQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "hiro.aidex.native.activation",
+         kSecAttrAccount as String: serial]
+    }
+    private func readActivationAttempt() -> Date? {
+        var query = activationQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data, let text = String(data: data, encoding: .utf8),
+              let timestamp = Double(text), timestamp.isFinite else { return nil }
+        return Date(timeIntervalSince1970: timestamp)
+    }
+    private func saveActivationAttempt(_ date: Date) -> Bool {
+        if let saved = readActivationAttempt() { return saved == date }
+        var query = activationQuery
+        query[kSecValueData as String] = Data(String(date.timeIntervalSince1970).utf8)
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        // Add only. An existing attempt is never overwritten to authorize a replay.
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
     var localizedConnectionStatus: String {
         let snapshot = locked { (clockMismatch, connectionState) }
         if snapshot.0 { return String(localized: "Sensor session time changed. Add the correct sensor again.") }
+        if let end = sensorWarmupEndDate, end > Date(), snapshot.1 == .waitingForData {
+            return String(localized: "Sensor warming up. Waiting for a valid sensor reading.")
+        }
         switch snapshot.1 {
         case .stopped: return String(localized: "Not connected")
         case .scanning: return String(localized: "Searching for the selected sensor")
@@ -277,6 +344,9 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         case .unsupported: return String(localized: "Unsupported sensor protocol or unavailable session time.")
         case .authenticationFailed: return String(localized: "Sensor authentication failed. Keep the existing sensor session and export diagnostics.")
         case .invalidData: return String(localized: "Sensor data failed validation. Waiting for a valid reading.")
+        case .activationRequired: return String(localized: "This sensor is not activated. Choose new sensor activation to start it.")
+        case .activating: return String(localized: "Activating sensor and verifying its start time")
+        case .activationUnconfirmed: return String(localized: "Activation could not be verified. Retry reads the sensor without repeating activation.")
         }
     }
 }

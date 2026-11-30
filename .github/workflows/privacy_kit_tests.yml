@@ -35,21 +35,21 @@ jobs:
             --triple arm64-apple-ios17.0-simulator \
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
       - name: Test AiDEX native protocol and timing
-        if: inputs.scope == 'aidex' || inputs.scope == 'cgm'
+        if: always() && (inputs.scope == 'aidex' || inputs.scope == 'cgm')
         run: swift test --package-path AiDEXKit
       - name: Build AiDEX iOS transport and setup
-        if: inputs.scope == 'aidex' || inputs.scope == 'cgm'
+        if: always() && (inputs.scope == 'aidex' || inputs.scope == 'cgm')
         run: |
           swift build --package-path AiDEXKit \
             --scratch-path "$RUNNER_TEMP/aidex-ios-build" \
             --triple arm64-apple-ios17.0-simulator \
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
       - name: Test Ottai activation lifetime against real protocol sources
-        if: inputs.scope == 'ottai' || inputs.scope == 'cgm'
-        run: python3 OttaiActivationTests/run.py --red
+        if: always() && (inputs.scope == 'ottai' || inputs.scope == 'cgm')
+        run: python3 OttaiActivationTests/run.py
       - name: Test SiBionics native conversion and connection core
-        if: inputs.scope == 'cgm'
-        run: swift test --package-path HiroSibionicsKit/SibionicsCore
+        if: always() && inputs.scope == 'cgm'
+        run: swift test --package-path HiroSibionicsKit
       - name: Test shared CGM package code input
-        if: inputs.scope == 'cgm'
+        if: always() && inputs.scope == 'cgm'
         run: swift test --package-path CGMSetupKit

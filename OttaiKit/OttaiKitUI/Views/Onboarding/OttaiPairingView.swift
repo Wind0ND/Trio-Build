@@ -56,6 +56,28 @@ struct OttaiPairingView: View {
                     }
                 }
 
+                if viewModel.phase == .confirming || viewModel.phase == .picking {
+                    Section {
+                        if viewModel.hasPendingLifetimeActivation {
+                            Text("Resume the saved lifetime activation for this sensor. The original target is retained.", bundle: .ottaiUI)
+                        } else {
+                            Toggle(isOn: $viewModel.programNewSensorLifetime) {
+                                Text("Program lifetime when activating this new sensor", bundle: .ottaiUI)
+                            }
+                            .disabled(viewModel.extraWearDays == 0)
+                            Text("Uses the cloud-rated wear plus \(viewModel.extraWearDays) extra days, capped at 30 days. Exact device readback is required before activation. Firmware acceptance and accuracy beyond rated wear are unverified; host glucose eligibility remains rated.", bundle: .ottaiUI)
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                            if viewModel.extraWearDays == 0 {
+                                Text("Set Ottai extra wear days above zero in settings to enable this option.", bundle: .ottaiUI)
+                                    .font(.footnote)
+                            }
+                        }
+                    } header: {
+                        Text("New-sensor lifetime (experimental)", bundle: .ottaiUI)
+                    }
+                }
+
                 if viewModel.phase == .confirming, let mac = viewModel.scannedMAC {
                     Section {
                         Text(mac)

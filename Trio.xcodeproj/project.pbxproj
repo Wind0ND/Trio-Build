@@ -618,6 +618,8 @@
 				"B6E925142EB3932A0076D719",
 				"3E5308A63002BC970075629E",
 				"CE95BF5E2BA770C300DC3DE3",
+				"51B145000000000000000003",
+				"51B145000000000000000006",
 			);
 			"name" = "Embed Frameworks";
 			"runOnlyForDeploymentPostprocessing" = "0";
@@ -1316,6 +1318,8 @@
 				"51B100000000000000000003",
 				"BACC00000000000000000003",
 				"AA3011300000000000000003",
+				"51B145000000000000000002",
+				"51B145000000000000000005",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
 			"buildActionMask" = "2147483647";
@@ -1436,6 +1440,8 @@
 				"6B1A8D1A2B14D91600E76752",
 				"0A0C0A0C0A0C0A0C0A0C0002",
 				"0A0C0A0C0A0C0A0C0A0C0001",
+				"51B145000000000000000001",
+				"51B145000000000000000004",
 			);
 			"name" = "Frameworks";
 			"sourceTree" = "<group>";
@@ -2872,6 +2878,46 @@
 		"AA3011300000000000000003" = {
 			"isa" = "PBXBuildFile";
 			"productRef" = "AA3011300000000000000002";
+		};
+		"51B145000000000000000001" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.framework";
+			"path" = "HiroSibionicsKit.framework";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"51B145000000000000000002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "51B145000000000000000001";
+		};
+		"51B145000000000000000003" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "51B145000000000000000001";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"CodeSignOnCopy",
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+		"51B145000000000000000004" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.framework";
+			"path" = "HiroSibionicsKitUI.framework";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"51B145000000000000000005" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "51B145000000000000000004";
+		};
+		"51B145000000000000000006" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "51B145000000000000000004";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"CodeSignOnCopy",
+					"RemoveHeadersOnCopy",
+				);
+			};
 		};
 	};
 	"rootObject" = "388E595025AD948C0019842D";

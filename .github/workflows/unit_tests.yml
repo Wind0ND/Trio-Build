@@ -13,13 +13,13 @@ on:
       scope:
         type: choice
         default: all
-        options: [all, app]
+        options: [all, app, cgm]
 
 jobs:
   algorithm-package:
     name: Algorithm Package (swift test)
     runs-on: ${{ inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
-    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app'
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app' && inputs.scope != 'cgm'
 
     steps:
       - name: Select Xcode version
@@ -119,7 +119,7 @@ jobs:
           python3 scripts/check_beta_metadata.py
 
       - name: Test standalone device and background packages
-        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app'
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm'
         run: |
           set -e
           for package in AiDEXKit BackgroundKeepAliveKit CGMSetupKit SiBionicsKit PrivacyKit HiroLoggingKit; do
@@ -127,7 +127,7 @@ jobs:
           done
 
       - name: Build privacy iOS targets
-        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app'
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm'
         run: |
           swift build --package-path PrivacyKit \
             --scratch-path "$RUNNER_TEMP/privacy-ios-build" \
@@ -288,7 +288,11 @@ jobs:
         run: |
           set -o pipefail
           _start=$(date +%s)
-          xcodebuild test-without-building \
+          selection=()
+          if [ "${{ inputs.scope }}" = "cgm" ]; then
+            selection=(-only-testing:TrioTests/DeviceCatalogTests -only-testing:TrioTests/AiDEXCGMIntegrationTests -only-testing:TrioTests/OttaiReconnectGridRecoveryTests)
+          fi
+          xcodebuild test-without-building "${selection[@]}" \
             -workspace Trio.xcworkspace \
             -scheme "Trio Tests" \
             -destination "$DESTINATION" \

@@ -24,6 +24,8 @@ import ObjectiveC
 import OmnipodKit
 import OttaiKit
 import OttaiKitUI
+import HiroSibionicsKit
+import HiroSibionicsKitUI
 import SyaiKit
 import SyaiKitUI
 import UIKit
@@ -47,6 +49,7 @@ enum DeviceManufacturer: CaseIterable {
     case medtronic
     case medtrum
     case microtech
+    case sibionics
     case roche
     case senseonics
     case sooil
@@ -64,6 +67,7 @@ enum DeviceManufacturer: CaseIterable {
         case .medtronic: return "Medtronic"
         case .medtrum: return "Medtrum"
         case .microtech: return "MicroTech"
+        case .sibionics: return "SiBionics"
         case .roche: return "Roche"
         case .senseonics: return "Senseonics"
         case .sooil: return "SOOIL"
@@ -448,6 +452,13 @@ extension DeviceCatalog {
             manufacturer: .microtech,
             name: "AiDEX X",
             supportedModels: ["GX-01S"]
+        ),
+
+        CGMCatalogEntry(
+            .managed(SibionicsCGMManager.self, id: "SiBionicsCGMManager"),
+            manufacturer: .sibionics,
+            name: "SiBionics",
+            supportedModels: ["GS1", "SiBionics2"]
         ),
 
         CGMCatalogEntry(.native(.nightscout), manufacturer: .otherSources, icon: .trio(asset: "owl")),

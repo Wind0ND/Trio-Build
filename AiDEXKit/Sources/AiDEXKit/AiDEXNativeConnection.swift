@@ -6,6 +6,7 @@ import UIKit
 public enum AiDEXNativeConnectionState: String, Codable, Sendable {
     case stopped, scanning, connecting, authenticating, waitingForData, receiving, disconnected
     case bluetoothUnavailable, unsupported, authenticationFailed, invalidData
+    case activationRequired, activating, activationUnconfirmed
 }
 
 public enum AiDEXNativeConnectionEvent {
@@ -13,13 +14,17 @@ public enum AiDEXNativeConnectionEvent {
     case sessionStart(Date)
     case reading(AiDEXNativeReading, receivedAt: Date)
     case validatedCredential(pairKey: Data, peripheralID: UUID)
+    case activationAttempted(Date)
 }
 
-/// A connection to one configured, already-activated AiDEX X sensor.
-/// No activation, calibration, unpair, reset or lifetime commands exist here.
+/// A connection to one explicitly selected AiDEX X sensor. Active sessions are
+/// retained; new activation requires a separate intent and a verified empty clock.
 @MainActor
 public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     public var onEvent: ((AiDEXNativeConnectionEvent) -> Void)?
+    /// Must durably save the attempt BEFORE the activation command is sent.
+    /// Failure or a missing handler prevents the write.
+    public var persistActivationAttempt: ((Date) -> Bool)?
 
     private static let services = [CBUUID(string: "181F"), CBUUID(string: "F000")]
     private static let dis = CBUUID(string: "180A")
@@ -47,6 +52,9 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private var queuedWrite: (CBCharacteristic, Data)?
     private var startDate: Date?
     private var startupQueued = false
+    private var streamingQueued = false
+    private var activationSession: AiDEXActivationSession
+    private var clockConfirmationAttempts = 0
     private var credentialPublished = false
     private var retryPolicy = AiDEXReconnectPolicy()
     private var blocked: Bool { retryPolicy.requiresManualRetry }
@@ -58,13 +66,16 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private var lastQueryAt = Date.distantPast
     private var state = AiDEXNativeConnectionState.stopped
 
-    public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil) {
+    public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil,
+                 activateNewSensor: Bool = false, activationAttemptedAt: Date? = nil, expectedStart: Date? = nil) {
         guard let matcher = AiDEXSerialMatcher(serial: serial),
               let material = AiDEXNativeCrypto.material(serial: matcher.serial) else { return nil }
         self.matcher = matcher
         self.material = material
         selectedID = peripheralID
         savedPairKey = pairKey?.count == 16 ? pairKey : nil
+        activationSession = AiDEXActivationSession(activateNewSensor: activateNewSensor,
+                                                   attemptedAt: activationAttemptedAt, confirmedStart: expectedStart)
         super.init()
     }
 
@@ -105,7 +116,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     /// A host/pump wake can request a fresh measurement; it never replays cached data.
     public func requestReading() {
-        guard sessionKey != nil, pendingCommand == nil, Date().timeIntervalSince(lastQueryAt) >= 20 else { return }
+        guard sessionKey != nil, startDate != nil, pendingCommand == nil, Date().timeIntervalSince(lastQueryAt) >= 20 else { return }
         lastQueryAt = Date()
         enqueue(0x11)
     }
@@ -125,6 +136,9 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         case .authenticationFailed: AiDEXDiagnosticEvent.record(.authentication, .failed)
         case .invalidData: AiDEXDiagnosticEvent.record(.reading, .checksumMismatch)
         case .stopped: AiDEXDiagnosticEvent.record(.connection, .cancelled)
+        case .activationRequired: AiDEXDiagnosticEvent.record(.clock, .absent)
+        case .activating: AiDEXDiagnosticEvent.record(.clock, .started)
+        case .activationUnconfirmed: AiDEXDiagnosticEvent.record(.clock, .rejected)
         }
         onEvent?(.state(next))
     }
@@ -133,7 +147,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         characteristics.removeAll(); outstandingServices.removeAll(); notificationQueue.removeAll()
         pairKey = nil; sessionKey = nil; awaitingPair = false; awaitingBond = false
         pendingCommand = nil; commands.removeAll(); queuedWrite = nil; startDate = nil
-        startupQueued = false; credentialPublished = false
+        startupQueued = false; streamingQueued = false; credentialPublished = false
+        clockConfirmationAttempts = 0
     }
 
     private func connectSelected() {
@@ -189,11 +204,16 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             if self.sessionKey == nil { self.fail(.disconnected, block: false) }
             else if let opcode = self.pendingCommand {
                 self.pendingCommand = nil
-                if opcode == 0 { self.beginStreamingCommands() }
+                if opcode == 0 { self.beginStartupCommands() }
+                else if opcode == 0x20 {
+                    // A lost ACK is ambiguous: read the clock, never repeat the write.
+                    self.enqueue(0x21)
+                }
                 else if opcode == 0x21, self.startDate == nil {
                     AiDEXDiagnosticEvent.record(.clock, .timedOut)
                     self.fail(.unsupported, block: true)
                 }
+                else if opcode == 0x21 { self.beginStreamingCommands() }
                 else { self.sendNextCommand() } // optional metadata/control replies never refresh a reading
             }
         }
@@ -281,14 +301,58 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         write(encrypted, to: characteristic)
     }
 
+    private func publishCredential() {
+        guard !credentialPublished, let pairKey, let peripheral else { return }
+        savedPairKey = pairKey
+        selectedID = peripheral.identifier
+        credentialPublished = true
+        onEvent?(.validatedCredential(pairKey: pairKey, peripheralID: peripheral.identifier))
+    }
+
     private func acceptStart(_ data: Data) {
-        guard let date = AiDEXNativeProtocol.sessionStart(data), date <= Date() else {
+        switch activationSession.receiveClock(data, now: Date()) {
+        case let .attach(date):
+            publishCredential()
+            guard running, sessionKey != nil else { return }
+            let changed = startDate != date
+            startDate = date
+            setState(.waitingForData)
+            if changed {
+                AiDEXDiagnosticEvent.record(.clock, .succeeded)
+                onEvent?(.sessionStart(date))
+            }
+        case let .activate(date):
+            // Keep the authenticated pair credential before the one-time write,
+            // so a process interruption can reconnect to verify the same attempt.
+            publishCredential()
+            guard running, sessionKey != nil else { return }
+            guard let plain = AiDEXNativeProtocol.activationCommand(startedAt: date),
+                  persistActivationAttempt?(date) == true else {
+                fail(.activationUnconfirmed, block: true); return
+            }
+            onEvent?(.activationAttempted(date))
+            guard running, sessionKey != nil else { return }
+            setState(.activating)
+            commands.insert((0x20, plain), at: 0)
+        case .activationRequired:
+            fail(.activationRequired, block: true)
+        case .awaitingConfirmation:
+            // Some firmware updates 2AAA/0x21 after a short delay. Read again a
+            // bounded number of times; a stale zero clock never allows a rewrite.
+            clockConfirmationAttempts += 1
+            guard clockConfirmationAttempts <= 3 else { fail(.activationUnconfirmed, block: true); return }
+            setState(.activating)
+            let token = generation
+            reconnectTask?.cancel()
+            reconnectTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, let self, self.running, self.generation == token else { return }
+                self.enqueue(0x21)
+            }
+        case .reject:
             AiDEXDiagnosticEvent.record(.clock, .rejected)
-            return
+            fail(activationSession.attemptedAt == nil ? .unsupported : .activationUnconfirmed, block: true)
         }
-        startDate = date
-        AiDEXDiagnosticEvent.record(.clock, .succeeded)
-        onEvent?(.sessionStart(date))
     }
 
     private func receivedBond(_ data: Data) {
@@ -304,14 +368,19 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             pendingCommand = 0 // serialize this read before F002 requests
             armWatchdog()
             peripheral?.readValue(for: time)
-        } else { beginStreamingCommands() }
+        } else { beginStartupCommands() }
     }
 
-    private func beginStreamingCommands() {
+    private func beginStartupCommands() {
         guard !startupQueued else { return }
         startupQueued = true
         enqueue(0x10)
         enqueue(0x21)
+    }
+
+    private func beginStreamingCommands() {
+        guard startDate != nil, !streamingQueued else { return }
+        streamingQueued = true
         commands.append((0x34, AiDEXNativeProtocol.autoUpdateCommand()))
         enqueue(0x11)
         pollTask?.cancel()
@@ -327,6 +396,15 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private func receivedResponse(_ encrypted: Data) {
         guard let sessionKey,
               let plain = AiDEXNativeCrypto.decrypt(encrypted, key: sessionKey, iv: material.iv) else { return }
+        if pendingCommand == 0x20, plain.first == 0x20 {
+            guard AiDEXNativeProtocol.activationAccepted(plain) else {
+                fail(.activationUnconfirmed, block: true); return
+            }
+            pendingCommand = nil
+            watchdog?.cancel()
+            enqueue(0x21) // ACK alone never creates a session or an invented start date.
+            return
+        }
         // Some firmware ACKs optional device-info / push-mode requests without a CRC.
         // These ACKs advance only the control queue and can never create a glucose sample.
         if plain.count == 2, let opcode = plain.first, opcode == pendingCommand, [0x10,0x34].contains(opcode) {
@@ -342,22 +420,18 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             if opcode == 0x21 { acceptStart(plain) }
             if opcode == 0x11, let reading = AiDEXNativeProtocol.connectedBroadcast(plain) { deliver(reading) }
         }
-        if opcode == 0x21, startDate == nil { fail(.unsupported, block: true); return }
+        if opcode == 0x21, bytes[1] != 1 { fail(.unsupported, block: true); return }
         if pendingCommand == opcode {
             pendingCommand = nil
             watchdog?.cancel()
+            if opcode == 0x21, startDate != nil { beginStreamingCommands() }
             sendNextCommand()
         }
     }
 
     private func deliver(_ reading: AiDEXNativeReading) {
         guard running, !blocked, sessionKey != nil, startDate != nil else { return }
-        if !credentialPublished, let pairKey, let peripheral {
-            savedPairKey = pairKey
-            selectedID = peripheral.identifier
-            credentialPublished = true
-            onEvent?(.validatedCredential(pairKey: pairKey, peripheralID: peripheral.identifier))
-        }
+        publishCredential()
         guard running, !blocked, sessionKey != nil else { return }
         retryPolicy.reset()
         setState(.receiving)
@@ -368,7 +442,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         guard error == nil, let value = characteristic.value else {
             if characteristic.uuid == Self.startTime {
                 pendingCommand = nil
-                beginStreamingCommands()
+                beginStartupCommands()
                 return
             }
             fail(.authenticationFailed, block: true); return
@@ -389,9 +463,11 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         case Self.bond:
             if awaitingBond { receivedBond(value) } else { receivedResponse(value) }
         case Self.startTime:
-            acceptStart(value)
+            // A direct characteristic with a valid clock can attach immediately.
+            // Empty/invalid direct reads defer to the authenticated 0x21 reply.
+            if AiDEXNativeProtocol.sessionStart(value) != nil { acceptStart(value) }
             pendingCommand = nil
-            beginStreamingCommands()
+            beginStartupCommands()
         case Self.data:
             guard let sessionKey, let plain = AiDEXNativeCrypto.decrypt(value, key: sessionKey, iv: material.iv) else { return }
             if let reading = AiDEXNativeProtocol.decodeGlucose(plain) { deliver(reading) }

@@ -32,7 +32,7 @@ public struct OttaiSensorRecord: Equatable, Sendable, Identifiable, RawRepresent
     /// this sensor as active rather than treat it as merely historical.
     public var isWithinWearWindow: Bool {
         guard let activatedAt else { return false }
-        return activatedAt.addingTimeInterval(OttaiWearExtension.extendedWear(deviceInfo.activeDuration)) > Date()
+        return activatedAt.addingTimeInterval(deviceInfo.lifecycleDuration) > Date()
     }
 
     public init(
@@ -143,10 +143,17 @@ public struct OttaiSensorStore: Equatable, Sendable, RawRepresentable {
         // Drop any prior record for this MAC: we re-insert a fresh one,
         // carrying over the lazily-fetched server device id (it's keyed by
         // MAC/account, so a same-MAC re-pair keeps it).
-        let priorServerDeviceId = records.first { $0.mac == deviceInfo.mac }?.serverDeviceId
+        let prior = records.first { $0.mac == deviceInfo.mac }
+        let priorServerDeviceId = prior?.serverDeviceId
+        var adoptedInfo = deviceInfo
+        if adoptedInfo.verifiedDeviceDurationSeconds == nil,
+           let requested = prior?.deviceInfo.requestedDeviceDurationSeconds,
+           let verified = prior?.deviceInfo.verifiedDeviceDurationSeconds {
+            adoptedInfo = adoptedInfo.withVerifiedLifetime(requested: requested, verified: verified)
+        }
         records.removeAll { $0.mac == deviceInfo.mac }
         let record = OttaiSensorRecord(
-            deviceInfo: deviceInfo, keyGroup: keyGroup,
+            deviceInfo: adoptedInfo, keyGroup: keyGroup,
             activatedAt: activatedAt, retiredAt: nil, peripheralID: peripheralID,
             serverDeviceId: priorServerDeviceId
         )
@@ -188,14 +195,21 @@ public struct OttaiSensorStore: Equatable, Sendable, RawRepresentable {
             deviceType: old.deviceType, deviceVersion: old.deviceVersion,
             coefficients: calibration.coefficients, k: calibration.k, b: calibration.b,
             produceTime: old.produceTime, expireTime: old.expireTime,
-            activeDuration: old.activeDuration, preheatDuration: old.preheatDuration
+            activeDuration: old.activeDuration, preheatDuration: old.preheatDuration,
+            requestedDeviceDurationSeconds: old.requestedDeviceDurationSeconds,
+            verifiedDeviceDurationSeconds: old.verifiedDeviceDurationSeconds
         )
     }
 
     public mutating func updateActiveDeviceInfo(_ deviceInfo: DeviceInfo) {
         guard let activeMAC, activeMAC == deviceInfo.mac,
               let idx = records.firstIndex(where: { $0.mac == activeMAC }) else { return }
-        records[idx].deviceInfo = deviceInfo
+        let previous = records[idx].deviceInfo
+        if let requested = previous.requestedDeviceDurationSeconds, let verified = previous.verifiedDeviceDurationSeconds {
+            records[idx].deviceInfo = deviceInfo.withVerifiedLifetime(requested: requested, verified: verified)
+        } else {
+            records[idx].deviceInfo = deviceInfo
+        }
     }
 
     /// Union `records` with an externally-persisted list (by mac), preferring
@@ -228,7 +242,7 @@ public struct OttaiSensorStore: Equatable, Sendable, RawRepresentable {
         {
             if let activatedAt = records[idx].activatedAt {
                 records[idx].retiredAt = activatedAt
-                    .addingTimeInterval(OttaiWearExtension.extendedWear(records[idx].deviceInfo.activeDuration))
+                    .addingTimeInterval(records[idx].deviceInfo.lifecycleDuration)
             }
         }
 
@@ -307,5 +321,93 @@ public struct OttaiPendingBind: Equatable, Sendable, RawRepresentable {
 
     public var rawValue: RawValue {
         ["mac": mac, "deviceVersion": deviceVersion, "activatedAt": activatedAt]
+    }
+}
+
+
+/// Durable intent for one selected fresh sensor; retries never resnapshot settings.
+public struct OttaiLifetimeActivationIntent: Equatable, Sendable, RawRepresentable {
+    public let mac: String
+    public let deviceVersion: String
+    public let extraDays: Int
+    public var deviceInfo: DeviceInfo?
+    public var keyGroup: OttaiKeyGroup?
+    public var methodBlob: String?
+    public var expectedCoefficients: [Double]?
+    public var requestedSeconds: UInt32?
+    public var activationAttemptedAt: Date?
+    public init(mac: String, deviceVersion: String, extraDays: Int) {
+        self.mac = mac
+        self.deviceVersion = deviceVersion
+        self.extraDays = extraDays
+    }
+    public static func targetSeconds(rated: TimeInterval, extraDays: Int) throws -> UInt32 {
+        let cap: TimeInterval = 30 * 86400
+        guard rated.isFinite, rated > 0, rated < cap, extraDays > 0, rated.rounded(.down) == rated
+        else { throw OttaiActivationSequence.LifetimeError.invalidRequest }
+        return UInt32(min(cap, rated + TimeInterval(min(extraDays, 30)) * 86400))
+    }
+    public typealias RawValue = [String: Any]
+    public init?(rawValue: RawValue) {
+        guard let mac = rawValue["mac"] as? String, !mac.isEmpty,
+              let version = rawValue["deviceVersion"] as? String,
+              let extraDays = rawValue["extraDays"] as? Int, extraDays > 0 else { return nil }
+        self.init(mac: mac, deviceVersion: version, extraDays: extraDays)
+        if let raw = rawValue["deviceInfo"] as? [String: Any] {
+            guard let info = DeviceInfo(rawValue: raw), info.mac == mac else { return nil }
+            deviceInfo = info
+        }
+        if let raw = rawValue["keyGroup"] as? String {
+            guard let group = OttaiKeyGroup(rawValue: raw), group.raw.count == 96 else { return nil }
+            keyGroup = group
+        }
+        if let number = rawValue["requestedSeconds"] as? NSNumber {
+            guard let seconds = UInt32(exactly: number.doubleValue), seconds > 0, seconds <= 30 * 86400 else { return nil }
+            requestedSeconds = seconds
+        }
+        methodBlob = rawValue["methodBlob"] as? String
+        expectedCoefficients = rawValue["expectedCoefficients"] as? [Double]
+        activationAttemptedAt = rawValue["activationAttemptedAt"] as? Date
+        if rawValue["deviceInfo"] != nil || rawValue["keyGroup"] != nil || rawValue["requestedSeconds"] != nil || rawValue["activationAttemptedAt"] != nil {
+            guard let info = deviceInfo, keyGroup != nil, let requested = requestedSeconds,
+                  requested == (try? Self.targetSeconds(rated: info.activeDuration, extraDays: extraDays)) else { return nil }
+        }
+    }
+    public var rawValue: RawValue {
+        var raw: RawValue = ["mac": mac, "deviceVersion": deviceVersion, "extraDays": extraDays]
+        raw["deviceInfo"] = deviceInfo?.rawValue
+        raw["keyGroup"] = keyGroup?.rawValue
+        raw["methodBlob"] = methodBlob
+        raw["requestedSeconds"] = requestedSeconds
+        raw["activationAttemptedAt"] = activationAttemptedAt
+        raw["expectedCoefficients"] = expectedCoefficients
+        return raw
+    }
+}
+
+/// Atomic writes throw before activation. Corrupt/missing credentials are never
+/// silently replaced with a new activation intent.
+public struct OttaiLifetimeActivationStore {
+    private let fileURL: URL
+    public init(fileURL: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("ottai/ottai_pending_lifetime.plist")) { self.fileURL = fileURL }
+    public enum StoreError: Error, LocalizedError {
+        case corruptIntent
+        public var errorDescription: String? { "The saved lifetime activation is incomplete or damaged. It was retained and no new activation was started." }
+    }
+    public func load() throws -> OttaiLifetimeActivationIntent? {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        let data = try Data(contentsOf: fileURL)
+        guard let raw = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let intent = OttaiLifetimeActivationIntent(rawValue: raw) else { throw StoreError.corruptIntent }
+        return intent
+    }
+    public func save(_ intent: OttaiLifetimeActivationIntent) throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try PropertyListSerialization.data(fromPropertyList: intent.rawValue, format: .binary, options: 0)
+        try data.write(to: fileURL, options: .atomic)
+    }
+    public func clear() throws {
+        if FileManager.default.fileExists(atPath: fileURL.path) { try FileManager.default.removeItem(at: fileURL) }
     }
 }

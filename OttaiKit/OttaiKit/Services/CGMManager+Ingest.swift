@@ -103,16 +103,14 @@ extension OttaiCGMManager {
         // opinion.
         let wallPastWear: Bool
         if let activatedAt = state.activatedAt,
-           let wear = state.activeDuration.map(OttaiWearExtension.extendedWear)
+           let wear = state.lifecycleDuration
         {
             wallPastWear = Date().timeIntervalSince(activatedAt) >= wear
         } else {
             wallPastWear = false
         }
-        let isExpiredReading = wallPastWear && Self.isPastWear(
-            elapsedSeconds: sample.elapsedSeconds,
-            activeDuration: state.activeDuration
-        )
+        let sensorPastWear = sample.elapsedSeconds.flatMap { elapsed in state.lifecycleDuration.map { elapsed >= $0 } } ?? false
+        let isExpiredReading = wallPastWear && sensorPastWear
         if !isWarmupReading, !isExpiredReading { recordSample(sample) }
 
         let previousGridSequence = state.lastGridSequence

@@ -51,6 +51,31 @@ struct AiDEXCGMIntegrationTests {
         manager.cgmManagerDelegate = nil
     }
 
+    @MainActor @Test("A verified warming sensor can be adopted and restored without publishing glucose")
+    func warmupAdoption() throws {
+        let start = Date().addingTimeInterval(-60)
+        let manager = try #require(HiroAiDEXCGMManager(serial: "TEST000003", activateNewSensor: true))
+        #expect(!manager.canCompleteSetup)
+        manager.ingestNativeEvent(.state(.waitingForData))
+        manager.ingestNativeEvent(.activationAttempted(start))
+        manager.ingestNativeEvent(.sessionStart(start))
+        #expect(manager.canCompleteSetup)
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(manager.latestGlucose == nil)
+        #expect(manager.sensorWarmupEndDate == start.addingTimeInterval(420))
+        #expect(manager.rawState["activateNewSensor"] as? Bool == false)
+        let restored = try #require(HiroAiDEXCGMManager(rawState: manager.rawState))
+        #expect(restored.sensorStartedAt == start)
+        #expect(restored.rawState["activationAttemptedAt"] as? Date == start)
+        #expect(restored.rawState["activateNewSensor"] as? Bool == false)
+        #expect(!restored.cgmManagerStatus.hasValidSensorSession)
+        #expect(!restored.canCompleteSetup) // Reconnect must verify the retained clock.
+        restored.ingestNativeEvent(.state(.waitingForData))
+        restored.ingestNativeEvent(.sessionStart(start))
+        #expect(restored.canCompleteSetup)
+        #expect(!restored.cgmManagerStatus.hasValidSensorSession)
+    }
+
     @MainActor @Test("Actual adapter forwards current samples once, preserves their dates and blocks a changed session clock")
     func forwardingAndRestore() async throws {
         let now = Date()

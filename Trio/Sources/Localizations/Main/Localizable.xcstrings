@@ -1,6 +1,171 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Connect your AiDEX X sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 AiDEX X 传感器"
+          }
+        }
+      }
+    },
+    "Choose a nearby sensor or scan its package. Connect an existing session, or explicitly activate a new sensor here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择附近的传感器或扫描包装。可连接现有传感器，也可在此激活新传感器。"
+          }
+        }
+      }
+    },
+    "Nearby sensors" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附近传感器"
+          }
+        }
+      }
+    },
+    "Searching for nearby AiDEX X sensors" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜索附近的 AiDEX X 传感器"
+          }
+        }
+      }
+    },
+    "Scan again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新搜索"
+          }
+        }
+      }
+    },
+    "Activate a new sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "激活新传感器"
+          }
+        }
+      }
+    },
+    "Start a new, unused sensor. An already active sensor keeps its existing start time. A new sensor needs a warmup period before readings are available." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动尚未使用的新传感器。已激活的传感器会保留原起始时间。新传感器需预热后才能提供读数。"
+          }
+        }
+      }
+    },
+    "Activate or connect sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "激活或连接传感器"
+          }
+        }
+      }
+    },
+    "Connect existing sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接现有传感器"
+          }
+        }
+      }
+    },
+    "Warmup ends around" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计预热完成时间"
+          }
+        }
+      }
+    },
+    "You can add a verified sensor during warmup. Readings become available when the sensor is ready." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预热期间即可添加已验证的传感器。传感器就绪后将开始提供读数。"
+          }
+        }
+      }
+    },
+    "Sensor warming up. Waiting for a valid sensor reading." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器预热中，等待有效读数。"
+          }
+        }
+      }
+    },
+    "This sensor is not activated. Choose new sensor activation to start it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该传感器尚未激活，请选择激活新传感器。"
+          }
+        }
+      }
+    },
+    "Activating sensor and verifying its start time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在激活传感器并验证起始时间"
+          }
+        }
+      }
+    },
+    "Activation could not be verified. Retry reads the sensor without repeating activation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能确认激活结果。重试只会读取传感器，不会重复激活。"
+          }
+        }
+      }
+    },
     "Sensor serial" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -1,0 +1,59 @@
+# NOTICE
+
+SibionicsKit is licensed under the MIT License. See [LICENSE](LICENSE).
+
+## Provenance
+
+The SiBionics support in this repository is a port, in this order, of:
+
+1. the Swift SiBionics implementation in the iGlucco project (the starting baseline);
+2. the same support as carried in the iOS sensor kit TrioSensorKit;
+3. the Kotlin reference implementation in JugglucoNG, which is the behavioural source of
+   truth for identity derivation, protocol handling, session and reset policy, and the
+   conversion pipeline.
+
+## Two-tier provenance
+
+The sources in this repository come from two different tiers and are licensed on different
+grounds.
+
+### Protocol layer
+
+QR/identity parsing, AA55 framing, the RC4 keystream, the V120 handshake, packet and history
+decoding. This is interoperability work on the author's own code. None of it is the vendor's
+expression, and the grant below covers it.
+
+### Vendor conversion pipeline
+
+`SibionicsCore/Sources/SibionicsCore/Pipeline/Vendor/` holds a recovered translation of the
+sensor's conversion pipeline (`SibionicsExactV115GCore.kt`, `SibionicsExactV115GClip.kt` and
+`v116a/SibionicsExactV116A.kt`). It was produced from the official binary, not from the
+author's source code: an offline oracle runs the vendor's ARM64
+`connect_decode()` under Unicorn, and the Kotlin in JugglucoNG is the recovered result. No
+author's consent can license the vendor's algorithm.
+
+For that reason the translated cores live in their own directory with their own NOTICE, every
+generated file carries a header naming its source file, its SHA-256 and the translator
+version, and the protocol layer above stands on its own if the pipeline ever has to be removed
+or replaced. Shipping the pipeline is a deliberate, documented risk rather than an oversight.
+
+## Permission
+
+Permission recorded: 2026-11-28.
+
+The author of the SiBionics driver implementation in the iGlucco and JugglucoNG repositories
+(GitHub `@ctqvva`) has granted permission to redistribute that SiBionics work — the iGlucco Swift
+files, the JugglucoNG SiBionics Kotlin files, the generated conversion cores and the test fixtures
+derived from it — under the MIT License, including modification and redistribution. The written
+grant is held by the repository owner and covers the files named above.
+
+## Registration keys
+
+The per-variant `appId` and registration key used in the V120 handshake are vendor application
+identifiers, not user secrets or backend/firmware credentials. They are already public in the
+GPL JugglucoNG repository. They ship as constants so the driver works out of the box.
+
+## Vendor binaries
+
+No vendor binaries are redistributed. The vendor conversion pipeline was analyzed offline;
+only translated Swift source is published here.

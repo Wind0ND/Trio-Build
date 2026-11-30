@@ -35,6 +35,12 @@ final class AiDEXActivationTests: XCTestCase {
         XCTAssertNil(requested.attemptedAt)
     }
 
+    func testOrdinaryAttachUsesTheActualClockAfterAnEarlierUnconfirmedAttempt() {
+        var session = AiDEXActivationSession(attemptedAt: now - 60)
+        XCTAssertEqual(session.receiveClock(activeClock, now: now), .attach(now))
+        XCTAssertEqual(session.receiveClock(emptyClock, now: now), .reject)
+    }
+
     func testOneActivationAttemptSurvivesReconnectAndRequiresExactReadback() throws {
         var session = AiDEXActivationSession(activateNewSensor: true)
         XCTAssertEqual(session.receiveClock(emptyClock, now: now + 0.8), .activate(now))
