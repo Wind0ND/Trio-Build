@@ -4669,7 +4669,15 @@
       }
     },
     "%.2f U" : {
-      "comment" : "Insulin amount in units in the meal-time reminder summary"
+      "comment" : "Insulin amount in units in the meal-time reminder summary",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.2f U"
+          }
+        }
+      }
     },
     "%1$@ for %2$@" : {
       "comment" : "Summary string for temporary basal rate configuration page",
@@ -5880,6 +5888,12 @@
             "state" : "new",
             "value" : "%1$@ %2$@ at %3$@ is not a multiple of %4$@."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的值 %@（时间 %@）不是 %@ 的整数倍。"
+          }
         }
       }
     },
@@ -5889,6 +5903,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ %2$@ at %3$@ is outside %4$@–%5$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的值 %@（时间 %@）超出 %@～%@ 范围。"
           }
         }
       }
@@ -6166,7 +6186,16 @@
         }
       }
     },
-    "%@ (paused)" : {},
+    "%@ (paused)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（已暂停）"
+          }
+        }
+      }
+    },
     "%@ - 0.5 × (%@ - %@) = %@" : {
       "localizations" : {
         "bg" : {
@@ -6564,7 +6593,16 @@
         }
       }
     },
-    "%@ Trio imports its values as the Default profile." : {},
+    "%@ Trio imports its values as the Default profile." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Trio 会将其中的数值导入为默认方案。"
+          }
+        }
+      }
+    },
     "%@ ago" : {
       "comment" : "Accessibility: elapsed time; %@ is a duration like \"1 hour, 59 minutes\". Word it so %@ stays unchanged (German: \"%@ her\").",
       "localizations" : {
@@ -6583,6 +6621,12 @@
             "state" : "new",
             "value" : "%1$@ ago · loop %2$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前 · 闭环 %@"
+          }
         }
       }
     },
@@ -6592,6 +6636,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ already starts %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已在 %@ 开始。"
           }
         }
       }
@@ -7017,8 +7067,26 @@
         }
       }
     },
-    "%@ cannot be activated again until it is edited: %@" : {},
-    "%@ cannot be activated. This start will not switch until it is edited." : {},
+    "%@ cannot be activated again until it is edited: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 需修改后才能再次启用：%@"
+          }
+        }
+      }
+    },
+    "%@ cannot be activated. This start will not switch until it is edited." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 无法启用。修改前不会执行此定时切换。"
+          }
+        }
+      }
+    },
     "%@ carbs" : {
       "comment" : "Accessibility: treatments face",
       "extractionState" : "stale",
@@ -7818,10 +7886,25 @@
             "state" : "new",
             "value" : "%1$@ is used by %2$lld scheduled switches, which will be removed."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 被 %lld 项定时切换使用，这些切换也将被移除。"
+          }
         }
       }
     },
-    "%@ is used by 1 scheduled switch, which will be removed." : {},
+    "%@ is used by 1 scheduled switch, which will be removed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 被 1 项定时切换使用，该切换也将被移除。"
+          }
+        }
+      }
+    },
     "%@ min" : {
       "localizations" : {
         "bg" : {
@@ -8091,6 +8174,12 @@
             "state" : "new",
             "value" : "%1$@ starts %2$@ %3$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 开始于 %@ %@"
+          }
         }
       }
     },
@@ -8100,6 +8189,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ starts every %2$@ and stays active until the next scheduled start."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 每逢 %@ 开始，并持续使用至下一次定时切换。"
           }
         }
       }
@@ -8111,6 +8206,12 @@
             "state" : "new",
             "value" : "%1$@ stays active until %2$@ starts %3$@."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 将持续使用，直到 %@ 在 %@ 开始。"
+          }
         }
       }
     },
@@ -8120,6 +8221,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ to below %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 至低于 %@"
           }
         }
       }
@@ -8149,6 +8256,12 @@
             "state" : "new",
             "value" : "%1$@ · %2$@ starts"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ 开始"
+          }
         }
       }
     },
@@ -8176,6 +8289,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · loop %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 闭环 %@"
           }
         }
       }
@@ -8729,9 +8848,36 @@
         }
       }
     },
-    "%@: each entry needs a start time and a value." : {},
-    "%@: start times must be in ascending order." : {},
-    "%@: start times must be on the hour or half hour." : {},
+    "%@: each entry needs a start time and a value." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：每项都需要开始时间和数值。"
+          }
+        }
+      }
+    },
+    "%@: start times must be in ascending order." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：开始时间必须按升序排列。"
+          }
+        }
+      }
+    },
+    "%@: start times must be on the hour or half hour." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：开始时间必须为整点或半点。"
+          }
+        }
+      }
+    },
     "%@: the schedule has more than %lld entries." : {
       "localizations" : {
         "en" : {
@@ -8739,11 +8885,35 @@
             "state" : "new",
             "value" : "%1$@: the schedule has more than %2$lld entries."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：时间表超过 %lld 项。"
+          }
         }
       }
     },
-    "%@: the schedule is empty." : {},
-    "%@: the schedule must start at midnight." : {},
+    "%@: the schedule is empty." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：时间表为空。"
+          }
+        }
+      }
+    },
+    "%@: the schedule must start at midnight." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：时间表必须从午夜开始。"
+          }
+        }
+      }
+    },
     "%@?" : {
       "localizations" : {
         "bg" : {
@@ -10766,8 +10936,26 @@
         }
       }
     },
-    "%lld scheduled switches could not be read." : {},
-    "%lld starts paused." : {},
+    "%lld scheduled switches could not be read." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %lld 项定时切换。"
+          }
+        }
+      }
+    },
+    "%lld starts paused." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停 %lld 项开始时间。"
+          }
+        }
+      }
+    },
     "%lld x" : {
       "localizations" : {
         "bg" : {
@@ -19291,7 +19479,16 @@
         }
       }
     },
-    "A bolus was in progress." : {},
+    "A bolus was in progress." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当时正在进行大剂量输注。"
+          }
+        }
+      }
+    },
     "A display of On/On indicates both Dynamic ISF and CR are enabled. On/Off indicates only Dynamic ISF is enabled. Dynamic CR cannot be enabled when Dynamic ISF is disabled." : {
       "localizations" : {
         "bg" : {
@@ -20080,7 +20277,16 @@
         }
       }
     },
-    "A paused start does not run until you resume it. Nothing is switched when you resume; the start runs again at its next time." : {},
+    "A paused start does not run until you resume it. Nothing is switched when you resume; the start runs again at its next time." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停的时间点在恢复后才会执行。恢复时不会立即切换，而是在下次到达该时间点时执行。"
+          }
+        }
+      }
+    },
     "A pre-condition to have Temp Targets adjust Sensitivity is that the respective Target Behavior settings High Temp Target Raises Sensitivity or Low Temp Target Lowers Sensitivity are set to enabled." : {
       "localizations" : {
         "bg" : {
@@ -20211,8 +20417,26 @@
         }
       }
     },
-    "A profile holds basal rates, carb ratios, insulin sensitivities and glucose targets. Trio always uses the active profile, and editing the therapy settings edits the active profile." : {},
-    "A profile named %@ already exists." : {},
+    "A profile holds basal rates, carb ratios, insulin sensitivities and glucose targets. Trio always uses the active profile, and editing the therapy settings edits the active profile." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一套治疗方案包含基础率、碳水系数、胰岛素敏感性和血糖目标。Trio 始终使用当前启用的方案；修改治疗设置也会修改该方案。"
+          }
+        }
+      }
+    },
+    "A profile named %@ already exists." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名为 %@ 的方案已存在。"
+          }
+        }
+      }
+    },
     "A scheduled alert is not proof that its sound was delivered or heard." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21295,13 +21519,28 @@
         }
       }
     },
-    "Above %@" : {},
+    "Above %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高于 %@"
+          }
+        }
+      }
+    },
     "Above %@ through %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "Above %1$@ through %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高于 %@ 且不超过 %@"
           }
         }
       }
@@ -21523,7 +21762,16 @@
         }
       }
     },
-    "Activate %@?" : {},
+    "Activate %@?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用 %@？"
+          }
+        }
+      }
+    },
     "Activate Override" : {
       "localizations" : {
         "bg" : {
@@ -21795,7 +22043,16 @@
         }
       }
     },
-    "Activate Profile" : {},
+    "Activate Profile" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用方案"
+          }
+        }
+      }
+    },
     "Activate an override" : {
       "localizations" : {
         "bg" : {
@@ -21926,7 +22183,16 @@
         }
       }
     },
-    "Activating a profile sends its basal rates to the pump first. Only when the pump accepts them does Trio start using the profile's carb ratios, insulin sensitivities and glucose targets." : {},
+    "Activating a profile sends its basal rates to the pump first. Only when the pump accepts them does Trio start using the profile's carb ratios, insulin sensitivities and glucose targets." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用方案时，会先将基础率发送到泵。只有泵接受后，Trio 才会开始使用该方案的碳水系数、胰岛素敏感性和血糖目标。"
+          }
+        }
+      }
+    },
     "Activating sensor" : {
       "localizations" : {
         "zh-Hans" : {
@@ -22347,7 +22613,16 @@
         }
       }
     },
-    "Active profile %@" : {},
+    "Active profile %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前方案 %@"
+          }
+        }
+      }
+    },
     "Active since %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -24899,7 +25174,16 @@
         }
       }
     },
-    "Add Preset" : {},
+    "Add Preset" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加预设"
+          }
+        }
+      }
+    },
     "Add Preset or Override by tapping 'Add Override +' in the top right-hand corner of the screen." : {
       "localizations" : {
         "bg" : {
@@ -25291,7 +25575,16 @@
         }
       }
     },
-    "Add Scheduled Switch" : {},
+    "Add Scheduled Switch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加定时切换"
+          }
+        }
+      }
+    },
     "Add Screenshots" : {
       "localizations" : {
         "zh-Hans" : {
@@ -33787,7 +34080,16 @@
         }
       }
     },
-    "All starts are paused." : {},
+    "All starts are paused." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有开始时间均已暂停。"
+          }
+        }
+      }
+    },
     "Allow" : {
       "localizations" : {
         "bg" : {
@@ -43289,7 +43591,16 @@
         }
       }
     },
-    "At those times the profile active before stays active until the next scheduled start." : {},
+    "At those times the profile active before stays active until the next scheduled start." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到达这些时间点时，之前启用的方案会继续使用，直到下一次定时切换。"
+          }
+        }
+      }
+    },
     "Attach My Logs" : {
       "localizations" : {
         "zh-Hans" : {
@@ -48725,7 +49036,16 @@
         }
       }
     },
-    "BG" : {},
+    "BG" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖"
+          }
+        }
+      }
+    },
     "BGI" : {
       "localizations" : {
         "bg" : {
@@ -52078,6 +52398,12 @@
             "state" : "new",
             "value" : "Basal rate %1$@ U/hr at %2$@ exceeds the max basal rate of %3$@ U/hr."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础率 %@ U/h（时间 %@）超过最大基础率 %@ U/h。"
+          }
         }
       }
     },
@@ -52088,10 +52414,25 @@
             "state" : "new",
             "value" : "Basal rate %1$@ U/hr at %2$@ is not supported by the pump."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵不支持基础率 %@ U/h（时间 %@）。"
+          }
         }
       }
     },
-    "Basal rate at %@ must be greater than 0 U/hr." : {},
+    "Basal rate at %@ must be greater than 0 U/hr." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时间 %@ 的基础率必须大于 0 U/h。"
+          }
+        }
+      }
+    },
     "Basal rate profile chart, 24 hours" : {
       "localizations" : {
         "bg" : {
@@ -53459,7 +53800,16 @@
         }
       }
     },
-    "Below %@" : {},
+    "Below %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低于 %@"
+          }
+        }
+      }
+    },
     "Below 54 mg/dL" : {
       "comment" : "Percentage of glucose readings in the very low GRI range.",
       "localizations" : {
@@ -61587,7 +61937,16 @@
         }
       }
     },
-    "COB %@" : {},
+    "COB %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余碳水 %@"
+          }
+        }
+      }
+    },
     "COB (Carbs on Board)" : {
       "localizations" : {
         "bg" : {
@@ -65445,8 +65804,26 @@
         }
       }
     },
-    "Cannot be activated: %@" : {},
-    "Cannot be switched back to after another profile is activated: %@" : {},
+    "Cannot be activated: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启用：%@"
+          }
+        }
+      }
+    },
+    "Cannot be switched back to after another profile is activated: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用其他方案后，修改前无法切换回来：%@"
+          }
+        }
+      }
+    },
     "Cannot deactivate while a bolus is in progress" : {
       "localizations" : {
         "zh-Hans" : {
@@ -65608,7 +65985,16 @@
         }
       }
     },
-    "Carb Ratio" : {},
+    "Carb Ratio" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "碳水系数"
+          }
+        }
+      }
+    },
     "Carb Ratio (%@)" : {
       "localizations" : {
         "bg" : {
@@ -75609,7 +75995,15 @@
     },
     "Color: the glucose number uses the same colors as the Trio app on your iPhone.\n\nMonochrome: the glucose number is white. This can be easier to read in the dark.\n\nThe ring and the chart line always keep their colors. Small text, like the trend arrow, is always white." : {
       "comment" : "The description of the color mode setting for watch complications.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "彩色：血糖数值使用与 iPhone 上 Trio 相同的颜色。\n\n单色：血糖数值显示为白色，在暗处可能更易阅读。\n\n圆环和图表曲线始终保持彩色。趋势箭头等小字始终为白色。"
+          }
+        }
+      }
     },
     "Combined score" : {
       "comment" : "Sum of the weighted GRI components before applying the cap.",
@@ -75895,8 +76289,26 @@
         }
       }
     },
-    "Complication Previews" : {},
-    "Complication Settings" : {},
+    "Complication Previews" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表盘组件预览"
+          }
+        }
+      }
+    },
+    "Complication Settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表盘组件设置"
+          }
+        }
+      }
+    },
     "Cone" : {
       "localizations" : {
         "bg" : {
@@ -81939,8 +82351,26 @@
         }
       }
     },
-    "Corner Label" : {},
-    "Corner Label is the curved text on Trio Glucose corner slots." : {},
+    "Corner Label" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角落标签"
+          }
+        }
+      }
+    },
+    "Corner Label is the curved text on Trio Glucose corner slots." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角落标签是 Trio 血糖角落组件中的弧形文字。"
+          }
+        }
+      }
+    },
     "Could Not Authenticate" : {
       "comment" : "Alert title when biometric auth fails for a quick-pick bolus",
       "localizations" : {
@@ -83351,7 +83781,16 @@
         }
       }
     },
-    "Critical Alerts on Watch" : {},
+    "Critical Alerts on Watch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手表重要警报"
+          }
+        }
+      }
+    },
     "Crying" : {
       "comment" : "Name of a sound file that plays a crying sound.",
       "localizations" : {
@@ -85027,7 +85466,16 @@
         }
       }
     },
-    "Curved text on Trio Glucose corner slots." : {},
+    "Curved text on Trio Glucose corner slots." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 血糖角落组件中的弧形文字。"
+          }
+        }
+      }
+    },
     "Custom" : {
       "comment" : "Custom temp target",
       "extractionState" : "manual",
@@ -97155,7 +97603,16 @@
         }
       }
     },
-    "Delete %@?" : {},
+    "Delete %@?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %@？"
+          }
+        }
+      }
+    },
     "Delete Alarm" : {
       "comment" : "A button that deletes an alarm.",
       "localizations" : {
@@ -98375,7 +98832,16 @@
         }
       }
     },
-    "Delete Profile" : {},
+    "Delete Profile" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除方案"
+          }
+        }
+      }
+    },
     "Delete Pump" : {
       "localizations" : {
         "zh-Hans" : {
@@ -98406,7 +98872,16 @@
         }
       }
     },
-    "Delete Scheduled Switch" : {},
+    "Delete Scheduled Switch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除定时切换"
+          }
+        }
+      }
+    },
     "Delete Selected Preset" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -112107,10 +112582,27 @@
         }
       }
     },
-    "Each scheduled switch needs its own id." : {},
+    "Each scheduled switch needs its own id." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每项定时切换都需要独立标识。"
+          }
+        }
+      }
+    },
     "Eating now" : {
       "comment" : "Text for the \"Eating now\" button on the meal-time reminder countdown alert.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在用餐"
+          }
+        }
+      }
     },
     "Edge" : {
       "localizations" : {
@@ -112372,7 +112864,16 @@
         }
       }
     },
-    "Edit %@" : {},
+    "Edit %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 %@"
+          }
+        }
+      }
+    },
     "Edit Contact Items" : {
       "localizations" : {
         "bg" : {
@@ -114531,7 +115032,16 @@
         }
       }
     },
-    "Enable Meal-Time Reminder Option" : {},
+    "Enable Meal-Time Reminder Option" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用用餐提醒选项"
+          }
+        }
+      }
+    },
     "Enable Quick-Pick Treatments" : {
       "comment" : "Label for the hint displayed in the settings.",
       "localizations" : {
@@ -119684,7 +120194,16 @@
         }
       }
     },
-    "Enabling this option adds a \"Remind Me to Eat\" row to the bolus calculator. When enabled for a meal, it lets you set a timer based on your configured presets." : {},
+    "Enabling this option adds a \"Remind Me to Eat\" row to the bolus calculator. When enabled for a meal, it lets you set a timer based on your configured presets." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，大剂量计算器中会增加“提醒我用餐”选项。每餐启用时，可按已配置的预设设置计时器。"
+          }
+        }
+      }
+    },
     "Enabling this setting adds a \"Reduced Bolus\" option to the bolus calculator. Once this feature is enabled, a percentage setting will appear for you to select." : {
       "localizations" : {
         "bg" : {
@@ -122133,8 +122652,26 @@
         }
       }
     },
-    "Enter a name for the new profile." : {},
-    "Enter a new name for the profile." : {},
+    "Enter a name for the new profile." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入新方案的名称。"
+          }
+        }
+      }
+    },
+    "Enter a new name for the profile." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入方案的新名称。"
+          }
+        }
+      }
+    },
     "Enter preset name" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -143199,7 +143736,16 @@
         }
       }
     },
-    "Glucose Targets: each entry needs a start time, a low and a high value." : {},
+    "Glucose Targets: each entry needs a start time, a low and a high value." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖目标：每项都需要开始时间、下限和上限。"
+          }
+        }
+      }
+    },
     "Glucose Trend" : {
       "localizations" : {
         "bg" : {
@@ -143876,7 +144422,15 @@
       }
     },
     "Glucose and trend. Small Line sits under the glucose on circular slots, Corner Label on corners." : {
-      "comment" : "Description of the glucose watch complication"
+      "comment" : "Description of the glucose watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖与趋势。圆形组件中的小字行位于血糖下方，角落标签位于表盘角落。"
+          }
+        }
+      }
     },
     "Glucose chart, no data" : {
       "comment" : "Accessibility: empty chart",
@@ -144685,7 +145239,15 @@
       }
     },
     "Glucose inside a ring that fills from low to high. Rectangular slots add Small Line, IOB and COB." : {
-      "comment" : "Description of the glucose ring watch complication"
+      "comment" : "Description of the glucose ring watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖位于从低到高填充的圆环内。矩形组件还显示小字行、活性胰岛素和剩余碳水。"
+          }
+        }
+      }
     },
     "Glucose interruption threshold: %lld minutes" : {
       "localizations" : {
@@ -144957,8 +145519,26 @@
         }
       }
     },
-    "Glucose number in color or in white." : {},
-    "Glucose on the Watch" : {},
+    "Glucose number in color or in white." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖数值显示为彩色或白色。"
+          }
+        }
+      }
+    },
+    "Glucose on the Watch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手表上的血糖"
+          }
+        }
+      }
+    },
     "Glucose out of range: %@." : {
       "localizations" : {
         "bg" : {
@@ -146320,7 +146900,15 @@
       }
     },
     "Glucose, the Small Line and IOB next to the last three hours of readings. Rectangular slots only." : {
-      "comment" : "Description of the glucose chart watch complication"
+      "comment" : "Description of the glucose chart watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖、小字行和活性胰岛素，以及最近三小时的读数。仅用于矩形组件。"
+          }
+        }
+      }
     },
     "Glucose: %@" : {
       "comment" : "Glucose: %@",
@@ -146617,7 +147205,15 @@
     },
     "Grace period" : {
       "comment" : "Text displayed in a notification when a sensor is in the grace period.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宽限期"
+          }
+        }
+      }
     },
     "Gradient Purple = As readings approach and exceed above target, they become more purple." : {
       "localizations" : {
@@ -154209,13 +154805,28 @@
         }
       }
     },
-    "IOB %@" : {},
+    "IOB %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活性胰岛素 %@"
+          }
+        }
+      }
+    },
     "IOB %@ · COB %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "IOB %1$@ · COB %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活性胰岛素 %@ · 剩余碳水 %@"
           }
         }
       }
@@ -163953,7 +164564,16 @@
         }
       }
     },
-    "Insulin delivery is suspended. Resume delivery before changing the basal rates." : {},
+    "Insulin delivery is suspended. Resume delivery before changing the basal rates." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输注已暂停。请先恢复输注，再修改基础率。"
+          }
+        }
+      }
+    },
     "Insulin doses will be decreased by %@." : {
       "comment" : "Adjustment footer; the value is a percentage, e.g. 20%",
       "localizations" : {
@@ -164238,7 +164858,15 @@
       }
     },
     "Insulin on board first, with COB and glucose alongside. Fixed layout; only Mark Stale After applies." : {
-      "comment" : "Description of the insulin on board watch complication"
+      "comment" : "Description of the insulin on board watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "优先显示活性胰岛素，并附带剩余碳水和血糖。布局固定，仅“过期标记时间”设置生效。"
+          }
+        }
+      }
     },
     "Insulin recommended" : {
       "extractionState" : "manual",
@@ -166176,8 +166804,26 @@
         }
       }
     },
-    "Invalid start time %@." : {},
-    "Invalid value %@." : {},
+    "Invalid start time %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始时间 %@ 无效。"
+          }
+        }
+      }
+    },
+    "Invalid value %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数值 %@ 无效。"
+          }
+        }
+      }
+    },
     "Is this your sensor?" : {
       "localizations" : {
         "zh-Hans" : {
@@ -167031,7 +167677,16 @@
         }
       }
     },
-    "Its profile was not imported." : {},
+    "Its profile was not imported." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其对应方案未导入。"
+          }
+        }
+      }
+    },
     "Just be aware: if you force quit the app before finishing onboarding, your progress will not be saved." : {
       "localizations" : {
         "bg" : {
@@ -168319,7 +168974,15 @@
     },
     "Last loop" : {
       "comment" : "A label displayed under the time of the last loop.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次闭环"
+          }
+        }
+      }
     },
     "Last loop was > 15 m ago." : {
       "localizations" : {
@@ -176077,16 +176740,49 @@
         }
       }
     },
-    "Loop" : {},
+    "Loop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闭环"
+          }
+        }
+      }
+    },
     "Loop %@" : {
       "comment" : "A label that displays the time of the last loop.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闭环 %@"
+          }
+        }
+      }
     },
     "Loop %lld min" : {
-      "comment" : "Watch: minutes since the phone's last loop"
+      "comment" : "Watch: minutes since the phone's last loop",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闭环 %lld 分钟"
+          }
+        }
+      }
     },
     "Loop Age" : {
-      "comment" : "Minutes since the last loop"
+      "comment" : "Minutes since the last loop",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闭环距今"
+          }
+        }
+      }
     },
     "Loop Cycles" : {
       "comment" : "Debug option view",
@@ -176783,7 +177479,15 @@
       }
     },
     "Loop –" : {
-      "comment" : "Watch: the phone's last loop is not known"
+      "comment" : "Watch: the phone's last loop is not known",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闭环 –"
+          }
+        }
+      }
     },
     "Looping" : {
       "comment" : "Title for looping and system statistics",
@@ -182021,8 +182725,26 @@
         }
       }
     },
-    "Mark Stale After" : {},
-    "Mark Stale After applies to every complication: once the reading is older than this, the glucose shows -- with the reading's age, and IOB and COB show -- when the loop has not run within that time.\n\nComplications can fall behind the phone, sometimes by a lot: with the watch app closed, watchOS limits how often they refresh. The Contact Image updates with every reading, so use it if you want every reading on your watch face." : {},
+    "Mark Stale After" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过期标记时间"
+          }
+        }
+      }
+    },
+    "Mark Stale After applies to every complication: once the reading is older than this, the glucose shows -- with the reading's age, and IOB and COB show -- when the loop has not run within that time.\n\nComplications can fall behind the phone, sometimes by a lot: with the watch app closed, watchOS limits how often they refresh. The Contact Image updates with every reading, so use it if you want every reading on your watch face." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过期标记时间适用于所有表盘组件：读数超过此时间后，血糖显示为 -- 并标出读数距今时间；闭环超过此时间未运行时，活性胰岛素和剩余碳水也显示为 --。\n\n表盘组件可能落后于手机，有时差距较大：手表应用关闭时，watchOS 会限制刷新频率。联系人图片会随每次读数更新，如希望表盘显示每次新读数，可使用此方式。"
+          }
+        }
+      }
+    },
     "Marks when a short-term temporary glucose target is or was active, (potentially) altering when or how much insulin is delivered." : {
       "localizations" : {
         "bg" : {
@@ -188806,12 +189528,37 @@
     },
     "Meal-Time Reminder" : {
       "comment" : "A label displayed above the meal-time reminder lead time field.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用餐提醒"
+          }
+        }
+      }
     },
-    "Meal-Time Reminder Presets" : {},
+    "Meal-Time Reminder Presets" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用餐提醒预设"
+          }
+        }
+      }
+    },
     "Meal-time reminder: %lld min" : {
       "comment" : "A prefix that is added to a meal note to record the meal-time reminder lead time. The argument is the number of minutes.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用餐提醒：%lld 分钟"
+          }
+        }
+      }
     },
     "Meals" : {
       "comment" : "History Mode\nTitle for meal-related statistics",
@@ -194978,7 +195725,16 @@
         }
       }
     },
-    "New Profile" : {},
+    "New Profile" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建方案"
+          }
+        }
+      }
+    },
     "New Release v%@" : {
       "comment" : "Home panel title offering the release notes; the placeholder is a version number",
       "localizations" : {
@@ -195514,6 +196270,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Next: %1$@ starts %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次：%@ 在 %@ 开始。"
           }
         }
       }
@@ -200520,7 +201282,16 @@
         }
       }
     },
-    "No pump is connected, so the basal rates cannot be sent to the pump." : {},
+    "No pump is connected, so the basal rates cannot be sent to the pump." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未连接泵，无法将基础率发送到泵。"
+          }
+        }
+      }
+    },
     "No readings yet." : {
       "localizations" : {
         "zh-Hans" : {
@@ -200802,7 +201573,16 @@
         }
       }
     },
-    "No scheduled switches. Trio keeps the active profile until you switch." : {},
+    "No scheduled switches. Trio keeps the active profile until you switch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有定时切换。Trio 会持续使用当前方案，直到你手动切换。"
+          }
+        }
+      }
+    },
     "No sensor" : {
       "localizations" : {
         "zh-Hans" : {
@@ -202620,7 +203400,16 @@
         }
       }
     },
-    "Not active" : {},
+    "Not active" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未启用"
+          }
+        }
+      }
+    },
     "Not allowed" : {
       "localizations" : {
         "bg" : {
@@ -206168,7 +206957,15 @@
       }
     },
     "Nothing" : {
-      "comment" : "Complication slot shows nothing"
+      "comment" : "Complication slot shows nothing",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无"
+          }
+        }
+      }
     },
     "Nothing Was Saved" : {
       "comment" : "Alert title when both carbs and bolus failed",
@@ -210061,7 +210858,16 @@
         }
       }
     },
-    "Open CGM Settings" : {},
+    "Open CGM Settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 CGM 设置"
+          }
+        }
+      }
+    },
     "Open Can" : {
       "comment" : "Name of a sound file.",
       "isCommentAutoGenerated" : true,
@@ -216369,7 +217175,16 @@
         }
       }
     },
-    "Overrides and temporary targets are not part of a profile. One that is running stays on and applies on top of the newly active profile." : {},
+    "Overrides and temporary targets are not part of a profile. One that is running stays on and applies on top of the newly active profile." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "覆盖设置和临时目标不属于治疗方案。正在运行的设置会继续生效，并叠加到新启用的方案上。"
+          }
+        }
+      }
+    },
     "Overview" : {
       "localizations" : {
         "bg" : {
@@ -217399,9 +218214,26 @@
     },
     "Pairing: keep Trio open at the next reading" : {
       "comment" : "Text displayed in the status bar when the watch is pairing with a CGM.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对中：下次读数时请保持 Trio 打开"
+          }
+        }
+      }
     },
-    "Pairing: keep Trio open, accept the request" : {},
+    "Pairing: keep Trio open, accept the request" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对中：请保持 Trio 打开并接受请求"
+          }
+        }
+      }
+    },
     "Pairinginfo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -218788,10 +219620,27 @@
         }
       }
     },
-    "Pause" : {},
+    "Pause" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停"
+          }
+        }
+      }
+    },
     "Paused" : {
       "comment" : "A label displayed in the Lock Screen when a meal-time reminder is paused.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停"
+          }
+        }
+      }
     },
     "Peel off the adhesive liners." : {
       "localizations" : {
@@ -223904,7 +224753,15 @@
       }
     },
     "Preset %lld" : {
-      "comment" : "Numbered meal-time reminder preset button"
+      "comment" : "Numbered meal-time reminder preset button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预设 %lld"
+          }
+        }
+      }
     },
     "Preset name" : {
       "comment" : "Placeholder for the text field where the user names a report preset.",
@@ -224454,7 +225311,16 @@
         }
       }
     },
-    "Previews use sample data in your units and follow your complication settings. Add them from the watch face editor under Trio. Corner slots curve the label round the face." : {},
+    "Previews use sample data in your units and follow your complication settings. Add them from the watch face editor under Trio. Corner slots curve the label round the face." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览使用你所选单位的示例数据，并遵循表盘组件设置。可在表盘编辑器的 Trio 分类中添加。角落组件的标签会沿表盘弯曲。"
+          }
+        }
+      }
+    },
     "Previous Patch Details" : {
       "localizations" : {
         "zh-Hans" : {
@@ -225997,11 +226863,56 @@
         }
       }
     },
-    "Profile %@" : {},
-    "Profile %@ became active while you were editing, so your changes were not saved. Open this screen again to edit the current values." : {},
-    "Profile %@ has changed since it was loaded. Reload and try again." : {},
-    "Profile %@ was changed while you were editing, so your changes were not saved. Open this screen again to edit the current values." : {},
-    "Profile Not Changed" : {},
+    "Profile %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方案 %@"
+          }
+        }
+      }
+    },
+    "Profile %@ became active while you were editing, so your changes were not saved. Open this screen again to edit the current values." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑期间方案 %@ 已启用，因此未保存修改。请重新打开此页面以编辑当前数值。"
+          }
+        }
+      }
+    },
+    "Profile %@ has changed since it was loaded. Reload and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方案 %@ 自加载后已发生变化。请重新加载后重试。"
+          }
+        }
+      }
+    },
+    "Profile %@ was changed while you were editing, so your changes were not saved. Open this screen again to edit the current values." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑期间方案 %@ 已改变，因此未保存修改。请重新打开此页面以编辑当前数值。"
+          }
+        }
+      }
+    },
+    "Profile Not Changed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方案未改变"
+          }
+        }
+      }
+    },
     "Profile Override" : {
       "comment" : "Service Section",
       "extractionState" : "manual",
@@ -226140,7 +227051,16 @@
         }
       }
     },
-    "Profile Switched" : {},
+    "Profile Switched" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方案已切换"
+          }
+        }
+      }
+    },
     "Profile at %@" : {
       "localizations" : {
         "bg" : {
@@ -226430,7 +227350,16 @@
         }
       }
     },
-    "Profiles Need Attention" : {},
+    "Profiles Need Attention" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方案需要处理"
+          }
+        }
+      }
+    },
     "Programmed on pump" : {
       "comment" : "Accessibility label for bolus programmed on the pump itself",
       "localizations" : {
@@ -231397,7 +232326,15 @@
     },
     "Quick buttons for the reminder lead time. Add up to 3 presets, swipe to delete." : {
       "comment" : "A description of the meal-time reminder presets.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒提前时间的快捷按钮。最多添加 3 个预设，左滑可删除。"
+          }
+        }
+      }
     },
     "Quick-Pick Treatments" : {
       "comment" : "Title of the quick-pick treatments sheet",
@@ -232749,7 +233686,16 @@
         }
       }
     },
-    "Read on Apple Watch" : {},
+    "Read on Apple Watch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Apple Watch 上读取"
+          }
+        }
+      }
+    },
     "Read the full release notes" : {
       "comment" : "Link to the complete release notes on GitHub",
       "localizations" : {
@@ -236368,7 +237314,16 @@
         }
       }
     },
-    "Remind Me to Eat" : {},
+    "Remind Me to Eat" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒我用餐"
+          }
+        }
+      }
+    },
     "Remote Control" : {
       "comment" : "Allow remote control from NS",
       "localizations" : {
@@ -237335,8 +238290,26 @@
         }
       }
     },
-    "Rename" : {},
-    "Rename Profile" : {},
+    "Rename" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名"
+          }
+        }
+      }
+    },
+    "Rename Profile" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名方案"
+          }
+        }
+      }
+    },
     "Replace\nSensor" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -243869,7 +244842,16 @@
         }
       }
     },
-    "Save Current Settings as New Profile" : {},
+    "Save Current Settings as New Profile" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将当前设置保存为新方案"
+          }
+        }
+      }
+    },
     "Save Override" : {
       "localizations" : {
         "bg" : {
@@ -246453,10 +247435,46 @@
         }
       }
     },
-    "Scheduled Switch" : {},
-    "Scheduled Switch Not Done" : {},
-    "Scheduled Switches" : {},
-    "Scheduled Switches Not Changed" : {},
+    "Scheduled Switch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换"
+          }
+        }
+      }
+    },
+    "Scheduled Switch Not Done" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换未完成"
+          }
+        }
+      }
+    },
+    "Scheduled Switches" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换"
+          }
+        }
+      }
+    },
+    "Scheduled Switches Not Changed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换未改变"
+          }
+        }
+      }
+    },
     "Scheduled Temp Targets" : {
       "localizations" : {
         "bg" : {
@@ -246926,7 +247944,16 @@
         }
       }
     },
-    "Second line on Trio Glucose, Trio Gauge and Trio Chart." : {},
+    "Second line on Trio Glucose, Trio Gauge and Trio Chart." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 血糖、Trio 圆环和 Trio 图表的第二行。"
+          }
+        }
+      }
+    },
     "Secondary Font Size" : {
       "localizations" : {
         "bg" : {
@@ -251853,11 +252880,27 @@
     },
     "Sensor code needed" : {
       "comment" : "Text displayed in a watch when the CGM's sensor needs a code to be paired.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要传感器配对码"
+          }
+        }
+      }
     },
     "Sensor expired" : {
       "comment" : "Text displayed in a notification when a sensor has expired.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器已过期"
+          }
+        }
+      }
     },
     "Sensor expired!" : {
       "localizations" : {
@@ -252038,7 +253081,15 @@
     },
     "Sensor issue" : {
       "comment" : "Text displayed in a notification when a sensor has a temporary issue.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器问题"
+          }
+        }
+      }
     },
     "Sensor malfunction" : {
       "localizations" : {
@@ -252377,7 +253428,15 @@
     },
     "Sensor warmup" : {
       "comment" : "Text displayed in a notification when a CGM sensor is warming up.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器预热中"
+          }
+        }
+      }
     },
     "Sensor woken." : {
       "localizations" : {
@@ -253239,7 +254298,16 @@
         }
       }
     },
-    "Set a lead time between bolusing and eating, with an alarm when it is time to eat." : {},
+    "Set a lead time between bolusing and eating, with an alarm when it is time to eat." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置输注大剂量到用餐之间的提前时间，到用餐时间时发出提醒。"
+          }
+        }
+      }
+    },
     "Set boundaries for insulin delivery and carb entries to help Trio keep you safe." : {
       "localizations" : {
         "bg" : {
@@ -253370,7 +254438,16 @@
         }
       }
     },
-    "Set how many minutes before eating you want to bolus. The reminder starts off for each meal. Once the bolus is confirmed, an alarm counts down until it is time to eat." : {},
+    "Set how many minutes before eating you want to bolus. The reminder starts off for each meal. Once the bolus is confirmed, an alarm counts down until it is time to eat." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置希望在用餐前多少分钟输注大剂量。每餐默认不启用提醒。大剂量确认后，提醒会开始倒计时，到用餐时间时发出警报。"
+          }
+        }
+      }
+    },
     "Set limits for each type of macro per meal entry." : {
       "localizations" : {
         "bg" : {
@@ -256467,7 +257544,16 @@
         }
       }
     },
-    "Show -- once data is older than this. Complications can lag." : {},
+    "Show -- once data is older than this. Complications can lag." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据超过此时间后显示 --。表盘组件可能延迟。"
+          }
+        }
+      }
+    },
     "Show All" : {
       "comment" : "Name of the bolus display threshold option that shows all bolus amounts.",
       "localizations" : {
@@ -259002,7 +260088,15 @@
       }
     },
     "Shows if Trio is looping. Green: looped in the last 5 minutes. Yellow: up to 10 minutes ago. Red: longer ago. Below is the time of the last loop." : {
-      "comment" : "Description of the loop status watch complication"
+      "comment" : "Description of the loop status watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示 Trio 是否正在闭环。绿色：最近 5 分钟内已运行；黄色：距今不超过 10 分钟；红色：更久。下方为上次闭环时间。"
+          }
+        }
+      }
     },
     "Shows the COB value calculated by the algorithm at a specific time in the past. These values are snapshots and won’t change if carbs are added or removed after the fact." : {
       "localizations" : {
@@ -261776,8 +262870,26 @@
         }
       }
     },
-    "Small Line" : {},
-    "Small Line is the text under the glucose on Trio Glucose circular slots, beside the ring on Trio Gauge rectangular slots, and the second line of Trio Chart. Trio IOB has a fixed layout." : {},
+    "Small Line" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小字行"
+          }
+        }
+      }
+    },
+    "Small Line is the text under the glucose on Trio Glucose circular slots, beside the ring on Trio Gauge rectangular slots, and the second line of Trio Chart. Trio IOB has a fixed layout." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小字行位于 Trio 血糖圆形组件的血糖下方、Trio 圆环矩形组件的圆环旁，以及 Trio 图表的第二行。Trio 活性胰岛素组件使用固定布局。"
+          }
+        }
+      }
+    },
     "Smaller iPhone Screens" : {
       "comment" : "UI/UX option",
       "extractionState" : "manual",
@@ -264169,8 +265281,26 @@
         }
       }
     },
-    "Some Profiles Were Not Imported" : {},
-    "Some basal rates of this schedule are above the max basal rate or are not rates your pump supports. Each is shown as the nearest rate that can be saved. Check them before you save." : {},
+    "Some Profiles Were Not Imported" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分方案未导入"
+          }
+        }
+      }
+    },
+    "Some basal rates of this schedule are above the max basal rate or are not rates your pump supports. Each is shown as the nearest rate that can be saved. Check them before you save." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此时间表中的部分基础率超过最大基础率，或不受泵支持。它们会显示为最接近且可保存的数值。保存前请逐项检查。"
+          }
+        }
+      }
+    },
     "Some files didn't reach the Trio team's server. Please try again." : {
       "localizations" : {
         "zh-Hans" : {
@@ -265842,7 +266972,16 @@
         }
       }
     },
-    "Start Meal-Time Reminder" : {},
+    "Start Meal-Time Reminder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始用餐提醒"
+          }
+        }
+      }
+    },
     "Start Override" : {
       "localizations" : {
         "bg" : {
@@ -269521,7 +270660,15 @@
     },
     "Stop meal-time reminder" : {
       "comment" : "A button that stops the meal-time reminder.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止用餐提醒"
+          }
+        }
+      }
     },
     "Stop override" : {
       "localizations" : {
@@ -279194,9 +280341,36 @@
         }
       }
     },
-    "The Default profile cannot be deleted." : {},
-    "The Default profile cannot be renamed." : {},
-    "The Default profile takes the values of the active profile %@." : {},
+    "The Default profile cannot be deleted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认方案不能删除。"
+          }
+        }
+      }
+    },
+    "The Default profile cannot be renamed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认方案不能重命名。"
+          }
+        }
+      }
+    },
+    "The Default profile takes the values of the active profile %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认方案会采用当前方案 %@ 的数值。"
+          }
+        }
+      }
+    },
     "The Detailed Lock Screen Widget offers users a glucose chart as well as the ability to customize the information provided in the Detailed Widget using the following options:" : {
       "localizations" : {
         "bg" : {
@@ -280907,8 +282081,26 @@
         }
       }
     },
-    "The active Nightscout profile %@ can not be imported: %@" : {},
-    "The active profile cannot be deleted." : {},
+    "The active Nightscout profile %@ can not be imported: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法导入当前 Nightscout 方案 %@：%@"
+          }
+        }
+      }
+    },
+    "The active profile cannot be deleted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前启用的方案不能删除。"
+          }
+        }
+      }
+    },
     "The app Garmin Connect must be installed to use Trio.\nGo to the App Store to download it." : {
       "localizations" : {
         "bg" : {
@@ -284374,12 +285566,66 @@
         }
       }
     },
-    "The name %@ is reserved." : {},
-    "The name must be at most %lld characters." : {},
-    "The name must not be empty." : {},
-    "The name must not contain a period." : {},
-    "The name must not start or end with spaces." : {},
-    "The name must not start with $." : {},
+    "The name %@ is reserved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称 %@ 为保留名称。"
+          }
+        }
+      }
+    },
+    "The name must be at most %lld characters." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称最多为 %lld 个字符。"
+          }
+        }
+      }
+    },
+    "The name must not be empty." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称不能为空。"
+          }
+        }
+      }
+    },
+    "The name must not contain a period." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称不能包含句点。"
+          }
+        }
+      }
+    },
+    "The name must not start or end with spaces." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称不能以空格开头或结尾。"
+          }
+        }
+      }
+    },
+    "The name must not start with $." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称不能以 $ 开头。"
+          }
+        }
+      }
+    },
     "The order of Fat and Protein inputs has changed." : {
       "localizations" : {
         "bg" : {
@@ -284908,7 +286154,16 @@
         }
       }
     },
-    "The profile could not be read." : {},
+    "The profile could not be read." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取此方案。"
+          }
+        }
+      }
+    },
     "The profiles could not be saved, and the pump may still hold the basal rates of profile %@ while Trio uses those of profile %@. Check the basal schedule on the pump." : {
       "localizations" : {
         "en" : {
@@ -284916,10 +286171,25 @@
             "state" : "new",
             "value" : "The profiles could not be saved, and the pump may still hold the basal rates of profile %1$@ while Trio uses those of profile %2$@. Check the basal schedule on the pump."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存方案，泵可能仍使用方案 %@ 的基础率，而 Trio 使用方案 %@ 的数值。请检查泵上的基础率时间表。"
+          }
         }
       }
     },
-    "The profiles could not be saved." : {},
+    "The profiles could not be saved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存方案。"
+          }
+        }
+      }
+    },
     "The pulse ended but its follow-up basal could not be confirmed. Open hiro and check the pump." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -284931,7 +286201,16 @@
         }
       }
     },
-    "The pump did not accept the basal rates: %@" : {},
+    "The pump did not accept the basal rates: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵未接受基础率：%@"
+          }
+        }
+      }
+    },
     "The pump is set for 30 minutes. hiro sends a cancellation at your selected time. Disconnection or background restrictions may delay cancellation, so delivery may continue for up to 30 minutes." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -285112,10 +286391,25 @@
             "state" : "new",
             "value" : "The scheduled switch to %1$@ did not happen: %2$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能按时切换到 %@：%@"
+          }
         }
       }
     },
-    "The scheduled switches have changed since they were loaded. Reload and try again." : {},
+    "The scheduled switches have changed since they were loaded. Reload and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换自加载后已改变。请重新加载后重试。"
+          }
+        }
+      }
+    },
     "The selected rate exceeds the configured maximum. Change the rate before applying." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -285528,9 +286822,36 @@
         }
       }
     },
-    "The time of a scheduled switch must be a whole minute of the day." : {},
-    "The watch’s urgent low alarm sounds through Silent Mode" : {},
-    "The weekday of a scheduled switch must be 1 to 7." : {},
+    "The time of a scheduled switch must be a whole minute of the day." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换时间必须为当天的整分钟。"
+          }
+        }
+      }
+    },
+    "The watch’s urgent low alarm sounds through Silent Mode" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手表紧急低血糖警报可穿透静音模式"
+          }
+        }
+      }
+    },
+    "The weekday of a scheduled switch must be 1 to 7." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时切换的星期值必须为 1 至 7。"
+          }
+        }
+      }
+    },
     "Therapy" : {
       "comment" : "Therapy menu item in the Settings main view.",
       "localizations" : {
@@ -285662,7 +286983,16 @@
         }
       }
     },
-    "Therapy Profiles" : {},
+    "Therapy Profiles" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "治疗方案"
+          }
+        }
+      }
+    },
     "Therapy Settings" : {
       "localizations" : {
         "bg" : {
@@ -285934,8 +287264,26 @@
         }
       }
     },
-    "There can be at most %lld profiles. Delete a profile before creating another." : {},
-    "There can be at most %lld scheduled switches." : {},
+    "There can be at most %lld profiles. Delete a profile before creating another." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多可保留 %lld 套方案。新建前请先删除一套。"
+          }
+        }
+      }
+    },
+    "There can be at most %lld scheduled switches." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多可设置 %lld 项定时切换。"
+          }
+        }
+      }
+    },
     "There has been no empirical data analysis to support the use of the Sigmoid Formula for dynamic sensitivity determination." : {
       "localizations" : {
         "bg" : {
@@ -286066,7 +287414,16 @@
         }
       }
     },
-    "There is no profile named %@." : {},
+    "There is no profile named %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有名为 %@ 的方案。"
+          }
+        }
+      }
+    },
     "There is no undo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -286594,8 +287951,26 @@
         }
       }
     },
-    "These profiles cannot be activated until they are edited: %@. Open Therapy Profiles to see why." : {},
-    "These profiles have basal rates above %@ U/hr and cannot be activated until they are edited: %@." : {},
+    "These profiles cannot be activated until they are edited: %@. Open Therapy Profiles to see why." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些方案修改前无法启用：%@。请打开“治疗方案”查看原因。"
+          }
+        }
+      }
+    },
+    "These profiles have basal rates above %@ U/hr and cannot be activated until they are edited: %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些方案的基础率超过 %@ U/h，修改前无法启用：%@。"
+          }
+        }
+      }
+    },
     "These thresholds drive the chart band colors, statistics in-range buckets, Live Activity colors, and Contact Image colors." : {
       "localizations" : {
         "bg" : {
@@ -297468,12 +298843,38 @@
         }
       }
     },
-    "Time to eat" : {},
+    "Time to eat" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该用餐了"
+          }
+        }
+      }
+    },
     "Time to eat in" : {
       "comment" : "Title of a countdown timer displayed in an alarm.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "距离用餐还有"
+          }
+        }
+      }
     },
-    "Time to eat!" : {},
+    "Time to eat!" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该用餐了！"
+          }
+        }
+      }
+    },
     "Time to eat! You bolused %@ U for %@ g of carbs." : {
       "comment" : "Text displayed in a local notification when the meal-time reminder fires. The first argument is the bolused insulin amount. The second argument is the amount of carbs to consume.",
       "isCommentAutoGenerated" : true,
@@ -297482,6 +298883,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Time to eat! You bolused %1$@ U for %2$@ g of carbs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该用餐了！你已输注 %@ U，用于 %@ g 碳水。"
           }
         }
       }
@@ -297493,6 +298900,12 @@
             "state" : "new",
             "value" : "Time to eat! You bolused %1$@ U."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该用餐了！你已输注 %@ U。"
+          }
         }
       }
     },
@@ -297503,12 +298916,26 @@
             "state" : "new",
             "value" : "Time to eat! You logged %1$@ g of carbs."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该用餐了！你已记录 %@ g 碳水。"
+          }
         }
       }
     },
     "Time until you can eat" : {
       "comment" : "A label describing the countdown timer.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "距离可用餐时间"
+          }
+        }
+      }
     },
     "Time-Sensitive" : {
       "localizations" : {
@@ -304380,7 +305807,15 @@
       }
     },
     "Trio Chart" : {
-      "comment" : "Name of the glucose chart watch complication"
+      "comment" : "Name of the glucose chart watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 图表"
+          }
+        }
+      }
     },
     "Trio Configuration" : {
       "localizations" : {
@@ -304903,13 +306338,37 @@
       }
     },
     "Trio Gauge" : {
-      "comment" : "Name of the glucose ring watch complication"
+      "comment" : "Name of the glucose ring watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 圆环"
+          }
+        }
+      }
     },
     "Trio Glucose" : {
-      "comment" : "Name of the glucose watch complication"
+      "comment" : "Name of the glucose watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 血糖"
+          }
+        }
+      }
     },
     "Trio IOB" : {
-      "comment" : "Name of the insulin on board watch complication"
+      "comment" : "Name of the insulin on board watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 活性胰岛素"
+          }
+        }
+      }
     },
     "Trio Icon" : {
       "localizations" : {
@@ -305172,7 +306631,15 @@
       }
     },
     "Trio Loop" : {
-      "comment" : "Name of the loop status watch complication"
+      "comment" : "Name of the loop status watch complication",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 闭环"
+          }
+        }
+      }
     },
     "Trio Not Active" : {
       "comment" : "Trio Not Active",
@@ -306346,7 +307813,16 @@
         }
       }
     },
-    "Trio always uses the active profile." : {},
+    "Trio always uses the active profile." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 始终使用当前启用的方案。"
+          }
+        }
+      }
+    },
     "Trio automatically raises or lowers basal insulin using its existing algorithm. Automatic SMB is off. Your saved SMB preferences and safety limits stay unchanged. Manual boluses remain available." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -307280,7 +308756,16 @@
         }
       }
     },
-    "Trio could not switch within 24 hours of the scheduled time." : {},
+    "Trio could not switch within 24 hours of the scheduled time." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 未能在预定时间后的 24 小时内完成切换。"
+          }
+        }
+      }
+    },
     "Trio couldn't confirm with Apple that this copy of the app is genuine. Please try again later." : {
       "localizations" : {
         "zh-Hans" : {
@@ -307569,6 +309054,12 @@
             "state" : "new",
             "value" : "Trio has not been able to switch to %1$@ as scheduled at %2$@. Open Trio."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 未能按计划切换到 %@，预定时间为 %@。请打开 Trio。"
+          }
         }
       }
     },
@@ -307578,6 +309069,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Trio has not been able to switch to %1$@ as scheduled at %2$@: %3$@ Open Trio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 未能按计划切换到 %@，预定时间为 %@：%@ 请打开 Trio。"
           }
         }
       }
@@ -307842,7 +309339,16 @@
         }
       }
     },
-    "Trio imported the other profiles. You can create the missing ones later in Settings > Therapy > Therapy Profiles." : {},
+    "Trio imported the other profiles. You can create the missing ones later in Settings > Therapy > Therapy Profiles." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 已导入其他方案。之后可在“设置→治疗→治疗方案”中补建缺失方案。"
+          }
+        }
+      }
+    },
     "Trio includes several algorithm settings that allow you to customize the oref algorithm behavior to suit your specific needs." : {
       "localizations" : {
         "bg" : {
@@ -308753,7 +310259,16 @@
         }
       }
     },
-    "Trio keeps at most %lld profiles." : {},
+    "Trio keeps at most %lld profiles." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 最多保留 %lld 套方案。"
+          }
+        }
+      }
+    },
     "Trio leaves your basal alone unless your glucose goes low." : {
       "localizations" : {
         "bg" : {
@@ -309685,7 +311200,16 @@
         }
       }
     },
-    "Trio sends this profile's basal rates to the pump and starts using its carb ratios, insulin sensitivities and glucose targets right away." : {},
+    "Trio sends this profile's basal rates to the pump and starts using its carb ratios, insulin sensitivities and glucose targets right away." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 会将该方案的基础率发送到泵，并立即开始使用其碳水系数、胰岛素敏感性和血糖目标。"
+          }
+        }
+      }
+    },
     "Trio steps in only if your glucose goes low." : {
       "localizations" : {
         "bg" : {
@@ -309953,6 +311477,12 @@
             "state" : "new",
             "value" : "Trio switched to %1$@ as scheduled (%2$@)."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 已按计划切换到 %@（%@）。"
+          }
         }
       }
     },
@@ -309963,11 +311493,35 @@
             "state" : "new",
             "value" : "Trio switched to %1$@, scheduled for %2$@, done at %3$@."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 已切换到 %@，预定时间为 %@，完成时间为 %@。"
+          }
         }
       }
     },
-    "Trio switches the active profile at the scheduled starts. A profile stays active until the next scheduled start, also after a switch you make yourself. A paused start does not run until you resume it." : {},
-    "Trio uses the new settings, but could not store them with the active profile. Save again to retry." : {},
+    "Trio switches the active profile at the scheduled starts. A profile stays active until the next scheduled start, also after a switch you make yourself. A paused start does not run until you resume it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 会在预定时间点切换当前方案。方案会持续生效，直到下次定时切换，即使期间手动切换过也是如此。暂停的时间点在恢复后才会执行。"
+          }
+        }
+      }
+    },
+    "Trio uses the new settings, but could not store them with the active profile. Save again to retry." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 已采用新设置，但未能将其保存到当前方案。请再次保存以重试。"
+          }
+        }
+      }
+    },
     "Trio v%@" : {
       "localizations" : {
         "bg" : {
@@ -312473,6 +314027,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Two scheduled switches start on %1$@ at %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有两项定时切换均设置在 %@ 的 %@ 开始。"
           }
         }
       }
@@ -315558,7 +317118,16 @@
         }
       }
     },
-    "Unknown glucose units %@." : {},
+    "Unknown glucose units %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知血糖单位 %@。"
+          }
+        }
+      }
+    },
     "Unsuspend If No Temp" : {
       "comment" : "Unsuspend If No Temp",
       "localizations" : {
@@ -320040,7 +321609,16 @@
         }
       }
     },
-    "Use this if the Trio complications lag. It shows every new reading on your watch face." : {},
+    "Use this if the Trio complications lag. It shows every new reading on your watch face." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 表盘组件延迟时可使用此方式，让每次新读数都显示在表盘上。"
+          }
+        }
+      }
+    },
     "Use this to check whether your basal rates hold you steady. Trio makes no changes unless your glucose goes low. Then it stops your basal until you come back up.\nTrio also stops adjusting for sensitivity, so you see your own settings at work. Turning this on cancels any temp basal Trio set. Use it for short, planned times." : {
       "localizations" : {
         "bg" : {
@@ -320173,7 +321751,15 @@
     },
     "Use this when the Trio complications fall behind. Your watch only lets complications update a few times an hour, so they can show old numbers. The Contact Image does not have this limit: it changes with every new reading.\n\nTrio draws your data into the photo of a contact on your iPhone. You pick what it shows, like glucose, trend, IOB, COB or the last loop. Add that contact to a watch face with the Contacts complication." : {
       "comment" : "A hint for the Contact Image setting.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 表盘组件更新落后时可使用此方式。手表每小时仅允许组件刷新几次，因此可能显示旧数值。联系人图片不受此限制，会随每次新读数更新。\n\nTrio 将数据绘制到 iPhone 联系人的照片中。你可选择显示血糖、趋势、活性胰岛素、剩余碳水或上次闭环。然后通过“联系人”表盘组件添加该联系人。"
+          }
+        }
+      }
     },
     "Use your Tidepool credentials to log in. If you don't have a Tidepool account, you can sign up on the login page.\n\nWhen connected, Trio uploads your glucose, carb entries, insulin (bolus and basal), pump settings, and therapy settings to Tidepool.\n\nTherapy settings include basal schedules, carb ratios, insulin sensitivities, and glucose targets." : {
       "localizations" : {
@@ -323253,7 +324839,15 @@
       }
     },
     "Warmup %lld min" : {
-      "comment" : "Watch: minutes left of the sensor's warmup"
+      "comment" : "Watch: minutes left of the sensor's warmup",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预热 %lld 分钟"
+          }
+        }
+      }
     },
     "Warning" : {
       "localizations" : {
@@ -325909,7 +327503,16 @@
         }
       }
     },
-    "Weekday" : {},
+    "Weekday" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "星期"
+          }
+        }
+      }
+    },
     "Weekly" : {
       "comment" : "A full-word name for a weekly stat.",
       "isCommentAutoGenerated" : true,
@@ -330157,7 +331760,16 @@
         }
       }
     },
-    "When this is on, the urgent low alarm the watch raises for its own readings sounds even in Silent Mode. The watch asks for permission the first time." : {},
+    "When this is on, the urgent low alarm the watch raises for its own readings sounds even in Silent Mode. The watch asks for permission the first time." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，手表根据自身读数触发的紧急低血糖警报会在静音模式下响起。首次启用时，手表会请求授权。"
+          }
+        }
+      }
+    },
     "When true, raises BG target when autosens detects sensitivity" : {
       "comment" : "”Sensitivity Raises Target\"",
       "extractionState" : "manual",
@@ -335898,10 +337510,25 @@
             "state" : "new",
             "value" : "Your watch can get readings straight from your %1$@. This helps when your iPhone is out of reach.\n\nYour watch shows the readings from your iPhone first. If they stop coming, your watch reads the sensor itself. You then see a small watch symbol in the glucose bubble.\n\nTo turn this on or off, open your %2$@ settings and use “Read on Apple Watch”."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手表可以直接从你的 %@ 获取读数，在 iPhone 不在身边时也能使用。\n\n手表优先显示 iPhone 发送的读数。如果手机停止发送，手表会自行读取传感器，血糖气泡中会出现小手表图标。\n\n如需开关此功能，请打开 %@ 设置，使用“在 Apple Watch 上读取”。"
+          }
         }
       }
     },
-    "Your watch can read your %@ by itself when your iPhone is out of reach." : {},
+    "Your watch can read your %@ by itself when your iPhone is out of reach." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当 iPhone 不在身边时，手表可自行读取你的 %@。"
+          }
+        }
+      }
+    },
     "ZT" : {
       "localizations" : {
         "bg" : {
@@ -347484,7 +349111,16 @@
         }
       }
     },
-    "no data" : {},
+    "no data" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无数据"
+          }
+        }
+      }
+    },
     "none" : {
       "localizations" : {
         "bg" : {
@@ -349870,7 +351506,15 @@
       }
     },
     "snoozed, %@ remaining" : {
-      "comment" : "Accessibility: alarm snooze; %@ is a duration like \"15 minutes\". Word it so %@ stays unchanged."
+      "comment" : "Accessibility: alarm snooze; %@ is a duration like \"15 minutes\". Word it so %@ stays unchanged.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停，还剩 %@"
+          }
+        }
+      }
     },
     "snoozed, %d minutes remaining" : {
       "comment" : "Accessibility: alarm snooze",
@@ -351577,7 +353221,16 @@
         }
       }
     },
-    "until %@" : {},
+    "until %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直到 %@"
+          }
+        }
+      }
+    },
     "up to date" : {
       "comment" : "Accessibility: version status",
       "localizations" : {
@@ -353047,7 +354700,15 @@
     },
     "—" : {
       "comment" : "A placeholder text that can be used in place of a value that is not yet available.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "—"
+          }
+        }
+      }
     },
     "“Trio” Would Like to Use Bluetooth" : {
       "localizations" : {
