@@ -5,18 +5,18 @@ on:
       scope:
         type: choice
         default: presentation
-        options: [presentation, aidex]
+        options: [presentation, aidex, ottai, cgm]
 permissions:
   contents: read
 jobs:
   privacy-package:
-    runs-on: ${{ inputs.scope == 'aidex' && 'macos-15-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.scope != 'presentation' && 'macos-15-intel' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v5
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Test independent presentation policy
-        if: inputs.scope != 'aidex'
+        if: inputs.scope == 'presentation'
         run: |
           result=0
           swift test --package-path HiroLoggingKit || result=$?
@@ -24,7 +24,7 @@ jobs:
           swift test --package-path PrivacyKit || result=$?
           exit "$result"
       - name: Build iOS presentation and settings
-        if: inputs.scope != 'aidex'
+        if: inputs.scope == 'presentation'
         run: |
           swift build --package-path BackgroundKeepAliveKit \
             --scratch-path "$RUNNER_TEMP/background-ios-build" \
@@ -35,12 +35,21 @@ jobs:
             --triple arm64-apple-ios17.0-simulator \
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
       - name: Test AiDEX native protocol and timing
-        if: inputs.scope == 'aidex'
+        if: inputs.scope == 'aidex' || inputs.scope == 'cgm'
         run: swift test --package-path AiDEXKit
       - name: Build AiDEX iOS transport and setup
-        if: inputs.scope == 'aidex'
+        if: inputs.scope == 'aidex' || inputs.scope == 'cgm'
         run: |
           swift build --package-path AiDEXKit \
             --scratch-path "$RUNNER_TEMP/aidex-ios-build" \
             --triple arm64-apple-ios17.0-simulator \
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+      - name: Test Ottai activation lifetime against real protocol sources
+        if: inputs.scope == 'ottai' || inputs.scope == 'cgm'
+        run: python3 OttaiActivationTests/run.py
+      - name: Test SiBionics native conversion and connection core
+        if: inputs.scope == 'cgm'
+        run: swift test --package-path HiroSibionicsKit/SibionicsCore
+      - name: Test shared CGM package code input
+        if: inputs.scope == 'cgm'
+        run: swift test --package-path CGMSetupKit
