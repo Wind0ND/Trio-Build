@@ -120,6 +120,20 @@ struct AiDEXCGMIntegrationTests {
         manager.cgmManagerDelegate = nil
         restored.cgmManagerDelegate = nil
     }
+
+    @Test("Completed lifetime readback survives restart as history; unfinished work is interrupted")
+    func lifetimeResultRestore() throws {
+        for stage in ["savedOnly", "verified", "writing", "reading", "verifying"] {
+            let manager = try #require(HiroAiDEXCGMManager(rawState: [
+                "version": 1, "serial": "TEST000004", "lifetimeStage": stage, "lifetimeTargetDays": 18
+            ]))
+            let completed = stage == "savedOnly" || stage == "verified"
+            #expect(manager.lifetimeExperimentStatus.stage.rawValue == (completed ? stage : "interrupted"))
+            #expect(manager.lifetimeExperimentStatus.targetDays == 18)
+            #expect(manager.rawState["activateNewSensor"] as? Bool == false)
+            #expect(!manager.canCompleteSetup)
+        }
+    }
 }
 
 private final class AiDEXTestDelegate: CGMManagerDelegate, @unchecked Sendable {

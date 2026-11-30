@@ -54,11 +54,12 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         serial = matcher.serial
         activateNewSensor = rawState["activateNewSensor"] as? Bool ?? false
         activationAttemptedAt = rawState["activationAttemptedAt"] as? Date
-        if rawState["lifetimeStage"] as? String != nil {
-            // No parameter-write intent is restored. A new connection requires
-            // a new explicit original-table read, even after a previous result.
+        if let savedStage = rawState["lifetimeStage"] as? String {
+            // Retain completed readback as historical activation evidence, not
+            // a command intent. In-progress work cannot resume after restart.
             var restoredLifetime = AiDEXLifetimeExperimentStatus()
-            restoredLifetime.stage = .interrupted
+            let stage = AiDEXLifetimeExperimentStatus.Stage(rawValue: savedStage)
+            restoredLifetime.stage = stage == .savedOnly || stage == .verified ? stage! : .interrupted
             restoredLifetime.originalHash = rawState["lifetimeOriginalHash"] as? String
             restoredLifetime.candidateHash = rawState["lifetimeCandidateHash"] as? String
             restoredLifetime.originalDays = rawState["lifetimeOriginalDays"] as? Int
