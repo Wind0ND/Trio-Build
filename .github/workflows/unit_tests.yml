@@ -10,12 +10,16 @@ on:
         type: choice
         default: standard
         options: [standard, release]
+      scope:
+        type: choice
+        default: all
+        options: [all, app]
 
 jobs:
   algorithm-package:
     name: Algorithm Package (swift test)
     runs-on: ${{ inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
-    if: github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch'
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app'
 
     steps:
       - name: Select Xcode version
@@ -115,7 +119,7 @@ jobs:
           python3 scripts/check_beta_metadata.py
 
       - name: Test standalone device and background packages
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app'
         run: |
           set -e
           for package in AiDEXKit BackgroundKeepAliveKit CGMSetupKit SiBionicsKit PrivacyKit HiroLoggingKit; do
@@ -123,7 +127,7 @@ jobs:
           done
 
       - name: Build privacy iOS targets
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app'
         run: |
           swift build --package-path PrivacyKit \
             --scratch-path "$RUNNER_TEMP/privacy-ios-build" \
@@ -159,24 +163,12 @@ jobs:
         uses: actions/cache@v5
         with:
           path: BuildTools/.build
-          key: ${{ runner.os }}-xcode27.0-buildtools-${{ hashFiles('BuildTools/Package.swift', 'BuildTools/Package.resolved') }}
+          key: ${{ runner.os }}-buildtools-${{ inputs.runner || 'standard' }}-${{ hashFiles('BuildTools/Package.swift', 'BuildTools/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-xcode27.0-buildtools-
+            ${{ runner.os }}-buildtools-${{ inputs.runner || 'standard' }}-
 
       - name: List available simulators
         run: xcrun simctl list devices available
-
-      # The first boot of the simulator on a fresh runner takes several
-      # minutes, so it boots here and finishes while the app builds.
-      - name: Boot simulator
-        run: |
-          UDID=$(xcrun simctl list -j devices available | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
-          print(next(d["udid"] for d in devices if d["name"] == "iPhone 17"))
-          ')
-          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
 
       # Explicit resolve so the build can run with automatic resolution off.
       # No-op when DerivedData restored warm; pinned versions only, no network
