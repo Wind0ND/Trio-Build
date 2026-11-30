@@ -1,6 +1,11 @@
 name: hiro presentation package checks
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        type: choice
+        default: presentation
+        options: [presentation, aidex]
 permissions:
   contents: read
 jobs:
@@ -11,6 +16,7 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Test independent presentation policy
+        if: inputs.scope != 'aidex'
         run: |
           result=0
           swift test --package-path HiroLoggingKit || result=$?
@@ -18,6 +24,7 @@ jobs:
           swift test --package-path PrivacyKit || result=$?
           exit "$result"
       - name: Build iOS presentation and settings
+        if: inputs.scope != 'aidex'
         run: |
           swift build --package-path BackgroundKeepAliveKit \
             --scratch-path "$RUNNER_TEMP/background-ios-build" \
@@ -25,5 +32,15 @@ jobs:
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
           swift build --package-path PrivacyKit \
             --scratch-path "$RUNNER_TEMP/privacy-ios-build" \
+            --triple arm64-apple-ios17.0-simulator \
+            --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+      - name: Test AiDEX native protocol and timing
+        if: inputs.scope == 'aidex'
+        run: swift test --package-path AiDEXKit
+      - name: Build AiDEX iOS transport and setup
+        if: inputs.scope == 'aidex'
+        run: |
+          swift build --package-path AiDEXKit \
+            --scratch-path "$RUNNER_TEMP/aidex-ios-build" \
             --triple arm64-apple-ios17.0-simulator \
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
