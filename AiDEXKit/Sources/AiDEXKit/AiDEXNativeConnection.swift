@@ -190,7 +190,10 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             else if let opcode = self.pendingCommand {
                 self.pendingCommand = nil
                 if opcode == 0 { self.beginStreamingCommands() }
-                else if opcode == 0x21, self.startDate == nil { self.fail(.unsupported, block: true) }
+                else if opcode == 0x21, self.startDate == nil {
+                    AiDEXDiagnosticEvent.record(.clock, .timedOut)
+                    self.fail(.unsupported, block: true)
+                }
                 else { self.sendNextCommand() } // optional metadata/control replies never refresh a reading
             }
         }
@@ -279,8 +282,12 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     }
 
     private func acceptStart(_ data: Data) {
-        guard let date = AiDEXNativeProtocol.sessionStart(data), date <= Date() else { return }
+        guard let date = AiDEXNativeProtocol.sessionStart(data), date <= Date() else {
+            AiDEXDiagnosticEvent.record(.clock, .rejected)
+            return
+        }
         startDate = date
+        AiDEXDiagnosticEvent.record(.clock, .succeeded)
         onEvent?(.sessionStart(date))
     }
 
@@ -331,8 +338,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         guard AiDEXNativeProtocol.validResponse(plain) else { setState(.invalidData); return }
         let opcode = plain[plain.startIndex]
         let bytes = [UInt8](plain)
-        if bytes[1] == 0 {
-            if opcode == 0x21 { acceptStart(Data(bytes.dropFirst(2).dropLast(2))) }
+        if bytes[1] == 1 {
+            if opcode == 0x21 { acceptStart(plain) }
             if opcode == 0x11, let reading = AiDEXNativeProtocol.connectedBroadcast(plain) { deliver(reading) }
         }
         if opcode == 0x21, startDate == nil { fail(.unsupported, block: true); return }

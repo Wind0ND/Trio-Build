@@ -17,12 +17,17 @@ public enum AiDEXNativeProtocol {
               crc16(Data(bytes.prefix(15))) == UInt16(bytes[15]) | UInt16(bytes[16]) << 8 else { return nil }
         let scale: Double
         switch bytes[0] {
-        case 0xA1, 0xA4, 0x5B, 0xD7: scale = 1
+        case 0x01, 0xA1, 0xA4, 0x5B, 0xD7: scale = 1
         case 0xD2: scale = 0.5
         default: return nil
         }
         let minute = Int(bytes[4]) | Int(bytes[5]) << 8
         let packed = UInt16(bytes[6]) | UInt16(bytes[7]) << 8
+        // Native instant type 1 has a zero subtype/status and a warmup bit.
+        // Type 3 (sensor ended) and type 4 (heartbeat) are never readings.
+        if bytes[0] == 0x01 {
+            guard bytes[1] == 0, bytes[2] == 0, packed & 0x0400 == 0 else { return nil }
+        }
         let raw = packed & 0x03FF
         let value = Double(raw) * scale
         guard minute > 0, minute < AiDEXProtocol.maximumActiveMinutes,
@@ -73,9 +78,9 @@ public enum AiDEXNativeProtocol {
     public static func connectedBroadcast(_ response: Data) -> AiDEXNativeReading? {
         guard validResponse(response) else { return nil }
         let bytes = [UInt8](response)
-        guard bytes[0] == 0x11, bytes[1] == 0 else { return nil }
+        guard bytes[0] == 0x11, bytes[1] == 1 else { return nil }
         let payload = Data(bytes.dropFirst(2).dropLast(2))
-        guard payload.count == 16 || payload.count == 20 else { return nil }
+        guard [10, 16, 20].contains(payload.count) else { return nil }
         if payload.count == 20 {
             guard case let .success(reading) = AiDEXFrameDecoder.decode(manufacturerData: Data([0x59,0]) + payload) else { return nil }
             return AiDEXNativeReading(elapsedMinutes: reading.activeMinutes, glucoseMgdL: Double(reading.glucoseMgdL))
@@ -89,9 +94,16 @@ public enum AiDEXNativeProtocol {
         return AiDEXNativeReading(elapsedMinutes: minute, glucoseMgdL: glucose)
     }
 
-    /// Bluetooth CGM Date Time + signed quarter-hour timezone + DST.
+    /// Exact Bluetooth CGM Date Time, or a CRC-verified 0x21 success reply.
+    /// Both carry a signed quarter-hour timezone and DST; never infer a clock
+    /// by searching arbitrary response bytes or substituting the receive time.
     public static func sessionStart(_ data: Data) -> Date? {
-        let bytes = [UInt8](data)
+        let bytes: [UInt8]
+        if data.count == 13 {
+            let reply = [UInt8](data)
+            guard validResponse(data), reply[0] == 0x21, reply[1] == 1 else { return nil }
+            bytes = Array(reply.dropFirst(2).dropLast(2))
+        } else { bytes = [UInt8](data) }
         guard bytes.count == 9 else { return nil }
         let year = Int(bytes[0]) | Int(bytes[1]) << 8
         let zone = Int(Int8(bitPattern: bytes[7]))
