@@ -76,11 +76,17 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         }
     }
 
-    var debugDescription: String {
+    override var debugDescription: String {
         locked { "AiDEX X state=\(connectionState.rawValue) hasClock=\(timeline != nil) hasReading=\(latest != nil)" }
     }
     var isOnboarded: Bool { true }
-    var isInoperable: Bool { locked { clockMismatch || [.unsupported, .authenticationFailed].contains(connectionState) } }
+    var isInoperable: Bool {
+        locked { clockMismatch || expired || [.unsupported, .authenticationFailed].contains(connectionState) }
+    }
+    // Called only while holding the state lock.
+    private var expired: Bool {
+        timeline.map { Date().timeIntervalSince($0.startedAt) >= TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60 } ?? false
+    }
     var inSignalLoss: Bool { locked { latest.map { Date().timeIntervalSince($0.date) >= 360 } ?? false } }
     var providesBLEHeartbeat: Bool { true }
     var providesOwnGlucoseAlerts: Bool { false }
@@ -95,11 +101,11 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     var cgmManagerStatus: CGMManagerStatus {
         locked {
             let age = latest.map { Date().timeIntervalSince($0.date) }
-            let usable = !deleted && !clockMismatch && timeline != nil &&
+            let usable = !deleted && !clockMismatch && !expired && timeline != nil &&
                 (age.map { $0 >= 0 && $0 < 360 } ?? false) &&
                 [.waitingForData, .receiving, .disconnected, .connecting, .authenticating].contains(connectionState)
             return CGMManagerStatus(hasValidSensorSession: usable,
-                isInoperable: clockMismatch || [.unsupported, .authenticationFailed].contains(connectionState),
+                isInoperable: clockMismatch || expired || [.unsupported, .authenticationFailed].contains(connectionState),
                 lastCommunicationDate: latest?.date, device: device)
         }
     }
