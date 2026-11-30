@@ -189,7 +189,13 @@ jobs:
         run: |
           set -o pipefail
           _start=$(date +%s)
-          xcodebuild build-for-testing \
+          focused_build=()
+          if [ "${{ inputs.scope }}" = "cgm" ]; then
+            # This suite is outside CGM scope and its long expression exceeds
+            # Xcode 26.2's type-check budget. Keep it intact for full regression.
+            focused_build=("EXCLUDED_SOURCE_FILE_NAMES=TherapyProfileModelTests.swift")
+          fi
+          xcodebuild build-for-testing "${focused_build[@]}" \
             -workspace Trio.xcworkspace \
             -scheme "Trio Tests" \
             -destination "$DESTINATION" \
