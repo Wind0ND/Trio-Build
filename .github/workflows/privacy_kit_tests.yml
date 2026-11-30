@@ -5,7 +5,7 @@ on:
       scope:
         type: choice
         default: presentation
-        options: [presentation, aidex, ottai, cgm]
+        options: [presentation, aidex, ottai, sibionics, cgm]
 permissions:
   contents: read
 jobs:
@@ -48,7 +48,7 @@ jobs:
         if: always() && (inputs.scope == 'ottai' || inputs.scope == 'cgm')
         run: python3 OttaiActivationTests/run.py
       - name: Test SiBionics native conversion and connection core
-        if: always() && inputs.scope == 'cgm'
+        if: always() && (inputs.scope == 'cgm' || inputs.scope == 'sibionics')
         run: swift test --package-path HiroSibionicsKit
       - name: Test shared CGM package code input
         if: always() && inputs.scope == 'cgm'

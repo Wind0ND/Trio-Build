@@ -378,7 +378,7 @@ final class SibionicsDiscoveryTests: XCTestCase {
 
     func testForeignAdvertiserOnTheSameServiceIsRejected() {
         let sensor = identity(
-            serial: "TEST0000001",
+            serial: "P123TEST0001",
             variant: .sibionics2
         )
         XCTAssertFalse(SibionicsDiscovery.matches(
@@ -399,9 +399,10 @@ final class SibionicsDiscoveryTests: XCTestCase {
             identity: sensor,
             knownAddress: "02:11:22:33:44:55"
         ))
-        // Control: the paired name is still accepted.
+        // Control: an actual explicitly known P-series transmitter name is accepted.
+        // A QR calibration window alone is not a BLE transmitter identity.
         XCTAssertTrue(SibionicsDiscovery.matches(
-            advertisedName: "TEST0000001",
+            advertisedName: "P123TEST0001",
             address: nil,
             identity: sensor,
             knownAddress: "02:11:22:33:44:55"
