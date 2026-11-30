@@ -638,7 +638,11 @@ import Testing
 
     @Test("Up to the profile limit, unicode names are stored, listed Default first, and can be activated") func manyProfiles() async throws {
         let context = try await TherapyProfileTestContext.make()
-        let fullDay = (0 ..< 48).map { ($0 * 1800, (Double($0 + 1) * 5).rounded() / 100) }
+        let fullDay: [(Int, Double)] = (0 ..< 48).map { index in
+            let seconds = index * 1800
+            let rate = (Double(index + 1) * 5).rounded() / 100
+            return (seconds, rate)
+        }
         let names = (1 ..< TherapyProfileLimits.maxProfiles).map { "Profil \($0) åäö 🏃" }
         for name in names {
             try await context.manager.save(
