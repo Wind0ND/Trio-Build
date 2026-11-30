@@ -46,7 +46,7 @@ jobs:
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
       - name: Test Ottai activation lifetime against real protocol sources
         if: inputs.scope == 'ottai' || inputs.scope == 'cgm'
-        run: python3 OttaiActivationTests/run.py
+        run: python3 OttaiActivationTests/run.py --red
       - name: Test SiBionics native conversion and connection core
         if: inputs.scope == 'cgm'
         run: swift test --package-path HiroSibionicsKit/SibionicsCore
