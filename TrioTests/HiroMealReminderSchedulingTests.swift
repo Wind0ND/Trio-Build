@@ -1,0 +1,72 @@
+import Foundation
+import PrivacyKit
+import Swinject
+import Testing
+@testable import Trio
+
+@Suite("Hiro meal reminder scheduling", .serialized) struct HiroMealReminderSchedulingTests {
+    @MainActor private final class Gate {
+        var continuation: CheckedContinuation<Void, Never>?
+        var created: [UUID] = []
+        var cancelled: [UUID] = []
+        var durations: [TimeInterval] = []
+
+        func schedule(_ duration: TimeInterval) async -> UUID {
+            let id = UUID()
+            created.append(id)
+            durations.append(duration)
+            if created.count == 1 { await withCheckedContinuation { continuation = $0 } }
+            return id
+        }
+    }
+
+    @MainActor private func fixture(_ gate: Gate) -> BaseMealTimeReminderService {
+        let container = Container()
+        let spy = SpyAlertManager()
+        container.register(TrioAlertManager.self) { _ in spy }
+        return BaseMealTimeReminderService(resolver: container,
+            alarmScheduler: { duration, _, _ in await gate.schedule(duration) },
+            alarmCanceller: { gate.cancelled.append($0) }, restoreOnInit: false)
+    }
+
+    @MainActor private func waitForStart(_ gate: Gate) async throws {
+        for _ in 0 ..< 200 {
+            if gate.continuation != nil { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        Issue.record("Fake system scheduler did not start")
+        throw CancellationError()
+    }
+
+    @available(iOS 26.0, *) @Test("Cancel invalidates an in-flight system schedule")
+    @MainActor func cancelDuringSchedule() async throws {
+        let gate = Gate()
+        let service = fixture(gate)
+        let task = Task { await service.scheduleEatReminder(after: 120, carbs: 45, bolusAmount: 2) }
+        try await waitForStart(gate)
+        service.cancelPendingReminders()
+        gate.continuation?.resume()
+        #expect(await task.value == false)
+        #expect(service.pendingReminder == nil)
+        #expect(gate.cancelled == gate.created)
+    }
+
+    @available(iOS 26.0, *) @Test("Privacy change while no pending ID exists discards the old projection")
+    @MainActor func privacyDuringSchedule() async throws {
+        let gate = Gate()
+        let service = fixture(gate)
+        let task = Task { await service.scheduleEatReminder(after: 120, carbs: 45, bolusAmount: 2) }
+        try await waitForStart(gate)
+        #expect(service.pendingReminder == nil)
+        PrivacyPreference.notifyChanged()
+        // Let the observer run while the fake system call remains suspended.
+        try await Task.sleep(for: .milliseconds(30))
+        gate.continuation?.resume()
+        #expect(await task.value)
+        #expect(gate.created.count == 2)
+        #expect(gate.cancelled == [gate.created[0]])
+        #expect(service.pendingReminder?.alarmID == gate.created.last)
+        #expect(gate.durations[1] <= gate.durations[0])
+        service.cancelPendingReminders()
+    }
+}

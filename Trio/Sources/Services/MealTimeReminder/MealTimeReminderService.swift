@@ -39,17 +39,28 @@ protocol MealTimeReminderService: AnyObject {
 
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var privacyObserver: NSObjectProtocol?
+    @ObservationIgnored private let alarmSchedulerOverride: (@MainActor (TimeInterval, Decimal, Decimal) async -> UUID?)?
+    @ObservationIgnored private let alarmCancellerOverride: (@MainActor (UUID) -> Void)?
+    @MainActor private var operationRevision: UInt64 = 0
+    @MainActor private var privacyRevision: UInt64 = 0
 
     /// The AlarmKit alarm this service scheduled, so cancel never touches foreign alarms (e.g.
     /// the critical safety alarms that share `AlarmManager.shared`).
     @MainActor private var scheduledAlarmID: UUID? { pendingReminder?.alarmID }
 
-    init(resolver: Resolver) {
+    init(resolver: Resolver,
+         alarmScheduler: (@MainActor (TimeInterval, Decimal, Decimal) async -> UUID?)? = nil,
+         alarmCanceller: (@MainActor (UUID) -> Void)? = nil,
+         restoreOnInit: Bool = true) {
+        alarmSchedulerOverride = alarmScheduler
+        alarmCancellerOverride = alarmCanceller
         injectServices(resolver)
-        Task { await restorePendingReminder() }
+        if restoreOnInit { Task { await restorePendingReminder() } }
         privacyObserver = Foundation.NotificationCenter.default.addObserver(forName: PrivacyPreference.changed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, let pending = self.pendingReminder, pending.fireDate > Date() else { return }
+                guard let self else { return }
+                self.privacyRevision &+= 1
+                guard let pending = self.pendingReminder, pending.fireDate > Date() else { return }
                 await self.scheduleEatReminder(after: pending.fireDate.timeIntervalSinceNow, carbs: pending.carbs, bolusAmount: pending.bolusAmount)
             }
         }
@@ -70,20 +81,38 @@ protocol MealTimeReminderService: AnyObject {
         #endif
     }
 
-    @discardableResult func scheduleEatReminder(
+    @MainActor @discardableResult func scheduleEatReminder(
         after leadTime: TimeInterval,
         carbs: Decimal,
         bolusAmount: Decimal
     ) async -> Bool {
         guard leadTime > 0 else { return false }
-
-        await cancelPendingReminders()
+        let fireDate = Date().addingTimeInterval(leadTime)
+        cancelPendingReminders()
+        let revision = operationRevision
 
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *) {
-                if let alarmID = await scheduleAlarm(leadTime: leadTime, carbs: carbs, bolusAmount: bolusAmount) {
-                    await setPendingReminder(PendingMealTimeReminder(
-                        fireDate: Date().addingTimeInterval(leadTime),
+                while fireDate > Date() {
+                    let displayRevision = privacyRevision
+                    let remaining = fireDate.timeIntervalSinceNow
+                    let alarmID: UUID?
+                    if let alarmSchedulerOverride {
+                        alarmID = await alarmSchedulerOverride(remaining, carbs, bolusAmount)
+                    } else {
+                        alarmID = await scheduleAlarm(leadTime: remaining, carbs: carbs, bolusAmount: bolusAmount)
+                    }
+                    guard revision == operationRevision else {
+                        if let alarmID { cancelAlarm(alarmID) }
+                        return false
+                    }
+                    guard displayRevision == privacyRevision else {
+                        if let alarmID { cancelAlarm(alarmID) }
+                        continue
+                    }
+                    guard let alarmID else { break }
+                    setPendingReminder(PendingMealTimeReminder(
+                        fireDate: fireDate,
                         carbs: carbs,
                         bolusAmount: bolusAmount,
                         alarmID: alarmID
@@ -94,9 +123,10 @@ protocol MealTimeReminderService: AnyObject {
             }
         #endif
 
-        issueEatAlert(leadTime: leadTime, carbs: carbs, bolusAmount: bolusAmount)
-        await setPendingReminder(PendingMealTimeReminder(
-            fireDate: Date().addingTimeInterval(leadTime),
+        guard revision == operationRevision else { return false }
+        issueEatAlert(leadTime: max(fireDate.timeIntervalSinceNow, 1), carbs: carbs, bolusAmount: bolusAmount)
+        setPendingReminder(PendingMealTimeReminder(
+            fireDate: fireDate,
             carbs: carbs,
             bolusAmount: bolusAmount,
             alarmID: nil
@@ -105,9 +135,22 @@ protocol MealTimeReminderService: AnyObject {
     }
 
     @MainActor func cancelPendingReminders() {
+        operationRevision &+= 1
         // Must run before setPendingReminder(nil), which is what scheduledAlarmID mirrors.
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *), let alarmID = scheduledAlarmID {
+                cancelAlarm(alarmID)
+            }
+        #endif
+
+        setPendingReminder(nil)
+        trioAlertManager.retractAlert(identifier: Self.alertIdentifier)
+    }
+
+    @MainActor private func cancelAlarm(_ alarmID: UUID) {
+        if let alarmCancellerOverride { alarmCancellerOverride(alarmID); return }
+        #if canImport(AlarmKit)
+            if #available(iOS 26.0, *) {
                 // cancel clears a scheduled or counting-down alarm; an already alerting one
                 // rejects cancel and needs stop instead.
                 do {
@@ -124,9 +167,6 @@ protocol MealTimeReminderService: AnyObject {
             }
         #endif
 
-        setPendingReminder(nil)
-
-        trioAlertManager.retractAlert(identifier: Self.alertIdentifier)
     }
 
     // MARK: - Pending-reminder state (in-app banner)

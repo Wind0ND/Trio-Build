@@ -300,6 +300,7 @@ jobs:
             -workspace Trio.xcworkspace \
             -scheme "Trio Tests" \
             -destination "$DESTINATION" \
+            -resultBundlePath "$RUNNER_TEMP/trio-tests.xcresult" \
             -parallel-testing-enabled NO \
             2>&1 | tee xcodebuild.log || _rc=$?
           echo "Run tests|$(( $(date +%s) - _start ))" >> "$GITHUB_WORKSPACE/.timings"
@@ -348,6 +349,26 @@ jobs:
         with:
           name: xcodebuild-test-log
           path: xcodebuild.log
+          if-no-files-found: ignore
+
+      - name: Capture actual test and source evidence
+        if: always()
+        run: |
+          git diff --binary > ci-source.patch
+          if [ -d "$RUNNER_TEMP/trio-tests.xcresult" ]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/trio-tests.xcresult" > ci-test-summary.json
+          fi
+
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hiro-app-verification
+          path: |
+            ci-source.patch
+            ci-test-summary.json
+            xcodebuild-build.log
+            xcodebuild.log
           if-no-files-found: ignore
 
       # Per-phase wall-clock + cache signals, written to the run SUMMARY panel
