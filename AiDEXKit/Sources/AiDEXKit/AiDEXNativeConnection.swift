@@ -47,7 +47,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private var startDate: Date?
     private var startupQueued = false
     private var credentialPublished = false
-    private var blocked = false
+    private var retryPolicy = AiDEXReconnectPolicy()
+    private var blocked: Bool { retryPolicy.requiresManualRetry }
     private var running = false
     private var generation = UUID()
     private var watchdog: Task<Void, Never>?
@@ -69,7 +70,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     public func start() {
         guard !running else { return }
         running = true
-        blocked = false
+        retryPolicy.reset()
         central = CBCentralManager(delegate: self, queue: .main, options: [
             CBCentralManagerOptionRestoreIdentifierKey: "hiro.aidex.native",
             CBCentralManagerOptionShowPowerAlertKey: false
@@ -92,7 +93,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     public func retry() {
         guard running else { start(); return }
-        blocked = false
+        retryPolicy.reset()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
         else { connectSelected() }
     }
@@ -160,7 +161,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             let timeout: UInt64 = self?.sessionKey == nil ? 40_000_000_000 : 6_000_000_000
             try? await Task.sleep(nanoseconds: timeout)
             guard !Task.isCancelled, let self, self.generation == token, self.running else { return }
-            if self.sessionKey == nil { self.fail(.authenticationFailed, block: true) }
+            if self.sessionKey == nil { self.fail(.disconnected, block: false) }
             else if let opcode = self.pendingCommand {
                 self.pendingCommand = nil
                 if opcode == 0 { self.beginStreamingCommands() }
@@ -171,7 +172,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     }
 
     private func fail(_ reason: AiDEXNativeConnectionState, block: Bool) {
-        blocked = block
+        if block { retryPolicy.credentialsRejected() }
         watchdog?.cancel(); pollTask?.cancel()
         generation = UUID()
         resetLink()
@@ -326,6 +327,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             onEvent?(.validatedCredential(pairKey: pairKey, peripheralID: peripheral.identifier))
         }
         guard running, !blocked, sessionKey != nil else { return }
+        retryPolicy.reset()
         setState(.receiving)
         onEvent?(.reading(reading, receivedAt: Date()))
     }
@@ -425,10 +427,11 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             watchdog?.cancel(); pollTask?.cancel()
             resetLink()
             guard running, !blocked else { return }
+            guard let delay = retryPolicy.connectionFailed() else { return }
             setState(.disconnected)
             reconnectTask?.cancel()
             reconnectTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard !Task.isCancelled else { return }
                 self?.connectSelected()
             }

@@ -11,7 +11,7 @@ extension HiroAiDEXCGMManager {
         MainActor.assumeIsolated {
             let controller = CGMManagerSettingsNavigationViewController()
             let setup = HiroAiDEXSetupView { [weak controller] manager in
-                guard let controller else { return }
+                guard let controller, manager.cgmManagerStatus.hasValidSensorSession else { return }
                 controller.cgmManagerOnboardingDelegate?.cgmManagerOnboarding(didCreateCGMManager: manager)
                 controller.cgmManagerOnboardingDelegate?.cgmManagerOnboarding(didOnboardCGMManager: manager)
                 controller.notifyComplete()
@@ -81,6 +81,8 @@ private struct HiroAiDEXSetupView: View {
 private struct HiroAiDEXPreview: View {
     @ObservedObject var manager: HiroAiDEXCGMManager
     let complete: () -> Void
+    @State private var now = Date()
+    private let ticker = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     var body: some View {
         Section {
             Text(manager.serial).font(.body.monospaced())
@@ -90,11 +92,13 @@ private struct HiroAiDEXPreview: View {
                 LabeledContent("Sensor reading time") { Text(date, style: .time) }
             }
             Button("Use as CGM source", action: complete)
-                .disabled(!manager.cgmManagerStatus.hasValidSensorSession)
+                .disabled(!manager.cgmManagerStatus.hasValidSensorSession ||
+                    manager.latestSampleDate.map { now.timeIntervalSince($0) >= 360 } ?? true)
             Text("Only validated, current readings are sent to Trio. Existing closed-loop freshness checks and alerts remain active.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Retry connection") { manager.retryConnection() }
         }
+        .onReceive(ticker) { now = $0 }
     }
 }
 
