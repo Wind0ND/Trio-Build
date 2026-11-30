@@ -189,14 +189,11 @@ jobs:
         run: |
           set -o pipefail
           _start=$(date +%s)
-          focused_build=()
           if [ "${{ inputs.scope }}" = "cgm" ]; then
-            # -only-testing limits execution, but Xcode otherwise compiles all
-            # test bodies. Keep unrelated suites intact for full regression.
-            excluded=$(python3 -c 'from pathlib import Path; selected={"DeviceCatalogTests.swift", "AiDEXCGMIntegrationTests.swift", "OttaiKitTests.swift"}; print(" ".join(sorted({p.name for p in Path("TrioTests").rglob("*Tests.swift") if p.name not in selected})))')
-            focused_build=("EXCLUDED_SOURCE_FILE_NAMES=$excluded")
+            python3 scripts/prepare_cgm_tests.py
+            cp Trio.xcodeproj/project.pbxproj "$RUNNER_TEMP/cgm-tested-project.pbxproj"
           fi
-          xcodebuild build-for-testing "${focused_build[@]}" \
+          xcodebuild build-for-testing \
             -workspace Trio.xcworkspace \
             -scheme "Trio Tests" \
             -destination "$DESTINATION" \
@@ -358,6 +355,10 @@ jobs:
         if: always()
         run: |
           git diff --binary > ci-source.patch
+          if [ "${{ inputs.scope }}" = "cgm" ]; then
+            cmp "$RUNNER_TEMP/cgm-tested-project.pbxproj" Trio.xcodeproj/project.pbxproj
+            cp "$RUNNER_TEMP/cgm-tested-project.pbxproj" ci-cgm-test-project.pbxproj
+          fi
           if [ -d "$RUNNER_TEMP/trio-tests.xcresult" ]; then
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/trio-tests.xcresult" > ci-test-summary.json
           fi
@@ -380,6 +381,7 @@ jobs:
           name: hiro-app-verification
           path: |
             ci-source.patch
+            ci-cgm-test-project.pbxproj
             ci-test-summary.json
             xcodebuild-build.log
             xcodebuild.log
