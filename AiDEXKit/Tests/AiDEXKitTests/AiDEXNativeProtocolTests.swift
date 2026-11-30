@@ -63,7 +63,7 @@ final class AiDEXNativeProtocolTests: XCTestCase {
     }
 
     func testConnectedBroadcastHasExactLayoutAndResponseIntegrity() throws {
-        func response(status: UInt8 = 0) -> Data {
+        func response(status: UInt8 = 1) -> Data {
             var body = Data([0x11,status,90,0,0,0,0,123,0x80,0,0,0,0,0,0,0,0,0])
             let crc = AiDEXNativeProtocol.crc16(body)
             body.append(UInt8(crc & 255)); body.append(UInt8(crc >> 8))
@@ -72,11 +72,68 @@ final class AiDEXNativeProtocolTests: XCTestCase {
         let reading = try XCTUnwrap(AiDEXNativeProtocol.connectedBroadcast(response()))
         XCTAssertEqual(reading.elapsedMinutes, 90)
         XCTAssertEqual(reading.glucoseMgdL, 123)
-        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(response(status: 1)))
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(response(status: 0)))
         var corrupt = response(); corrupt[7] ^= 1
         XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(corrupt))
         for opcode: UInt8 in [0x20,0x25,0x30,0xF0,0xF1,0xF2,0xF3] {
             XCTAssertNil(AiDEXNativeProtocol.command(opcode))
         }
+    }
+
+    private func reply(_ body: [UInt8]) -> Data {
+        var data = Data(body)
+        var crc: UInt16 = 0xFFFF
+        for byte in body {
+            crc ^= UInt16(byte) << 8
+            for _ in 0..<8 { crc = crc & 0x8000 == 0 ? crc &<< 1 : (crc &<< 1) ^ 0x1021 }
+        }
+        data.append(UInt8(crc & 255)); data.append(UInt8(crc >> 8))
+        return data
+    }
+
+    func testNormalVendorRealtimeFrameAndNonReadingStates() throws {
+        let reading = try XCTUnwrap(AiDEXNativeProtocol.decodeGlucose(frame(opcode: 0x01)))
+        XCTAssertEqual(reading.elapsedMinutes, 90)
+        XCTAssertEqual(reading.glucoseMgdL, 123)
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(frame(opcode: 0x03))) // sensor ended
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(frame(opcode: 0x04))) // heartbeat
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(frame(opcode: 0x01, packed: 0x847B))) // warmup
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(frame(opcode: 0x01, packed: 0x007B))) // invalid bit
+        var body = Array(frame(opcode: 0x01).prefix(15))
+        body[2] = 1
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(reply(body))) // sensor status
+        body[2] = 0; body[1] = 1
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(reply(body))) // unknown subtype
+        var corrupt = frame(opcode: 0x01); corrupt[7] ^= 1
+        XCTAssertNil(AiDEXNativeProtocol.decodeGlucose(corrupt))
+    }
+
+    func testVendorStartTimeReplyUsesPositiveAckAndVerifiedClock() throws {
+        let clock: [UInt8] = [0xEA,0x07,12,1,8,0,0,32,0] // synthetic UTC+8
+        let expected = try XCTUnwrap(AiDEXNativeProtocol.sessionStart(Data(clock)))
+        XCTAssertEqual(AiDEXNativeProtocol.sessionStart(reply([0x21,1] + clock)), expected)
+        XCTAssertNil(AiDEXNativeProtocol.sessionStart(reply([0x21,0] + clock)))
+        XCTAssertNil(AiDEXNativeProtocol.sessionStart(reply([0x11,1] + clock)))
+        var invalid = clock; invalid[3] = 32
+        XCTAssertNil(AiDEXNativeProtocol.sessionStart(reply([0x21,1] + invalid)))
+        var corrupt = reply([0x21,1] + clock); corrupt[6] ^= 1
+        XCTAssertNil(AiDEXNativeProtocol.sessionStart(corrupt))
+        XCTAssertNil(AiDEXNativeProtocol.sessionStart(Data(reply([0x21,1] + clock).dropLast())))
+    }
+
+    func testCompactConnectedReplyPreservesStatusValidityAndExactLayout() throws {
+        let payload: [UInt8] = [90,0,0,0,0,123,0x80,0,0,0]
+        let value = try XCTUnwrap(AiDEXNativeProtocol.connectedBroadcast(reply([0x11,1] + payload)))
+        XCTAssertEqual(value.elapsedMinutes, 90)
+        XCTAssertEqual(value.glucoseMgdL, 123)
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(reply([0x11,0] + payload)))
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(reply([0x11,2] + payload)))
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(reply([0x11,1] + Array(payload.dropLast()))))
+        var invalid = payload; invalid[2] = 1
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(reply([0x11,1] + invalid)))
+        invalid = payload; invalid[6] = 0
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(reply([0x11,1] + invalid)))
+        var corrupt = reply([0x11,1] + payload); corrupt[7] ^= 1
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(corrupt))
     }
 }
