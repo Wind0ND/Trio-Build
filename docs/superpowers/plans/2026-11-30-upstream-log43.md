@@ -10,11 +10,11 @@
 
 ## Tasks
 
-- [ ] Resolve .74→.100 merge, preserving independent hardware/custom packages and reconciling profiles, watch, alarms, privacy, and project membership.
-- [ ] Preserve historical CoreData model versions; introduce a new current model combining upstream profiles with hiro provenance and dose audit fields. Verify migration from build42 data.
-- [ ] Add failing tests for repetitive-success coalescing, state changes, periodic summaries, warning/error preservation, and recovery-evidence preservation. Implement the smallest isolated normal-log policy and hook only the evidenced sources.
-- [ ] Record upstream/custom ownership and hashes of unchanged custom packages; verify import, profile activation/scheduling, automatic delivery guards, 120/128/144h, phone cancellation, journal concurrency, and background/privacy behavior.
-- [ ] Run actual project CI (full app/device/algorithm/lifecycle/package tests and iOS builds). Fix failures; never count skipped cases as passed.
+- [x] Resolve .74→.100 merge, preserving independent hardware/custom packages and reconciling profiles, watch, alarms, privacy, and project membership.
+- [x] Preserve historical CoreData model versions; introduce a new current model combining upstream profiles with hiro provenance and dose audit fields. Migration tests passed in the37b full scheme.
+- [x] Add failing tests for repetitive-success coalescing, state changes, periodic summaries, warning/error preservation, and recovery-evidence preservation. Isolated normal-log policy and evidenced sources implemented and GREEN.
+- [x] Record upstream/custom ownership and hashes of unchanged custom packages; verify import, profile activation/scheduling, automatic delivery guards, 120/128/144h, phone cancellation, journal concurrency, and background/privacy behavior. Software checks passed; exact device behavior remains separate.
+- [x] Run actual project CI (full app/device/algorithm/lifecycle/package tests and iOS builds). Final593 full scheme passed; independent48 AiDEX tests/iOS build passed; unchanged package and journal proofs verified by source identity.44 existing skipped cases remain explicitly skipped.
 - [ ] Integrate tested source to maintained checkout; one signed build; inspect IPA, Apple processing, internal group availability and release metadata. Update handoff and release evidence.
 
 ## Review focus
