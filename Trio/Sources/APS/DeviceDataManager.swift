@@ -9,7 +9,6 @@ import MinimedKit
 import MockKit
 import MockKitUI
 import OmnipodKit
-import ShareClient
 import SwiftDate
 import Swinject
 import UserNotifications
@@ -23,7 +22,6 @@ protocol DeviceDataManager: AnyObject {
     var recommendsLoop: PassthroughSubject<Void, Never> { get }
     var bolusTrigger: CurrentValueSubject<BolusStatus, Never> { get }
     var manualTempBasal: PassthroughSubject<Bool, Never> { get }
-    var scheduledBasal: PassthroughSubject<Bool?, Never> { get }
     var suspended: PassthroughSubject<Bool, Never> { get }
     var errorSubject: PassthroughSubject<Error, Never> { get }
     var pumpName: CurrentValueSubject<String, Never> { get }
@@ -85,7 +83,6 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
     let errorSubject = PassthroughSubject<Error, Never>()
     let pumpNewStatus = PassthroughSubject<Void, Never>()
     let manualTempBasal = PassthroughSubject<Bool, Never>()
-    let scheduledBasal = PassthroughSubject<Bool?, Never>()
     let suspended = PassthroughSubject<Bool, Never>()
 
     @SyncAccess private var pumpUpdateCancellable: AnyCancellable?
@@ -553,7 +550,7 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         case .suspended:
             scheduledBasal.send(observed == nil ? nil : false)
         case .pumpInoperable:
-            scheduledBasal.send(nil) // pump is not currently available
+            break // pump is not currently available; leave `suspended` as is
         default:
             scheduledBasal.send(observed == nil ? nil : false)
         }

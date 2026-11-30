@@ -7,6 +7,18 @@ import Swinject
 import UIKit
 import UserNotifications
 
+extension LoopKit.Alert {
+    /// Critical alerts pierce the snooze/mute window, and so does the meal-time reminder: the
+    /// user armed it explicitly, so a snooze started before arming must not swallow it. Shared by
+    /// every snooze/mute gate (`issueAlert`, the modal scheduler's fire timer, the snooze-clear
+    /// paths, and cold-start replay) so they can't drift out of sync with each other.
+    static func piercesSnooze(level: InterruptionLevel, identifier: Identifier) -> Bool {
+        level == .critical || identifier == .mealTimeReminderEat
+    }
+
+    var piercesSnooze: Bool { Self.piercesSnooze(level: interruptionLevel, identifier: identifier) }
+}
+
 protocol TrioAlertManager: AnyObject {
     func issueAlert(_ alert: Alert)
     func retractAlert(identifier: Alert.Identifier)
@@ -292,10 +304,10 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
             effective = alert
         }
 
-        // Critical alerts pierce the snooze/mute window. Everything else is
-        // suppressed entirely while muted (no modal, no UN sound, no critical
-        // audio fallback).
-        if effective.interruptionLevel != .critical, muter.shouldMute(at: fireDate) {
+        // Everything that doesn't pierce the snooze/mute window is suppressed entirely while
+        // muted (no modal, no UN sound, no critical audio fallback).
+        let piercesSnooze = effective.piercesSnooze
+        if !piercesSnooze, muter.shouldMute(at: fireDate) {
             debug(.alerts, "Alert \(effective.identifier.value) muted, snooze window active")
             return
         }
@@ -313,6 +325,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         let tracked = effective
         liveAlerts[tracked.identifier] = tracked
         recordIssued(effective)
+
         modalScheduler.schedule(effective)
         let soundURL = soundLoader.url(for: effective)
         let criticalTone = effective.interruptionLevel == .critical && effective.sound?.filename != nil
@@ -533,12 +546,19 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         return newest.id
     }
 
+    /// Mirrors `Alert.piercesSnooze` for the raw `UserNotifications` requests this clears:
+    /// identifiers are compared against `Alert.Identifier.value`, the string a request is
+    /// actually scheduled under (see `TrioUserNotificationAlertScheduler.makeRequest`).
+    private func clearsOnSnooze(interruptionLevel: UNNotificationInterruptionLevel, identifier: String) -> Bool {
+        interruptionLevel != .critical && identifier != Alert.Identifier.mealTimeReminderEat.value && identifier != BackgroundKeepAlive.reminderID
+    }
+
     private func clearPendingNonCriticalNotificationsAndWait() async {
         await withCheckedContinuation { continuation in
             let center = UNUserNotificationCenter.current()
             center.getPendingNotificationRequests { requests in
                 let ids = requests
-                    .filter { $0.content.interruptionLevel != .critical && $0.identifier != BackgroundKeepAlive.reminderID }
+                    .filter { self.clearsOnSnooze(interruptionLevel: $0.content.interruptionLevel, identifier: $0.identifier) }
                     .map(\.identifier)
                 if !ids.isEmpty {
                     PrivacyNotificationLifecycle.invalidate(ids)
@@ -547,7 +567,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
                 center.getDeliveredNotifications { delivered in
                     delivered.forEach { HiroAlertJournal.shared.observedNotification($0) }
                     let ids = delivered
-                        .filter { $0.request.content.interruptionLevel != .critical }
+                        .filter {
+                            self.clearsOnSnooze(
+                                interruptionLevel: $0.request.content.interruptionLevel,
+                                identifier: $0.request.identifier
+                            )
+                        }
                         .map(\.request.identifier)
                     if !ids.isEmpty {
                         PrivacyNotificationLifecycle.invalidate(ids)
@@ -563,7 +588,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { requests in
             let ids = requests
-                .filter { $0.content.interruptionLevel != .critical && $0.identifier != BackgroundKeepAlive.reminderID }
+                .filter { self.clearsOnSnooze(interruptionLevel: $0.content.interruptionLevel, identifier: $0.identifier) }
                 .map(\.identifier)
             guard !ids.isEmpty else { return }
             PrivacyNotificationLifecycle.invalidate(ids)
@@ -572,7 +597,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         center.getDeliveredNotifications { delivered in
             delivered.forEach { HiroAlertJournal.shared.observedNotification($0) }
             let ids = delivered
-                .filter { $0.request.content.interruptionLevel != .critical }
+                .filter {
+                    self.clearsOnSnooze(
+                        interruptionLevel: $0.request.content.interruptionLevel,
+                        identifier: $0.request.identifier
+                    )
+                }
                 .map(\.request.identifier)
             guard !ids.isEmpty else { return }
             PrivacyNotificationLifecycle.invalidate(ids)

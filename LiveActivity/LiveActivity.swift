@@ -83,7 +83,6 @@ struct LiveActivity: Widget {
             } else {
                 return island
                     .contentMargins(.horizontal, 0, for: .minimal)
-                    .contentMargins(.leading, 0, for: .compactTrailing)
             }
         }
 

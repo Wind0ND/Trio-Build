@@ -38,7 +38,7 @@ final class BolusIntentRequest: BaseIntentsRequest {
         if bolusQuantity > maxExternal {
             return String(
                 localized:
-                "The external bolus cannot be larger than 3 x the pump setting max bolus (\(settingsManager.pumpSettings.maxBolus.description))."
+                "The external bolus cannot be larger than 3 x the pump setting max bolus (\(settingsManager.pumpSettings.maxBolus.formatted(.insulin)))."
             )
         } else {
             let refreshed = try await pumpHistoryStorage.recordExternalInsulin(amount: bolusQuantity, timestamp: Date()) {
@@ -56,7 +56,7 @@ private extension BolusSafetyRejection {
         case .exceedsMaxBolus:
             return String(
                 localized:
-                "The bolus cannot be larger than the pump setting max bolus (\(pumpMaxBolus.description))."
+                "The bolus cannot be larger than the pump setting max bolus (\(pumpMaxBolus.formatted(.insulin)))."
             )
         case .iobUnavailable:
             return String(
@@ -66,7 +66,7 @@ private extension BolusSafetyRejection {
         case let .exceedsMaxIOB(currentIOB, maxIOB):
             return String(
                 localized:
-                "Bolus blocked: a \(requestedAmount.formatted()) U bolus would exceed max IOB (\(maxIOB.formatted()) U). Current IOB: \(currentIOB.formatted()) U."
+                "Bolus blocked: a \(requestedAmount.formatted()) U bolus would exceed max IOB (\(maxIOB.formatted()) U). Current IOB: \(currentIOB.formattedIOB()) U."
             )
         case .recentBolusWithinWindow:
             return String(

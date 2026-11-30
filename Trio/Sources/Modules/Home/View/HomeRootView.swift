@@ -102,6 +102,26 @@ extension Home {
                 chartInfoButton
                     .offset(x: 0, y: -18)
             }
+            .overlay(alignment: .topLeading) {
+                if let profileName = state.activeTherapyProfileName {
+                    HStack(spacing: 3) {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(profileName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .fontDesign(.rounded)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .glassMaterialFill(Capsule())
+                    .frame(height: chartHeight * 0.10)
+                    .padding(.leading, 16)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("Active profile \(profileName)"))
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 // Keep the actual rate in the basal pane; Medtrum also uses it as the manual editor entry.
                 if let basal = currentBasalReadout {
@@ -163,15 +183,11 @@ extension Home {
         }
 
         private func basalRateLabel(_ rate: Decimal) -> String {
-            let value = Formatter.decimalFormatterWithTwoFractionDigits
-                .string(from: NSDecimalNumber(decimal: rate)) ?? "\(rate)"
-            return value + String(localized: " U/hr", comment: "Unit per hour with space")
+            rate.formatted(.insulin) + String(localized: " U/hr", comment: "Unit per hour with space")
         }
 
         private func basalRateAccessibilityLabel(_ rate: Decimal) -> String {
-            let value = Formatter.decimalFormatterWithTwoFractionDigits
-                .string(from: NSDecimalNumber(decimal: rate)) ?? "\(rate)"
-            return value + " " + UnitSpelling.spoken("U/hr")
+            rate.formatted(.insulin) + " " + UnitSpelling.spoken("U/hr")
         }
 
         @ViewBuilder private var chartInfoButton: some View {
