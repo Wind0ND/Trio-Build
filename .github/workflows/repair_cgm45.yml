@@ -1,0 +1,50 @@
+name: Repair rejected CGM45 package
+on:
+  workflow_dispatch:
+jobs:
+  repair:
+    runs-on: macos-26-intel
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Download rejected signed artifact
+        uses: actions/download-artifact@v6
+        with:
+          artifact-ids: 15429132897
+          run-id: 46517679092
+          github-token: ${{ github.token }}
+          path: original
+      - name: Install release tools
+        run: |
+          ruby -c fastlane/Fastfile
+          bundle install
+      - name: Restore existing signing identity and repair package
+        run: bundle exec fastlane repair_cgm_package
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      - name: Upload repaired build45 to TestFlight
+        run: bundle exec fastlane release
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      - name: Upload repaired package evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: repaired-cgm45
+          path: |
+            Trio.ipa
+            repair-verification.json

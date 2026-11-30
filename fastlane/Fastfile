@@ -118,6 +118,19 @@ end
 
 # limit lane names to letters and underscores
 platform :ios do
+  desc "Repair the rejected build45 package without recompiling tested code"
+  lane :repair_cgm_package do
+    setup_ci if ENV['CI']
+    api_key = app_store_connect_api_key(key_id: FASTLANE_KEY_ID, issuer_id: FASTLANE_ISSUER_ID, key_content: FASTLANE_KEY)
+    UI.user_error!("Build45 already uploaded; do not duplicate") if latest_testflight_build_number(app_identifier: ENV["BUNDLE_ID"], api_key: api_key) >= 45
+    ids = [ENV["BUNDLE_ID"], "#{ENV['BUNDLE_ID']}.watchkitapp", "#{ENV['BUNDLE_ID']}.watchkitapp.TrioWatchComplication", "#{ENV['BUNDLE_ID']}.LiveActivity"]
+    match(type: "appstore", readonly: true, api_key: api_key,
+          git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"), app_identifier: ids)
+    Dir.chdir(GITHUB_WORKSPACE) do
+      sh("python3", "scripts/repair_cgm45_package.py", "original/artifacts/Trio.ipa", "Trio.ipa")
+    end
+  end
+
   desc "Build Trio"
   lane :build_trio do
     setup_ci if ENV['CI']
@@ -207,6 +220,9 @@ platform :ios do
 
   desc "Push to TestFlight"
   lane :release do
+    Dir.chdir(GITHUB_WORKSPACE) do
+      sh("python3", "scripts/check_bundle_versions.py", "Trio.ipa")
+    end
     api_key = app_store_connect_api_key(
       key_id: "#{FASTLANE_KEY_ID}",
       issuer_id: "#{FASTLANE_ISSUER_ID}",
