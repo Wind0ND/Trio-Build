@@ -183,7 +183,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             locked { selectedPeripheralID = peripheralID }
         case let .reading(reading, receivedAt):
             let sample: NewGlucoseSample? = locked {
-                guard !clockMismatch, var clock = timeline,
+                guard !clockMismatch, !expired, var clock = timeline,
                       let date = clock.accept(reading, receivedAt: receivedAt) else { return nil }
                 timeline = clock
                 latest = (reading.glucoseMgdL, date)
@@ -201,7 +201,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private func flushPendingSample() {
         guard cgmManagerDelegate != nil else { return }
         let sample: NewGlucoseSample? = locked {
-            guard !deleted, !clockMismatch, let sample = pendingSample,
+            guard !deleted, !clockMismatch, !expired, let sample = pendingSample,
                   Date().timeIntervalSince(sample.date) >= 0, Date().timeIntervalSince(sample.date) < 360 else {
                 pendingSample = nil
                 return nil
@@ -211,7 +211,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         }
         guard let sample else { return }
         (delegateQueue ?? .main).async { [weak self] in
-            guard let self, !self.locked({ self.deleted || self.clockMismatch }),
+            guard let self, !self.locked({ self.deleted || self.clockMismatch || self.expired }),
                   let delegate = self.cgmManagerDelegate,
                   Date().timeIntervalSince(sample.date) < 360,
                   delegate.startDateToFilterNewData(for: self).map({ sample.date > $0 }) ?? true else { return }

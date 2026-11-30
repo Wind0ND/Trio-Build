@@ -58,6 +58,7 @@ final class AiDEXNativeProtocolTests: XCTestCase {
         XCTAssertNil(timeline.accept(.init(elapsedMinutes: 90, glucoseMgdL: 123), receivedAt: start + 6_000))
         XCTAssertNil(timeline.accept(.init(elapsedMinutes: 110, glucoseMgdL: 123), receivedAt: start + 5_400))
         XCTAssertNil(timeline.accept(.init(elapsedMinutes: 21_600, glucoseMgdL: 123), receivedAt: start + 1_296_000))
+        XCTAssertNil(timeline.accept(.init(elapsedMinutes: 21_599, glucoseMgdL: 123), receivedAt: start + 1_296_060))
         XCTAssertNil(timeline.lastAcceptedMinute)
     }
 

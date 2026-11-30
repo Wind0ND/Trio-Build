@@ -129,7 +129,7 @@ import PrivacyKit
         #expect(store.allEvents.count == 1)
     }
 
-    @Test("The AiDEX feature accepts only its finite scan/match/reading events") func aidexAllowlist() {
+    @Test("The AiDEX feature accepts only its finite protocol and forwarding events") func aidexAllowlist() {
         let accepted: [(String, String)] = [
             ("scan", "started"),
             ("scan", "unavailable"),
@@ -141,7 +141,10 @@ import PrivacyKit
             ("reading", "present"),
             ("reading", "unsupported_frame"),
             ("reading", "checksum_mismatch"),
-            ("reading", "reading_unavailable")
+            ("reading", "reading_unavailable"),
+            ("connection", "connecting"), ("connection", "disconnected"),
+            ("authentication", "started"), ("authentication", "succeeded"), ("authentication", "failed"),
+            ("clock", "succeeded"), ("clock", "rejected"), ("forwarding", "submitted")
         ]
         for (stage, outcome) in accepted {
             #expect(DiagnosticEventContract.accepts(feature: "aidex", stage: stage, outcome: outcome))

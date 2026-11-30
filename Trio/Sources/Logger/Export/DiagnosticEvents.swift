@@ -105,6 +105,18 @@ enum DiagnosticEventContract {
 
     static func accepts(feature: String, stage: String, outcome: String) -> Bool {
         guard let registered = features[feature] else { return false }
+        if feature == "aidex" {
+            let pairs: [String: Set<String>] = [
+                "scan": ["started", "unavailable", "cancelled", "timed_out"],
+                "match": ["matched", "not_matched", "absent"],
+                "reading": ["present", "unsupported_frame", "checksum_mismatch", "reading_unavailable"],
+                "connection": ["connecting", "connected", "disconnected", "unavailable", "unsupported_frame", "cancelled"],
+                "authentication": ["started", "succeeded", "failed"],
+                "clock": ["succeeded", "rejected"],
+                "forwarding": ["submitted"]
+            ]
+            return pairs[stage]?.contains(outcome) ?? false
+        }
         return registered.stages.contains(stage) && registered.outcomes.contains(outcome)
     }
 }

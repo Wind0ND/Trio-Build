@@ -123,6 +123,7 @@ public struct AiDEXDirectTimeline: Equatable, Codable, Sendable {
     public mutating func accept(_ reading: AiDEXNativeReading, receivedAt: Date) -> Date? {
         guard reading.elapsedMinutes > 0, reading.elapsedMinutes < AiDEXProtocol.maximumActiveMinutes,
               (20...500).contains(reading.glucoseMgdL),
+              receivedAt.timeIntervalSince(startedAt) < TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60,
               lastAcceptedMinute.map({ reading.elapsedMinutes > $0 }) ?? true else { return nil }
         let sampleDate = startedAt.addingTimeInterval(TimeInterval(reading.elapsedMinutes) * 60)
         let age = receivedAt.timeIntervalSince(sampleDate)

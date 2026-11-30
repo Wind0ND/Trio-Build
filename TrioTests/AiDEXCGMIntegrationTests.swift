@@ -31,15 +31,24 @@ struct AiDEXCGMIntegrationTests {
     }
 
     @MainActor @Test("Wear expiry blocks even a recent final reading")
-    func expiredSession() throws {
+    func expiredSession() async throws {
         let now = Date()
         let manager = try #require(HiroAiDEXCGMManager(rawState: [
             "version": 1, "serial": "TEST000001", "startedAt": now.addingTimeInterval(-1_296_000),
-            "lastAcceptedMinute": 21_599, "lastGlucose": 123.0, "lastSampleDate": now.addingTimeInterval(-60)
+            "lastGlucose": 123.0, "lastSampleDate": now.addingTimeInterval(-60)
         ]))
+        let delegate = AiDEXTestDelegate()
+        let queue = DispatchQueue(label: "AiDEXIntegrationTest.expired")
+        manager.delegateQueue = queue
+        manager.cgmManagerDelegate = delegate
         manager.ingestNativeEvent(.state(.receiving))
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 21_599, glucoseMgdL: 124), receivedAt: now))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in queue.async { continuation.resume() } }
         #expect(manager.isInoperable)
         #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(delegate.samples.isEmpty)
+        #expect(manager.rawState["lastAcceptedMinute"] == nil)
+        manager.cgmManagerDelegate = nil
     }
 
     @MainActor @Test("Actual adapter forwards current samples once, preserves their dates and blocks a changed session clock")
