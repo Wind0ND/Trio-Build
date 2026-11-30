@@ -1,7 +1,8 @@
 // swift-tools-version: 5.7
 import PackageDescription
 
-// Protocol-only checks run on macOS/Linux without LoopKit, UIKit or a BLE radio.
+// Protocol-only checks run on macOS without LoopKit, UIKit or a BLE radio.
+// Use the real logger and diagnostic localization source, as the App framework does.
 // App products remain the framework targets in HiroSibionicsKit.xcodeproj.
 let package = Package(
     name: "HiroSibionicsProtocol",
@@ -13,10 +14,10 @@ let package = Package(
         .target(name: "SibionicsSession", dependencies: ["SibionicsCore"],
                 path: "HiroSibionicsKit",
                 exclude: ["Resources", "SibionicsCGMManager.swift", "SibionicsCentralTransport.swift",
-                          "SibionicsState.swift", "SibionicsSensorScanner.swift", "SibionicsLogger.swift",
-                          "SibionicsLocalized.swift"],
+                          "SibionicsState.swift", "SibionicsSensorScanner.swift"],
                 sources: ["SibionicsTransport.swift", "SibionicsConnectionSession.swift",
-                          "SibionicsHistoryReplay.swift", "SibionicsReadingOrder.swift"]),
+                          "SibionicsHistoryReplay.swift", "SibionicsReadingOrder.swift",
+                          "SibionicsLogger.swift", "SibionicsLocalized.swift"]),
         .testTarget(name: "SibionicsCoreTests", dependencies: ["SibionicsCore"],
                     path: "SibionicsCore/Tests/SibionicsCoreTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "SibionicsSessionTests", dependencies: ["SibionicsSession", "SibionicsCore"],

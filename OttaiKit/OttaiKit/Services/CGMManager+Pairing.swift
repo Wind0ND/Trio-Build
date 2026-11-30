@@ -17,7 +17,7 @@ public extension OttaiCGMManager {
     ) async throws {
         #if targetEnvironment(simulator)
             let pendingLifetime = try OttaiLifetimeActivationStore().load()
-            if programNewSensorLifetime || pendingLifetime != nil {
+            if programNewSensorLifetime || pendingLifetime?.applies(to: preselectedMAC) == true {
                 throw OttaiPairingService.Failure.underlying("Lifetime programming requires a physical sensor. The simulator has not verified a device lifetime.")
             }
             try await simulateActivation(mac: preselectedMAC, onStage: onStage)
@@ -33,10 +33,10 @@ public extension OttaiCGMManager {
         do {
             let lifetimeStore = OttaiLifetimeActivationStore()
             let pendingLifetime = try lifetimeStore.load()
-            if programNewSensorLifetime || pendingLifetime != nil {
+            if programNewSensorLifetime || pendingLifetime?.applies(to: preselectedMAC) == true {
                 let days = programNewSensorLifetime ? UserDefaults.standard.integer(forKey: OttaiWearExtension.defaultsKey) : nil
                 let outcome = try await service.activateWithLifetime(
-                    preselectedIdentity: preselectedMAC.map { OttaiSensorIdentity(mac: $0) }, extraDays: days,
+                    preselectedIdentity: (preselectedMAC ?? pendingLifetime?.mac).map { OttaiSensorIdentity(mac: $0) }, extraDays: days,
                     store: lifetimeStore, onStage: onStage)
                 // Save the verified record before clearing the recoverable intent.
                 await MainActor.run { self.applyAttachOutcome(outcome) }

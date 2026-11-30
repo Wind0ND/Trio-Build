@@ -262,7 +262,11 @@ public final class SibionicsSettingsViewModel: ObservableObject {
     /// code and probe code are unavailable here, so ``pairingWarnings`` explains
     /// the sensitivity fallback on review.
     public func startSearch() {
-        guard step == .scanQR || step == .findDevice else { return }
+        switch step {
+        case .scanQR, .findDevice: break
+        case .review where selectedVariant == .sibionics2: break
+        default: return
+        }
         step = .findDevice
         guard !isSearching else { return }
 
@@ -303,7 +307,10 @@ public final class SibionicsSettingsViewModel: ObservableObject {
     public func select(discovered sensor: SibionicsDiscoveredSensor) -> Bool {
         guard step == .findDevice else { return false }
 
-        guard let identity = SibionicsQR.identity(
+        // Keep label-derived serial/shortCode/probeCode intact. Nearby BLE
+        // selection binds only the local peripheral, not replacement calibration.
+        let labelIdentity = selectedVariant == .sibionics2 ? identity : nil
+        guard let identity = labelIdentity ?? SibionicsQR.identity(
             raw: "",
             variant: selectedVariant,
             bleName: sensor.name ?? ""
@@ -493,6 +500,14 @@ public final class SibionicsSettingsViewModel: ObservableObject {
     @discardableResult
     public func pair() -> Bool {
         guard case let .review(identity) = step else { return false }
+
+        // The QR describes calibration, not which nearby P### transmitter to
+        // authenticate. Require an explicit local device choice before creating
+        // a manager, opening GATT, or granting new-activation intent.
+        if identity.variant == .sibionics2, selectedPeripheralIdentifier == nil {
+            startSearch()
+            return false
+        }
 
         guard identity.variant.isHardwareVerified || isExperimentalConfirmed else {
             showsExperimentalConfirmation = true

@@ -17,6 +17,13 @@ public enum SibionicsDiscovery {
         selected == nil || candidate == selected
     }
 
+    /// Runtime connection gate shared by scan and OS restoration. A selected
+    /// local peripheral handle overrides a missing name, never another UUID.
+    public static func acceptsPeripheral(_ candidate: UUID, selected: UUID?, identityMatches: Bool) -> Bool {
+        if let selected { return candidate == selected }
+        return identityMatches
+    }
+
     private static let managedPrefix = "SIBI:"
     private static let gtinMagic = "0697283164"
 
@@ -160,14 +167,13 @@ public enum SibionicsDiscovery {
         let display = normalizeName(identity.serial)
         let stripped = normalizeName(stripManagedPrefix(identity.serial))
 
-        // 2. An unbound Sibionics 2 transmitter claims the one record that has no
-        //    address yet, unless another sensor already answers to that name.
-        if identity.variant == .sibionics2,
-           known == nil,
-           !isSibionics2TransmitterName(identity.serial),
-           isSibionics2TransmitterName(name),
-           !otherBoundNames.contains(where: { normalizeName($0) == name }) {
-            return true
+        // A label calibration window is not a transmitter binding. There is no
+        // source-backed mapping from an arbitrary QR window to any P### name.
+        // Only an actual exact transmitter name (or the MAC comparison above)
+        // may match without the explicit peripheral selection gate.
+        if identity.variant == .sibionics2 {
+            return isSibionics2TransmitterName(identity.serial)
+                && name == normalizeName(identity.serial)
         }
 
         // 3. A persisted BLE-name alias. `SibionicsIdentity` does not carry the

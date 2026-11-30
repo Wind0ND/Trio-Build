@@ -110,8 +110,9 @@ final class ActivationTests: XCTestCase {
         XCTAssertEqual(try OttaiLifetimeActivationIntent.targetSeconds(rated: info.activeDuration, extraDays: 90), 30 * 86400)
         XCTAssertThrowsError(try OttaiLifetimeActivationIntent.targetSeconds(rated: info.activeDuration, extraDays: 0))
         let programmed = info.withVerifiedLifetime(requested: duration, verified: duration)
+        let previous = UserDefaults.standard.object(forKey: OttaiWearExtension.defaultsKey)
         UserDefaults.standard.set(7, forKey: OttaiWearExtension.defaultsKey)
-        defer { UserDefaults.standard.removeObject(forKey: OttaiWearExtension.defaultsKey) }
+        defer { UserDefaults.standard.set(previous, forKey: OttaiWearExtension.defaultsKey) }
         XCTAssertEqual(programmed.lifecycleDuration, Double(duration))
         XCTAssertEqual(programmed.activeDuration, 14 * 86400)
         XCTAssertEqual(DeviceInfo(rawValue: programmed.rawValue), programmed)
@@ -120,6 +121,18 @@ final class ActivationTests: XCTestCase {
         store.updateActiveDeviceInfo(info)
         store.updateActiveCalibration(Calibration(coefficients: [2], k: 1, b: 0))
         XCTAssertEqual(store.current()?.deviceInfo.verifiedDeviceDurationSeconds, duration)
+    }
+
+    func testLifecycleUsesVerifiedDurationWithoutAddingExtraPreference() {
+        let previous = UserDefaults.standard.object(forKey: OttaiWearExtension.defaultsKey)
+        UserDefaults.standard.set(7, forKey: OttaiWearExtension.defaultsKey)
+        defer { UserDefaults.standard.set(previous, forKey: OttaiWearExtension.defaultsKey) }
+        let start = Date(timeIntervalSince1970: 0)
+        let now = start.addingTimeInterval(15 * 86400)
+        let lifecycle = OttaiSensorLifecycle.compute(sensorPaired: true, activatedAt: start,
+            latestReadingAt: now, hasLiveMonitor: true, activeDuration: 14 * 86400,
+            verifiedDuration: 21 * 86400, preheatDuration: 1800, now: now)
+        XCTAssertEqual(lifecycle, .active(remaining: 6 * 86400, total: 21 * 86400))
     }
 
     func testPostActivationReadbackMismatchIsNotVerified() async throws {
@@ -152,6 +165,39 @@ final class ActivationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         XCTAssertThrowsError(try store.load())
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testPendingIntentOnlyRoutesItsOwnSensor() throws {
+        let intent = OttaiLifetimeActivationIntent(mac: "PENDING", deviceVersion: "V1.7", extraDays: 7)
+        XCTAssertTrue(intent.applies(to: "PENDING"))
+        XCTAssertTrue(intent.applies(to: "pending"))
+        XCTAssertFalse(intent.applies(to: "REPLACEMENT"))
+        XCTAssertTrue(intent.applies(to: nil))
+    }
+
+    func testOnlyUnstartedIntentCanBeExplicitlyAbandoned() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = OttaiLifetimeActivationStore(fileURL: url)
+        let intent = OttaiLifetimeActivationIntent(mac: "PENDING", deviceVersion: "V1.7", extraDays: 7)
+        try store.save(intent)
+        XCTAssertFalse(try store.abandonUnstarted(mac: "REPLACEMENT"))
+        XCTAssertEqual(try store.load(), intent)
+        XCTAssertTrue(try store.abandonUnstarted(mac: "PENDING"))
+        XCTAssertNil(try store.load())
+    }
+
+    func testAmbiguousStartedIntentCannotBeAbandoned() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = OttaiLifetimeActivationStore(fileURL: url)
+        var intent = OttaiLifetimeActivationIntent(mac: "TEST", deviceVersion: "V1.7", extraDays: 7)
+        intent.deviceInfo = DeviceInfo(mac: "TEST", serialNo: "", batchNo: "", deviceType: "", deviceVersion: "V1.7", coefficients: [1], k: 1, b: 0, produceTime: .distantPast, activeDuration: 14 * 86400, preheatDuration: 1800)
+        intent.keyGroup = OttaiKeyGroup(raw: Data(repeating: 9, count: 96))
+        intent.requestedSeconds = duration
+        intent.activationAttemptedAt = Date(timeIntervalSince1970: 1234)
+        try store.save(intent)
+        defer { try? store.clear() }
+        XCTAssertThrowsError(try store.abandonUnstarted(mac: "TEST"))
+        XCTAssertEqual(try store.load(), intent)
     }
 
     func testIntentSurvivesDiskReloadIncludingCredentialsAndAttempt() throws {

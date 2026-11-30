@@ -494,9 +494,9 @@ final class SibionicsCGMManagerTests: XCTestCase {
         let pairedAddress: [UInt8] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]
         let state = SibionicsState(
             identity: SibionicsIdentity(
-                serial: "TEST0000001",
+                serial: "P123TEST0001",
                 batch: "B000",
-                shortCode: "TEST0000",
+                shortCode: "P123TEST",
                 probeCode: nil,
                 variant: .sibionics2
             ),
@@ -513,8 +513,8 @@ final class SibionicsCGMManagerTests: XCTestCase {
         )
 
         // The paired advertiser, by name and by address in any spelling.
-        XCTAssertTrue(matcher("TEST0000001", nil))
-        XCTAssertTrue(matcher("test0000001", nil))
+        XCTAssertTrue(matcher("P123TEST0001", nil))
+        XCTAssertTrue(matcher("p123test0001", nil))
         XCTAssertTrue(matcher(nil, "02:11:22:33:44:55"))
         XCTAssertTrue(matcher(nil, "021122334455"))
 

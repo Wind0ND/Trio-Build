@@ -341,6 +341,12 @@ public struct OttaiLifetimeActivationIntent: Equatable, Sendable, RawRepresentab
         self.deviceVersion = deviceVersion
         self.extraDays = extraDays
     }
+    /// An unresolved intent cannot hijack a different replacement sensor.
+    /// A nil selection resumes this exact saved MAC, never arbitrary discovery.
+    public func applies(to selectedMAC: String?) -> Bool {
+        guard let selectedMAC else { return true }
+        return mac.caseInsensitiveCompare(selectedMAC) == .orderedSame
+    }
     public static func targetSeconds(rated: TimeInterval, extraDays: Int) throws -> UInt32 {
         let cap: TimeInterval = 30 * 86400
         guard rated.isFinite, rated > 0, rated < cap, extraDays > 0, rated.rounded(.down) == rated
@@ -368,6 +374,7 @@ public struct OttaiLifetimeActivationIntent: Equatable, Sendable, RawRepresentab
         methodBlob = rawValue["methodBlob"] as? String
         expectedCoefficients = rawValue["expectedCoefficients"] as? [Double]
         activationAttemptedAt = rawValue["activationAttemptedAt"] as? Date
+        if rawValue["activationAttemptedAt"] != nil, activationAttemptedAt == nil { return nil }
         if rawValue["deviceInfo"] != nil || rawValue["keyGroup"] != nil || rawValue["requestedSeconds"] != nil || rawValue["activationAttemptedAt"] != nil {
             guard let info = deviceInfo, keyGroup != nil, let requested = requestedSeconds,
                   requested == (try? Self.targetSeconds(rated: info.activeDuration, extraDays: extraDays)) else { return nil }
@@ -393,7 +400,13 @@ public struct OttaiLifetimeActivationStore {
         .appendingPathComponent("ottai/ottai_pending_lifetime.plist")) { self.fileURL = fileURL }
     public enum StoreError: Error, LocalizedError {
         case corruptIntent
-        public var errorDescription: String? { "The saved lifetime activation is incomplete or damaged. It was retained and no new activation was started." }
+        case activationMayHaveStarted
+        public var errorDescription: String? {
+            switch self {
+            case .corruptIntent: return "The saved lifetime activation is incomplete or damaged. It was retained and no new activation was started."
+            case .activationMayHaveStarted: return "Activation may already have started. The saved intent was retained for read-only verification. You can select another sensor normally."
+            }
+        }
     }
     public func load() throws -> OttaiLifetimeActivationIntent? {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
@@ -406,6 +419,14 @@ public struct OttaiLifetimeActivationStore {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try PropertyListSerialization.data(fromPropertyList: intent.rawValue, format: .binary, options: 0)
         try data.write(to: fileURL, options: .atomic)
+    }
+    /// Explicit local abandonment is safe only before any RTC/activate attempt.
+    /// Never erase an ambiguous command merely to permit another same-MAC write.
+    @discardableResult public func abandonUnstarted(mac: String) throws -> Bool {
+        guard let intent = try load(), intent.applies(to: mac) else { return false }
+        guard intent.activationAttemptedAt == nil else { throw StoreError.activationMayHaveStarted }
+        try clear()
+        return true
     }
     public func clear() throws {
         if FileManager.default.fileExists(atPath: fileURL.path) { try FileManager.default.removeItem(at: fileURL) }

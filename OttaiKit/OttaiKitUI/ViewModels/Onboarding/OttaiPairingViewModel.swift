@@ -33,7 +33,14 @@ import OttaiKit
     @Published var errorMessage: String?
     @Published var isFinished = false
     @Published var programNewSensorLifetime = false
-    @Published private(set) var hasPendingLifetimeActivation = false
+    @Published private var pendingLifetimeIntent: OttaiLifetimeActivationIntent?
+    var hasPendingLifetimeActivation: Bool {
+        guard let selectedMAC else { return false }
+        return pendingLifetimeIntent?.applies(to: selectedMAC) == true
+    }
+    var canAbandonPendingLifetimeActivation: Bool {
+        hasPendingLifetimeActivation && pendingLifetimeIntent?.activationAttemptedAt == nil
+    }
     var extraWearDays: Int { max(0, UserDefaults.standard.integer(forKey: OttaiWearExtension.defaultsKey)) }
     /// True while the system NFC sheet is up. Repeated taps are ignored rather
     /// than replacing the completion of the in-flight read.
@@ -97,10 +104,10 @@ import OttaiKit
         self.onCreated = onCreated
         self.onNeedsLogin = onNeedsLogin
         let pending = try? OttaiLifetimeActivationStore().load()
+        pendingLifetimeIntent = pending
         knownMACs = Set(cgmManager.state.sensors.history().map(\.mac)).subtracting(pending.map { [$0.mac] } ?? [])
         if let pending {
             selectedMAC = pending.mac
-            hasPendingLifetimeActivation = true
             phase = .confirming
             return
         }
@@ -321,6 +328,7 @@ import OttaiKit
                 self.onCreated()
             } catch {
                 guard !Task.isCancelled else { return }
+                self.pendingLifetimeIntent = try? OttaiLifetimeActivationStore().load()
                 if self.reachedBindingStage {
                     OttaiDiagnosticEvent.record(.binding, .failed)
                 } else {
@@ -358,6 +366,26 @@ import OttaiKit
     }
 
     func retry() { pair() }
+
+    func abandonPendingLifetimeActivation() {
+        guard let selectedMAC else { return }
+        do {
+            if try OttaiLifetimeActivationStore().abandonUnstarted(mac: selectedMAC) {
+                pendingLifetimeIntent = nil
+                chooseDifferentSensor()
+            }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func chooseDifferentSensor() {
+        invalidatePendingWake()
+        task?.cancel()
+        errorMessage = nil
+        selectedMAC = nil
+        scannedMAC = nil
+        programNewSensorLifetime = false
+        if canScanApplicator { phase = .choosingMethod } else { scan() }
+    }
 
     func showAllSensors() {
         phase = .picking

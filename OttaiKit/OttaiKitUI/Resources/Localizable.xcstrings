@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Use another sensor" : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改用其他传感器（保留原激活记录）"
+          }
+        }
+      }
+    },
+    "Abandon this unstarted lifetime request" : {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃此尚未尝试激活的寿命请求"
+          }
+        }
+      }
+    },
     "Resume the saved lifetime activation for this sensor. The original target is retained." : {
       "localizations": {
         "zh-Hans": {

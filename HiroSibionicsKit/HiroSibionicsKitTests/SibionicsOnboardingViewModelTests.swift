@@ -280,7 +280,7 @@ final class SibionicsOnboardingViewModelTests: XCTestCase {
 
         // The SIBIONICS2 calibration serial is the one shape a scan derives from
         // the serial alone, so it still pairs without a camera.
-        let sibionics2Entry = makeViewModel(store: MemoryStore())
+        let sibionics2Entry = makeViewModel(store: MemoryStore(), scanner: FakeScanner())
         sibionics2Entry.selectVariant(.sibionics2)
         sibionics2Entry.beginScanning()
         XCTAssertTrue(sibionics2Entry.submitManualEntry("P1234567890ABCD1"))
@@ -292,9 +292,35 @@ final class SibionicsOnboardingViewModelTests: XCTestCase {
         XCTAssertEqual(bare.variant, .sibionics2)
 
         sibionics2Entry.confirmExperimentalVariant()
+        XCTAssertFalse(sibionics2Entry.pair())
+        XCTAssertNil(sibionics2Entry.manager)
+        XCTAssertEqual(sibionics2Entry.step, .findDevice)
+        XCTAssertTrue(sibionics2Entry.select(discovered: discovered(name: "P123TEST0001")))
+        XCTAssertEqual(sibionics2Entry.identity, bare, "BLE selection must not replace label calibration")
         XCTAssertTrue(sibionics2Entry.pair())
         XCTAssertNotNil(sibionics2Entry.manager)
         XCTAssertEqual(sibionics2Entry.manager?.currentState.identity.serial, "4567890ABCD")
+    }
+
+    func testSibionics2LabelRequiresExplicitBLEChoiceWithoutReplacingCalibration() {
+        let scanner = FakeScanner()
+        let viewModel = makeViewModel(store: MemoryStore(), scanner: scanner)
+        viewModel.selectVariant(.sibionics2)
+        viewModel.beginScanning()
+        XCTAssertTrue(viewModel.submitQR(validQR))
+        let label = viewModel.identity
+        viewModel.activateNewSensor = true
+        viewModel.confirmExperimentalVariant()
+        XCTAssertFalse(viewModel.pair())
+        XCTAssertNil(viewModel.manager, "No manager/transport may be created for an unbound label")
+        XCTAssertEqual(viewModel.step, .findDevice)
+        XCTAssertEqual(scanner.startCount, 1)
+        let chosen = discovered(name: "P123TEST0001")
+        XCTAssertTrue(viewModel.select(discovered: chosen))
+        XCTAssertEqual(viewModel.selectedPeripheralIdentifier, chosen.id)
+        XCTAssertEqual(viewModel.identity, label)
+        XCTAssertTrue(viewModel.pair())
+        XCTAssertEqual(viewModel.manager?.currentState.identity, label)
     }
 
     // MARK: - BLE discovery

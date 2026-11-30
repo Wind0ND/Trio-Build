@@ -27,3 +27,11 @@ Nearby BLE onboarding preserves the selected CoreBluetooth UUID in manager state
 - `python HiroSibionicsKit/Scripts/test_port_vendor_cores.py`: upstream translator checks.
 
 Windows has no Swift/Xcode toolchain. Python/static checks cannot substitute for Swift tests, iOS compilation, or actual sensor validation. The host performs its signed App compilation gate after integrating the framework products.
+
+## Review correction: SiBionics 2 label binding
+
+A QR/manual calibration window does not identify an arbitrary nearby P### transmitter. The upstream wildcard claim is removed. Without an exact known BLE transmitter name/address or explicit selected UUID, the discovery matcher rejects every arbitrary P### candidate. Both scan and OS restoration use the same strict connection gate and cannot fall back to the first restored peripheral.
+
+For SiBionics 2 onboarding, pressing Pair after label entry opens Nearby Sensors before constructing a manager. Choosing a peripheral preserves the complete QR/manual identity (short code, probe code, serial and batch) separately from the selected CoreBluetooth UUID. Only that UUID is passed to the production transport. This applies equally with the new-activation toggle enabled.
+
+The independent protocol test package targets macOS and compiles the actual `SibionicsLogger.swift` and `SibionicsLocalized.swift` sources. The latter owns the `SibionicsFailure.diagnosticDescription` extension used by the connection session. These are production sources, not mocks; macOS provides `os.Logger`.

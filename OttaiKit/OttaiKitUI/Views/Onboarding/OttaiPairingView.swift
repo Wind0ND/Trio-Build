@@ -60,6 +60,14 @@ struct OttaiPairingView: View {
                     Section {
                         if viewModel.hasPendingLifetimeActivation {
                             Text("Resume the saved lifetime activation for this sensor. The original target is retained.", bundle: .ottaiUI)
+                            Button(action: viewModel.chooseDifferentSensor) {
+                                Text("Use another sensor", bundle: .ottaiUI)
+                            }
+                            if viewModel.canAbandonPendingLifetimeActivation {
+                                Button(action: viewModel.abandonPendingLifetimeActivation) {
+                                    Text("Abandon this unstarted lifetime request", bundle: .ottaiUI)
+                                }
+                            }
                         } else {
                             Toggle(isOn: $viewModel.programNewSensorLifetime) {
                                 Text("Program lifetime when activating this new sensor", bundle: .ottaiUI)
@@ -182,7 +190,7 @@ struct OttaiPairingView: View {
                             Button(action: viewModel.retry) {
                                 Text("Try Again", bundle: .ottaiUI, comment: "retry button")
                             }
-                            Button(action: viewModel.backToConfirmation) {
+                            Button(action: viewModel.chooseDifferentSensor) {
                                 Text("Change Sensor", bundle: .ottaiUI, comment: "back to sensor confirmation button")
                             }
                         } else if viewModel.phase == .confirming || viewModel.phase == .picking {

@@ -8,7 +8,7 @@ User authorization: start implementation now, use the existing Ottai glucose pro
 - Complete AiDEX activation/onboarding/use plus nearby BLE selection; retain build44 protocol fixes, existing configured manager identity and active sensor session. No automatic reset on reconnect.
 - Port JetFoxy SibionicsKit 50ec3eaf and its core/UI with MIT and vendor notices into new HiroSibionicsKit directory/product namespace to avoid Windows case collision with existing SiBionicsKit probe package. Full onboarding/activation/use, nearby BLE list, QR/photo/manual entry, persisted manager restore and deletion. Do not claim GS3 V3 supported by legacy code.
 - Ottai remains user-owned. Implement existing approved activation-lifetime spec with explicit default-off target, durable intent, authenticated exact duration readback before activation; no resets, no active/ended sensor rewrites. Preserve cloud-rated eligibility and ordinary activation path.
-- No unverified microtech/sibionics lifetime write or automatic reset in standard activation. AiDEX 0x30 is a research candidate only; source format/firmware acceptance unknown. UI must not promise it.
+- No unverified microtech/sibionics lifetime write or automatic reset in standard activation. User subsequently explicitly requested an AiDEX lifetime experiment: separate default-off original-table read, supported 168-byte DP only, change bytes4..7 seconds only, serialized authenticated 0x30 chunks, full 0x31 byte-for-byte readback and retained clock check. No F3/F0/20 from this experiment; no host acceptance relaxation. Firmware adoption remains device-test evidence, not a UI promise. No SiBionics arbitrary-day write was discovered.
 - Never log credentials/raw identifiers; no fixed personal serial.
 
 ## Work and ownership

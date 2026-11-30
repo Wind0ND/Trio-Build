@@ -651,15 +651,9 @@ extension SibionicsCentralTransport: CBCentralManagerDelegate {
             !peripherals.isEmpty
         else { return }
 
-        let eligible = peripherals.filter {
-            SibionicsDiscovery.matchesSelectedPeripheral($0.identifier, selected: peripheralIdentifier)
-        }
-        restoredPeripheral = eligible.first { accepts($0.name) } ?? eligible.first
-        if let restored = restoredPeripheral, !accepts(restored.name) {
-            // The OS scoped this peripheral to the app, so it stays the restore
-            // target even when the advertised name is not one the matcher knows.
-            SibionicsLogger.info(
-                "restored peripheral name is not recognised by the discovery matcher; keeping the OS-scoped peripheral"
+        restoredPeripheral = peripherals.first {
+            SibionicsDiscovery.acceptsPeripheral(
+                $0.identifier, selected: peripheralIdentifier, identityMatches: accepts($0.name)
             )
         }
     }
@@ -675,10 +669,10 @@ extension SibionicsCentralTransport: CBCentralManagerDelegate {
 
         // The FF30 service says "a sensor", not "this sensor". Keep scanning
         // past another sensor nearby instead of connecting to it.
-        guard SibionicsDiscovery.matchesSelectedPeripheral(
-            peripheral.identifier, selected: peripheralIdentifier
+        guard SibionicsDiscovery.acceptsPeripheral(
+            peripheral.identifier, selected: peripheralIdentifier,
+            identityMatches: accepts(advertisedName ?? peripheral.name)
         ) else { return }
-        guard peripheralIdentifier != nil || accepts(advertisedName ?? peripheral.name) else { return }
 
         stopScan()
         self.peripheral = peripheral

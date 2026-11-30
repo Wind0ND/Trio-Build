@@ -206,77 +206,36 @@ final class SibionicsDiscoveryTests: XCTestCase {
         ))
     }
 
-    // MARK: - Unbound Sibionics 2 claim
+    // MARK: - SiBionics 2 requires an actual BLE binding
 
-    func testUnboundSibionics2TransmitterClaimsTheSensor() {
+    func testUnboundSibionics2LabelNeverClaimsArbitraryTransmitter() {
         let sensor = identity(serial: "WATCH000001", variant: .sibionics2)
-        XCTAssertTrue(SibionicsDiscovery.matches(
-            advertisedName: "P123456789",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil
-        ))
-        // The shortest and longest accepted names.
-        XCTAssertTrue(SibionicsDiscovery.matches(
-            advertisedName: "P1234567",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil
-        ))
-        XCTAssertTrue(SibionicsDiscovery.matches(
-            advertisedName: "P123456789012345",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil
-        ))
-        // Below eight and above sixteen.
-        XCTAssertFalse(SibionicsDiscovery.matches(
-            advertisedName: "P123456",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil
-        ))
-        XCTAssertFalse(SibionicsDiscovery.matches(
-            advertisedName: "P1234567890123456",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil
-        ))
+        for name in ["P123456789", "P1234567", "P123456789012345", "P999888777"] {
+            XCTAssertFalse(SibionicsDiscovery.matches(advertisedName: name, address: nil,
+                                                     identity: sensor, knownAddress: nil))
+        }
     }
 
-    func testUnboundClaimIsScopedToUnboundSibionics2Records() {
+    func testRuntimeConnectionGateRequiresLabelBindingAndHonorsExplicitUUID() {
         let sensor = identity(serial: "WATCH000001", variant: .sibionics2)
-        // A persisted address means this record is bound.
-        XCTAssertFalse(SibionicsDiscovery.matches(
-            advertisedName: "P123456789",
-            address: nil,
-            identity: sensor,
-            knownAddress: "02:11:22:33:44:55"
-        ))
-        // Another variant never claims a bare P name.
-        let eu = identity(serial: "WATCH000001", variant: .eu)
-        XCTAssertFalse(SibionicsDiscovery.matches(
-            advertisedName: "P123456789",
-            address: nil,
-            identity: eu,
-            knownAddress: nil
-        ))
-        // A name already answering to another sensor is not ours.
-        XCTAssertFalse(SibionicsDiscovery.matches(
-            advertisedName: "P123456789",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil,
-            otherBoundNames: [" p-1234 56789 "]
-        ))
-        // A different bound name does not block the claim.
-        XCTAssertTrue(SibionicsDiscovery.matches(
-            advertisedName: "P123456789",
-            address: nil,
-            identity: sensor,
-            knownAddress: nil,
-            otherBoundNames: ["P999888777"]
-        ))
+        let chosen = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let other = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        let matchesLabel = SibionicsDiscovery.matches(advertisedName: "P123456789", address: nil,
+                                                     identity: sensor, knownAddress: nil)
+        XCTAssertFalse(SibionicsDiscovery.acceptsPeripheral(chosen, selected: nil, identityMatches: matchesLabel))
+        XCTAssertTrue(SibionicsDiscovery.acceptsPeripheral(chosen, selected: chosen, identityMatches: matchesLabel))
+        XCTAssertFalse(SibionicsDiscovery.acceptsPeripheral(other, selected: chosen, identityMatches: true))
+    }
+
+    func testSibionics2ExactNameOrKnownAddressCanMatchWithoutWildcard() {
+        let transmitter = identity(serial: "P123456789", variant: .sibionics2)
+        XCTAssertTrue(SibionicsDiscovery.matches(advertisedName: "P123456789", address: nil,
+                                                identity: transmitter, knownAddress: nil))
+        XCTAssertFalse(SibionicsDiscovery.matches(advertisedName: "P999456789", address: nil,
+                                                 identity: transmitter, knownAddress: nil))
+        let label = identity(serial: "WATCH000001", variant: .sibionics2)
+        XCTAssertTrue(SibionicsDiscovery.matches(advertisedName: nil, address: "02:11:22:33:44:55",
+                                                identity: label, knownAddress: "02:11:22:33:44:55"))
     }
 
     // MARK: - Alias and derived names

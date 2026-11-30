@@ -521,6 +521,11 @@ struct SibionicsOnboardingView: View {
             }
 
             Section {
+                if identity.variant == .sibionics2, viewModel.selectedPeripheralIdentifier == nil {
+                    Text("Select the matching nearby transmitter before connecting. The label's calibration code does not identify an arbitrary P-series Bluetooth device.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if identity.variant != .chinese {
                     Toggle("Activate a new sensor", isOn: $viewModel.activateNewSensor)
                     Text(viewModel.activateNewSensor
