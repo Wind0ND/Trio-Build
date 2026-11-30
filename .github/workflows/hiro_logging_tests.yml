@@ -1,6 +1,11 @@
 name: Hiro normal log policy tests
 on:
   workflow_dispatch:
+    inputs:
+      package:
+        type: choice
+        default: logging
+        options: [logging, aidex]
 jobs:
   logging:
     runs-on: macos-26
@@ -8,3 +13,6 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
       - run: swift test --package-path HiroLoggingKit
+        if: inputs.package != 'aidex'
+      - run: swift test --package-path AiDEXKit
+        if: inputs.package == 'aidex'
