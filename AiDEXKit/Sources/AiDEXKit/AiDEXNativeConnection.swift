@@ -1,5 +1,6 @@
 #if os(iOS)
 import CoreBluetooth
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -15,6 +16,7 @@ public enum AiDEXNativeConnectionEvent {
     case reading(AiDEXNativeReading, receivedAt: Date)
     case validatedCredential(pairKey: Data, peripheralID: UUID)
     case activationAttempted(Date)
+    case lifetime(AiDEXLifetimeExperimentStatus)
 }
 
 /// A connection to one explicitly selected AiDEX X sensor. Active sessions are
@@ -25,6 +27,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     /// Must durably save the attempt BEFORE the activation command is sent.
     /// Failure or a missing handler prevents the write.
     public var persistActivationAttempt: ((Date) -> Bool)?
+    /// Retains the complete original table locally before a target can be written.
+    public var preserveLifetimeOriginal: ((Data) -> Bool)?
 
     private static let services = [CBUUID(string: "181F"), CBUUID(string: "F000")]
     private static let dis = CBUUID(string: "180A")
@@ -65,6 +69,18 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private var pollTask: Task<Void, Never>?
     private var lastQueryAt = Date.distantPast
     private var state = AiDEXNativeConnectionState.stopped
+    private enum LifetimePhase: Equatable { case metadata, historyBefore, original, ready, writing, readback, clock, historyAfter, reported }
+    private var lifetimePhase: LifetimePhase?
+    private var lifetimeStatus = AiDEXLifetimeExperimentStatus()
+    private var lifetimeReader = AiDEXLifetimeParameterReader()
+    private var lifetimeOriginal: Data?
+    private var lifetimeBaselineStart: Date?
+    private var lifetimeBaselineHistory: Data?
+    private var lifetimePlan: AiDEXLifetimeWritePlan?
+    private var lifetimeTransfer: AiDEXLifetimeWriteTransfer?
+    private var lifetimeOpcode: UInt8?
+    private var lifetimeAllACKs = false
+    private var lifetimeBusy: Bool { lifetimePhase != nil && lifetimePhase != .ready }
 
     public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil,
                  activateNewSensor: Bool = false, activationAttemptedAt: Date? = nil, expectedStart: Date? = nil) {
@@ -116,7 +132,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     /// A host/pump wake can request a fresh measurement; it never replays cached data.
     public func requestReading() {
-        guard sessionKey != nil, startDate != nil, pendingCommand == nil, Date().timeIntervalSince(lastQueryAt) >= 20 else { return }
+        guard !lifetimeBusy, sessionKey != nil, startDate != nil, pendingCommand == nil, Date().timeIntervalSince(lastQueryAt) >= 20 else { return }
         lastQueryAt = Date()
         enqueue(0x11)
     }
@@ -144,6 +160,12 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     }
 
     private func resetLink() {
+        if lifetimePhase != nil {
+            lifetimeStatus.stage = .interrupted
+            onEvent?(.lifetime(lifetimeStatus))
+        }
+        lifetimePhase = nil; lifetimeOpcode = nil; lifetimeOriginal = nil
+        lifetimePlan = nil; lifetimeTransfer = nil; lifetimeBaselineStart = nil; lifetimeBaselineHistory = nil
         characteristics.removeAll(); outstandingServices.removeAll(); notificationQueue.removeAll()
         pairKey = nil; sessionKey = nil; awaitingPair = false; awaitingBond = false
         pendingCommand = nil; commands.removeAll(); queuedWrite = nil; startDate = nil
@@ -204,7 +226,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             if self.sessionKey == nil { self.fail(.disconnected, block: false) }
             else if let opcode = self.pendingCommand {
                 self.pendingCommand = nil
-                if opcode == 0 { self.beginStartupCommands() }
+                if opcode == self.lifetimeOpcode { self.lifetimeTimedOut(opcode) }
+                else if opcode == 0 { self.beginStartupCommands() }
                 else if opcode == 0x20 {
                     // A lost ACK is ambiguous: read the clock, never repeat the write.
                     self.enqueue(0x21)
@@ -299,6 +322,160 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         pendingCommand = opcode
         armWatchdog()
         write(encrypted, to: characteristic)
+    }
+
+    /// Explicit settings action only. Never called by startup/reconnect.
+    public func readLifetimeParameters() -> Bool {
+        guard running, !blocked, !lifetimeBusy, sessionKey != nil, let startDate,
+              Date().timeIntervalSince(startDate) < TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60,
+              pendingCommand == nil, commands.isEmpty else { return false }
+        lifetimeStatus = AiDEXLifetimeExperimentStatus()
+        lifetimeStatus.stage = .reading
+        lifetimeBaselineStart = startDate
+        lifetimeOriginal = nil; lifetimePlan = nil; lifetimeTransfer = nil; lifetimeAllACKs = false
+        lifetimePhase = .metadata
+        publishLifetime()
+        sendLifetime(AiDEXNativeProtocol.command(0x10)!)
+        return true
+    }
+
+    /// The target is intentionally not persisted as a retry intent.
+    public func writeExperimentalLifetime(targetDays: Int) -> Bool {
+        guard running, !blocked, lifetimePhase == .ready, pendingCommand == nil, commands.isEmpty,
+              let original = lifetimeOriginal, let info = lifetimeStatus.deviceInfo,
+              let baseline = lifetimeBaselineStart, startDate == baseline, sessionKey != nil, let peripheral,
+              Date().timeIntervalSince(baseline) < TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60,
+              let characteristic = characteristics[Self.bond] else { return false }
+        let type: CBCharacteristicWriteType = characteristic.properties.contains(.write) ? .withResponse : .withoutResponse
+        guard let plan = AiDEXLifetimeWritePlan(original: original, deviceInfo: info, targetDays: targetDays,
+                                                maximumWriteLength: peripheral.maximumWriteValueLength(for: type)) else { return false }
+        lifetimePlan = plan
+        lifetimeTransfer = AiDEXLifetimeWriteTransfer(plan: plan)
+        lifetimeStatus.targetDays = targetDays
+        lifetimeStatus.candidateHash = hash(plan.candidate)
+        lifetimeStatus.reportedDays = nil
+        lifetimeStatus.stage = .writing
+        lifetimePhase = .writing
+        lifetimeAllACKs = false
+        publishLifetime()
+        sendNextLifetimeChunk()
+        return true
+    }
+
+    private func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    private func publishLifetime() { onEvent?(.lifetime(lifetimeStatus)) }
+    private func sendLifetime(_ command: Data) {
+        guard let opcode = command.first, pendingCommand == nil, sessionKey != nil else { finishLifetime(.interrupted); return }
+        lifetimeOpcode = opcode
+        commands.insert((opcode, command), at: 0)
+        sendNextCommand()
+    }
+    private func finishLifetime(_ stage: AiDEXLifetimeExperimentStatus.Stage) {
+        lifetimePhase = nil; lifetimeOpcode = nil; lifetimeTransfer = nil
+        lifetimeStatus.stage = stage
+        publishLifetime()
+        sendNextCommand()
+    }
+    private func sendNextLifetimeChunk() {
+        guard lifetimePhase == .writing, let command = lifetimeTransfer?.takeNextCommand() else { finishLifetime(.failed); return }
+        sendLifetime(command)
+    }
+    private func beginLifetimeReadback(allAcknowledged: Bool) {
+        lifetimeAllACKs = allAcknowledged
+        lifetimeTransfer = nil
+        lifetimePhase = .readback
+        lifetimeStatus.stage = .verifying
+        lifetimeReader = AiDEXLifetimeParameterReader()
+        publishLifetime()
+        sendLifetime(AiDEXLifetimeParameterReader.command(startIndex: 1)!)
+    }
+    private func lifetimeTimedOut(_ opcode: UInt8) {
+        lifetimeOpcode = nil
+        if opcode == 0x30 {
+            // Never resend a possibly accepted block or send remaining blocks.
+            beginLifetimeReadback(allAcknowledged: false)
+        } else if lifetimePhase == .reported {
+            finishLifetime(lifetimeAllACKs ? .savedOnly : .interrupted)
+        } else { finishLifetime(.interrupted) }
+    }
+    private func requestLifetimeHistory() {
+        sendLifetime(AiDEXLifetimeWritePlan.withCRC(Data([0x22])))
+    }
+    private func receivedLifetimeResponse(_ plain: Data) {
+        guard let phase = lifetimePhase else { return }
+        pendingCommand = nil; lifetimeOpcode = nil; watchdog?.cancel()
+        switch phase {
+        case .metadata:
+            guard let info = AiDEXLifetimeDeviceInfo(response: plain), info.isGX01S else { finishLifetime(.unsupported); return }
+            lifetimeStatus.deviceInfo = info
+            lifetimeStatus.reportedDays = info.reportedDays
+            lifetimePhase = .historyBefore
+            requestLifetimeHistory()
+        case .historyBefore:
+            guard AiDEXLifetimeWritePlan.historyRange(plain) != nil else { finishLifetime(.unsupported); return }
+            lifetimeBaselineHistory = plain
+            lifetimePhase = .original
+            lifetimeReader = AiDEXLifetimeParameterReader()
+            sendLifetime(AiDEXLifetimeParameterReader.command(startIndex: 1)!)
+        case .original, .readback:
+            guard lifetimeReader.append(plain) else { finishLifetime(.failed); return }
+            guard let complete = lifetimeReader.completeData else {
+                guard let query = AiDEXLifetimeParameterReader.command(startIndex: lifetimeReader.nextStartIndex) else { finishLifetime(.failed); return }
+                sendLifetime(query)
+                return
+            }
+            if phase == .original {
+                guard let info = lifetimeStatus.deviceInfo,
+                      AiDEXLifetimeWritePlan.supports(complete, deviceInfo: info),
+                      preserveLifetimeOriginal?(complete) == true else { finishLifetime(.unsupported); return }
+                lifetimeOriginal = complete
+                lifetimeStatus.originalDays = AiDEXLifetimeWritePlan.days(in: complete)
+                lifetimeStatus.originalHash = hash(complete)
+                lifetimeStatus.stage = .ready
+                lifetimePhase = .ready
+                publishLifetime()
+            } else {
+                guard let plan = lifetimePlan, plan.candidate == complete else { finishLifetime(.failed); return }
+                lifetimePhase = .clock
+                sendLifetime(AiDEXNativeProtocol.command(0x21)!)
+            }
+        case .writing:
+            guard lifetimeTransfer?.acknowledge(plain) == true else {
+                // Negative/corrupt ACK aborts remaining writes. Read-only inspection
+                // may reveal partial application, but this attempt cannot succeed.
+                beginLifetimeReadback(allAcknowledged: false)
+                return
+            }
+            if lifetimeTransfer?.allAcknowledged == true { beginLifetimeReadback(allAcknowledged: true) }
+            else { sendNextLifetimeChunk() }
+        case .clock:
+            guard let baseline = lifetimeBaselineStart, let plan = lifetimePlan,
+                  let readback = lifetimeReader.completeData,
+                  plan.verifies(readback: readback, originalStart: baseline,
+                                confirmedStart: AiDEXNativeProtocol.sessionStart(plain)) else {
+                finishLifetime(.failed)
+                // Retain the original host timeline; don't deliver from a changed clock.
+                fail(.unsupported, block: true)
+                return
+            }
+            lifetimePhase = .historyAfter
+            requestLifetimeHistory()
+        case .historyAfter:
+            guard let baseline = lifetimeBaselineHistory,
+                  AiDEXLifetimeWritePlan.historyPreserved(before: baseline, after: plain) else {
+                finishLifetime(.failed); return
+            }
+            lifetimePhase = .reported
+            sendLifetime(AiDEXNativeProtocol.command(0x10)!)
+        case .reported:
+            let info = AiDEXLifetimeDeviceInfo(response: plain)
+            lifetimeStatus.reportedDays = info?.reportedDays
+            guard lifetimeAllACKs else { finishLifetime(.interrupted); return }
+            if let info, let previous = lifetimeStatus.deviceInfo,
+               info.model != previous.model || info.firmware != previous.firmware { finishLifetime(.failed); return }
+            finishLifetime(info?.reportedDays == lifetimeStatus.targetDays ? .verified : .savedOnly)
+        case .ready: break
+        }
     }
 
     private func publishCredential() {
@@ -396,6 +573,10 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private func receivedResponse(_ encrypted: Data) {
         guard let sessionKey,
               let plain = AiDEXNativeCrypto.decrypt(encrypted, key: sessionKey, iv: material.iv) else { return }
+        if let lifetimeOpcode, pendingCommand == lifetimeOpcode, plain.first == lifetimeOpcode {
+            receivedLifetimeResponse(plain)
+            return
+        }
         if pendingCommand == 0x20, plain.first == 0x20 {
             guard AiDEXNativeProtocol.activationAccepted(plain) else {
                 fail(.activationUnconfirmed, block: true); return

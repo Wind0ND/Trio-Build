@@ -1,6 +1,281 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Experiment: write lifetime" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验：写入寿命"
+          }
+        }
+      }
+    },
+    "Enable lifetime experiment" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用寿命写入实验"
+          }
+        }
+      }
+    },
+    "Firmware acceptance and readings beyond the original lifetime are unverified. This experiment does not reset the sensor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "固件是否接受、原寿命之后能否持续出数尚未验证。本实验不会重置传感器。"
+          }
+        }
+      }
+    },
+    "Read original parameters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取原参数"
+          }
+        }
+      }
+    },
+    "Reported firmware" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备报告的固件版本"
+          }
+        }
+      }
+    },
+    "Original lifetime (days)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原参数寿命（天）"
+          }
+        }
+      }
+    },
+    "Target lifetime (days)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标寿命（天）"
+          }
+        }
+      }
+    },
+    "30 days is a software experiment limit, not a supported hardware lifetime." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 天仅是软件实验上限，不代表硬件支持。"
+          }
+        }
+      }
+    },
+    "Confirm target and write" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认目标并写入"
+          }
+        }
+      }
+    },
+    "Device reported lifetime (days)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备报告寿命（天）"
+          }
+        }
+      }
+    },
+    "Original parameter fingerprint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原参数指纹"
+          }
+        }
+      }
+    },
+    "Target parameter fingerprint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标参数指纹"
+          }
+        }
+      }
+    },
+    "Write experimental lifetime?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认实验写入寿命？"
+          }
+        }
+      }
+    },
+    "Confirm write" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认写入"
+          }
+        }
+      }
+    },
+    "Target: %d days. Firmware acceptance is unverified." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标：%d 天。固件是否接受尚未验证。"
+          }
+        }
+      }
+    },
+    "Read the complete original table before choosing a target." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先读取完整原参数，再选择目标寿命。"
+          }
+        }
+      }
+    },
+    "Reading device identity, history range and original parameters…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取设备信息、历史范围和原参数…"
+          }
+        }
+      }
+    },
+    "Original parameters retained locally. Choose a longer target lifetime to test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原参数已保存在本机，可选择更长的目标寿命进行测试。"
+          }
+        }
+      }
+    },
+    "Writing experimental parameters. Do not disconnect the sensor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在实验写入参数，请保持传感器连接。"
+          }
+        }
+      }
+    },
+    "Reading back all parameters and checking the original session…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完整回读参数并核对原会话…"
+          }
+        }
+      }
+    },
+    "Full readback matches and the device reports the target lifetime. Continued readings beyond the original lifetime still need testing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整回读一致，设备已报告目标寿命。原寿命之后能否持续出数仍待实测。"
+          }
+        }
+      }
+    },
+    "Parameters match the target; the device has not confirmed adopting the target lifetime. Extension remains unverified." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参数已与目标一致，但设备尚未确认采用目标寿命，延期仍未证实。"
+          }
+        }
+      }
+    },
+    "Experiment failed or could not start. No verified extension. Read the original parameters again before another attempt." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验失败或未能开始，未确认延期。再次尝试前请重新读取原参数。"
+          }
+        }
+      }
+    },
+    "Connection or acknowledgement was interrupted. Result is unconfirmed; no write will be retried automatically." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接或确认包中断，结果未确认；不会自动重试写入。"
+          }
+        }
+      }
+    },
+    "Device identity, parameter format or local original backup could not be verified. Writing is unavailable." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能验证设备信息、参数格式或本机原参数备份，暂不可写入。"
+          }
+        }
+      }
+    },
     "Connect your AiDEX X sensor" : {
       "extractionState" : "manual",
       "localizations" : {

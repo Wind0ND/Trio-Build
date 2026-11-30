@@ -21,7 +21,7 @@ Nearby BLE onboarding preserves the selected CoreBluetooth UUID in manager state
 
 ## Checks
 
-- `swift test --package-path HiroSibionicsKit`: protocol-only package, core and lifecycle/history tests; no LoopKit, UIKit, BLE device, or full App suite.
+- `swift test --package-path HiroSibionicsKit`: protocol-only package, core and pure connection-session lifecycle tests; no LoopKit, UIKit, BLE device, or full App suite.
 - `swift test --package-path HiroSibionicsKit/SibionicsCore`: upstream core-only package.
 - `xcodebuild -workspace HiroSibionicsKit/HiroSibionicsKit.xcworkspace -scheme HiroSibionicsKit -destination 'platform=iOS Simulator,name=<available simulator>' test`: manager/UI/persistence tests only. Select the actual available simulator, never copy the placeholder as a command.
 - `python HiroSibionicsKit/Scripts/test_port_vendor_cores.py`: upstream translator checks.
@@ -35,3 +35,11 @@ A QR/manual calibration window does not identify an arbitrary nearby P### transm
 For SiBionics 2 onboarding, pressing Pair after label entry opens Nearby Sensors before constructing a manager. Choosing a peripheral preserves the complete QR/manual identity (short code, probe code, serial and batch) separately from the selected CoreBluetooth UUID. Only that UUID is passed to the production transport. This applies equally with the new-activation toggle enabled.
 
 The independent protocol test package targets macOS and compiles the actual `SibionicsLogger.swift` and `SibionicsLocalized.swift` sources. The latter owns the `SibionicsFailure.diagnosticDescription` extension used by the connection session. These are production sources, not mocks; macOS provides `os.Logger`.
+
+## Standalone test boundary (native compile correction 2)
+
+`SibionicsSessionTests` explicitly includes only `SibionicsConnectionSessionTests.swift`. Its events/actions, clock, protocol handshake bytes, model boundaries and reconnect/activation assertions depend only on the real `SibionicsSession` and `SibionicsCore` modules. Every core test file was also inspected for imports/types.
+
+`SibionicsHistoryReplayTests.swift` is not a pure replay test file: it constructs `SibionicsCGMManager`, LoopKit observers/delegates, alerts/events and glucose samples. It remains unchanged in the Xcode integration target and is explicitly excluded from SwiftPM. No LoopKit shim/mock or manager import deletion was used. Production `SibionicsHistoryReplay.swift` itself remains in the native protocol target, and the native second check had already compiled it successfully.
+
+`Scripts/verify-port.py` now audits the explicitly selected standalone test sources and rejects LoopKit/UIKit/HealthKit imports and manager types. Windows static checks do not replace native Swift tests; root runs the next consolidated check.

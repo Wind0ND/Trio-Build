@@ -30,6 +30,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private var activateNewSensor = false
     private var activationAttemptedAt: Date?
     private var clockVerified = false
+    private var lifetimeSnapshot = AiDEXLifetimeExperimentStatus()
     @MainActor private var connection: AiDEXNativeConnection?
     private let statusObservers = WeakSynchronizedSet<CGMManagerStatusObserver>()
 
@@ -52,6 +53,18 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         serial = matcher.serial
         activateNewSensor = rawState["activateNewSensor"] as? Bool ?? false
         activationAttemptedAt = rawState["activationAttemptedAt"] as? Date
+        if rawState["lifetimeStage"] as? String != nil {
+            // No parameter-write intent is restored. A new connection requires
+            // a new explicit original-table read, even after a previous result.
+            var restoredLifetime = AiDEXLifetimeExperimentStatus()
+            restoredLifetime.stage = .interrupted
+            restoredLifetime.originalHash = rawState["lifetimeOriginalHash"] as? String
+            restoredLifetime.candidateHash = rawState["lifetimeCandidateHash"] as? String
+            restoredLifetime.originalDays = rawState["lifetimeOriginalDays"] as? Int
+            restoredLifetime.targetDays = rawState["lifetimeTargetDays"] as? Int
+            restoredLifetime.reportedDays = rawState["lifetimeReportedDays"] as? Int
+            lifetimeSnapshot = restoredLifetime
+        }
         selectedPeripheralID = (rawState["peripheralID"] as? String).flatMap(UUID.init(uuidString:))
         if let start = rawState["startedAt"] as? Date {
             timeline = AiDEXDirectTimeline(startedAt: start, lastAcceptedMinute: rawState["lastAcceptedMinute"] as? Int)
@@ -83,6 +96,14 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             raw["lastSampleDate"] = latest?.date
             raw["activateNewSensor"] = activateNewSensor
             raw["activationAttemptedAt"] = activationAttemptedAt
+            if lifetimeSnapshot.stage != .idle {
+                raw["lifetimeStage"] = lifetimeSnapshot.stage.rawValue
+                raw["lifetimeOriginalHash"] = lifetimeSnapshot.originalHash
+                raw["lifetimeCandidateHash"] = lifetimeSnapshot.candidateHash
+                raw["lifetimeOriginalDays"] = lifetimeSnapshot.originalDays
+                raw["lifetimeTargetDays"] = lifetimeSnapshot.targetDays
+                raw["lifetimeReportedDays"] = lifetimeSnapshot.reportedDays
+            }
             return raw // Authentication keys are kept in Keychain, never in exported manager state.
         }
     }
@@ -127,6 +148,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     }
     var latestSampleDate: Date? { locked { latest?.date } }
     var latestGlucose: Double? { locked { latest?.value } }
+    var lifetimeExperimentStatus: AiDEXLifetimeExperimentStatus { locked { lifetimeSnapshot } }
 
     var cgmManagerStatus: CGMManagerStatus {
         locked {
@@ -184,12 +206,27 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                                                  expectedStart: snapshot.3) else { return }
         connection = native
         native.persistActivationAttempt = { [weak self] date in self?.saveActivationAttempt(date) ?? false }
+        native.preserveLifetimeOriginal = { [weak self] table in self?.preserveLifetimeOriginal(table) ?? false }
         native.onEvent = { [weak self] event in self?.ingestNativeEvent(event) }
         native.start()
         #endif
     }
 
     @MainActor func retryConnection() { startConnection(); connection?.retry() }
+    @MainActor func readLifetimeExperiment() {
+        guard connection?.readLifetimeParameters() == true else {
+            locked { lifetimeSnapshot.stage = .failed }
+            notifyChanged()
+            return
+        }
+    }
+    @MainActor func writeLifetimeExperiment(targetDays: Int) {
+        guard connection?.writeExperimentalLifetime(targetDays: targetDays) == true else {
+            locked { lifetimeSnapshot.stage = .failed }
+            notifyChanged()
+            return
+        }
+    }
     @MainActor func stopSetup() { if cgmManagerDelegate == nil { connection?.stop(); connection = nil } }
 
     @MainActor func ingestNativeEvent(_ event: AiDEXNativeConnectionEvent) {
@@ -202,6 +239,8 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             }
         case let .activationAttempted(date):
             locked { activationAttemptedAt = date }
+        case let .lifetime(status):
+            locked { lifetimeSnapshot = status }
         case let .sessionStart(start):
             let hadClock = locked { timeline != nil }
             locked {
@@ -324,6 +363,26 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         // Add only. An existing attempt is never overwritten to authorize a replay.
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    private func preserveLifetimeOriginal(_ table: Data) -> Bool {
+        guard table.count == 168 else { return false }
+        let owner = SHA256.hash(data: Data(serial.utf8)).map { String(format: "%02x", $0) }.joined()
+        let hash = SHA256.hash(data: table).map { String(format: "%02x", $0) }.joined()
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                   kSecAttrService as String: "hiro.aidex.native.lifetime-original",
+                                   kSecAttrAccount as String: owner + ":" + hash]
+        var read = query
+        read[kSecReturnData as String] = true
+        read[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(read as CFDictionary, &result)
+        if status == errSecSuccess { return (result as? Data) == table }
+        guard status == errSecItemNotFound else { return false }
+        var add = query
+        add[kSecValueData as String] = table
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     var localizedConnectionStatus: String {

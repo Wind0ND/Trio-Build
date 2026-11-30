@@ -1,12 +1,7 @@
 import Foundation
 import LoopKit
 import XCTest
-#if canImport(HiroSibionicsKit)
 @testable import HiroSibionicsKit
-#else
-@testable import SibionicsSession
-@testable import SibionicsCore
-#endif
 
 /// History backfill, replay, the upgrade path and reset execution.
 ///

@@ -24,7 +24,11 @@ let package = Package(
                     path: "HiroSibionicsKitTests",
                     exclude: ["SibionicsCGMManagerTests.swift", "SibionicsCentralTransportTests.swift",
                               "SibionicsOnboardingViewModelTests.swift", "SibionicsPluginTests.swift",
-                              "SibionicsSettingsViewModelTests.swift", "SibionicsStateTests.swift"],
-                    sources: ["SibionicsConnectionSessionTests.swift", "SibionicsHistoryReplayTests.swift"])
+                              "SibionicsSettingsViewModelTests.swift", "SibionicsStateTests.swift",
+                              "SibionicsHistoryReplayTests.swift"],
+                    // This file exercises only the transport/session state machine.
+                    // HistoryReplayTests also constructs CGM managers/delegates and
+                    // deliberately remains in the Xcode/LoopKit integration suite.
+                    sources: ["SibionicsConnectionSessionTests.swift"])
     ]
 )
