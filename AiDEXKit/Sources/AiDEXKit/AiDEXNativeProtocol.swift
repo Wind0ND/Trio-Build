@@ -62,6 +62,33 @@ public enum AiDEXNativeProtocol {
         return crc16(Data(bytes.dropLast(2))) == UInt16(bytes[bytes.count-2]) | UInt16(bytes[bytes.count-1]) << 8
     }
 
+    public static func autoUpdateCommand() -> Data {
+        let body = Data([0x34, 0x01])
+        let crc = crc16(body)
+        return body + Data([UInt8(crc & 255), UInt8(crc >> 8)])
+    }
+
+    /// Connected 0x11 replies carry the same measurement fields as advertisements.
+    /// Call only after verifying the complete encrypted response's CRC16.
+    public static func connectedBroadcast(_ response: Data) -> AiDEXNativeReading? {
+        guard validResponse(response) else { return nil }
+        let bytes = [UInt8](response)
+        guard bytes[0] == 0x11, bytes[1] == 0 else { return nil }
+        let payload = Data(bytes.dropFirst(2).dropLast(2))
+        guard payload.count == 16 || payload.count == 20 else { return nil }
+        if payload.count == 20 {
+            guard case let .success(reading) = AiDEXFrameDecoder.decode(manufacturerData: Data([0x59,0]) + payload) else { return nil }
+            return AiDEXNativeReading(elapsedMinutes: reading.activeMinutes, glucoseMgdL: Double(reading.glucoseMgdL))
+        }
+        let p = [UInt8](payload)
+        let minute = Int(p[0]) | Int(p[1]) << 8
+        let word = UInt16(p[5]) | UInt16(p[6]) << 8
+        let glucose = Double(word & 0x03FF)
+        guard p[2] == 0, minute > 0, minute < 21_600, word != 0xFFFF,
+              word & 0x8000 != 0, (20...500).contains(glucose) else { return nil }
+        return AiDEXNativeReading(elapsedMinutes: minute, glucoseMgdL: glucose)
+    }
+
     /// Bluetooth CGM Date Time + signed quarter-hour timezone + DST.
     public static func sessionStart(_ data: Data) -> Date? {
         let bytes = [UInt8](data)

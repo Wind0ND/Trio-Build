@@ -1,0 +1,453 @@
+#if os(iOS)
+import CoreBluetooth
+import Foundation
+
+public enum AiDEXNativeConnectionState: String, Codable, Sendable {
+    case stopped, scanning, connecting, authenticating, waitingForData, receiving, disconnected
+    case bluetoothUnavailable, unsupported, authenticationFailed, invalidData
+}
+
+public enum AiDEXNativeConnectionEvent {
+    case state(AiDEXNativeConnectionState)
+    case sessionStart(Date)
+    case reading(AiDEXNativeReading, receivedAt: Date)
+    case validatedCredential(pairKey: Data, peripheralID: UUID)
+}
+
+/// A connection to one configured, already-activated AiDEX X sensor.
+/// No activation, calibration, unpair, reset or lifetime commands exist here.
+@MainActor
+public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    public var onEvent: ((AiDEXNativeConnectionEvent) -> Void)?
+
+    private static let services = [CBUUID(string: "181F"), CBUUID(string: "F000")]
+    private static let dis = CBUUID(string: "180A")
+    private static let auth = CBUUID(string: "F001")
+    private static let bond = CBUUID(string: "F002")
+    private static let data = CBUUID(string: "F003")
+    private static let startTime = CBUUID(string: "2AAA")
+    private static let serialNumber = CBUUID(string: "2A25")
+
+    private let matcher: AiDEXSerialMatcher
+    private let material: AiDEXNativeCrypto.Material
+    private var savedPairKey: Data?
+    private var selectedID: UUID?
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheral?
+    private var characteristics: [CBUUID: CBCharacteristic] = [:]
+    private var outstandingServices = Set<CBUUID>()
+    private var notificationQueue: [CBCharacteristic] = []
+    private var pairKey: Data?
+    private var sessionKey: Data?
+    private var awaitingPair = false
+    private var awaitingBond = false
+    private var pendingCommand: UInt8?
+    private var commands: [(UInt8, Data)] = []
+    private var queuedWrite: (CBCharacteristic, Data)?
+    private var startDate: Date?
+    private var startupQueued = false
+    private var credentialPublished = false
+    private var blocked = false
+    private var running = false
+    private var generation = UUID()
+    private var watchdog: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var pollTask: Task<Void, Never>?
+    private var lastQueryAt = Date.distantPast
+    private var state = AiDEXNativeConnectionState.stopped
+
+    public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil) {
+        guard let matcher = AiDEXSerialMatcher(serial: serial),
+              let material = AiDEXNativeCrypto.material(serial: matcher.serial) else { return nil }
+        self.matcher = matcher
+        self.material = material
+        selectedID = peripheralID
+        savedPairKey = pairKey?.count == 16 ? pairKey : nil
+        super.init()
+    }
+
+    public func start() {
+        guard !running else { return }
+        running = true
+        blocked = false
+        central = CBCentralManager(delegate: self, queue: .main, options: [
+            CBCentralManagerOptionRestoreIdentifierKey: "hiro.aidex.native",
+            CBCentralManagerOptionShowPowerAlertKey: false
+        ])
+    }
+
+    public func stop() {
+        running = false
+        generation = UUID()
+        watchdog?.cancel(); reconnectTask?.cancel(); pollTask?.cancel()
+        central?.stopScan()
+        peripheral?.delegate = nil
+        if let peripheral { central?.cancelPeripheralConnection(peripheral) }
+        central?.delegate = nil
+        central = nil
+        peripheral = nil
+        resetLink()
+        setState(.stopped)
+    }
+
+    public func retry() {
+        guard running else { start(); return }
+        blocked = false
+        if let peripheral { central?.cancelPeripheralConnection(peripheral) }
+        else { connectSelected() }
+    }
+
+    /// A host/pump wake can request a fresh measurement; it never replays cached data.
+    public func requestReading() {
+        guard sessionKey != nil, pendingCommand == nil, Date().timeIntervalSince(lastQueryAt) >= 20 else { return }
+        lastQueryAt = Date()
+        enqueue(0x11)
+    }
+
+    private func setState(_ next: AiDEXNativeConnectionState) {
+        guard state != next else { return }
+        state = next
+        onEvent?(.state(next))
+    }
+
+    private func resetLink() {
+        characteristics.removeAll(); outstandingServices.removeAll(); notificationQueue.removeAll()
+        pairKey = nil; sessionKey = nil; awaitingPair = false; awaitingBond = false
+        pendingCommand = nil; commands.removeAll(); queuedWrite = nil; startDate = nil
+        startupQueued = false; credentialPublished = false
+    }
+
+    private func connectSelected() {
+        guard running, !blocked, let central, central.state == .poweredOn else { return }
+        reconnectTask?.cancel()
+        if let selectedID, let known = central.retrievePeripherals(withIdentifiers: [selectedID]).first {
+            connect(known)
+        } else {
+            setState(.scanning)
+            central.scanForPeripherals(withServices: Self.services, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        }
+    }
+
+    private func connect(_ device: CBPeripheral) {
+        guard running, !blocked, peripheral == nil else { return }
+        central?.stopScan()
+        resetLink()
+        generation = UUID()
+        peripheral = device
+        device.delegate = self
+        setState(.connecting)
+        central?.connect(device, options: nil)
+        armWatchdog()
+    }
+
+    private func armWatchdog() {
+        watchdog?.cancel()
+        let token = generation
+        watchdog = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 40_000_000_000)
+            guard !Task.isCancelled, let self, self.generation == token, self.running else { return }
+            if self.sessionKey == nil { self.fail(.authenticationFailed, block: true) }
+            else if self.pendingCommand != nil { self.fail(.disconnected, block: false) }
+        }
+    }
+
+    private func fail(_ reason: AiDEXNativeConnectionState, block: Bool) {
+        blocked = block
+        setState(reason)
+        watchdog?.cancel(); pollTask?.cancel()
+        if let peripheral { central?.cancelPeripheralConnection(peripheral) }
+    }
+
+    private func discover(_ device: CBPeripheral) {
+        device.discoverServices(Self.services + [Self.dis])
+    }
+
+    private func finishDiscovery() {
+        guard outstandingServices.isEmpty, let peripheral,
+              let a = characteristics[Self.auth], let b = characteristics[Self.bond], let d = characteristics[Self.data],
+              a.properties.contains(.notify), b.properties.contains(.notify), b.properties.contains(.read),
+              d.properties.contains(.notify) else {
+            if outstandingServices.isEmpty { fail(.unsupported, block: true) }
+            return
+        }
+        if let serial = characteristics[Self.serialNumber], serial.properties.contains(.read) {
+            peripheral.readValue(for: serial)
+        } else { enableNotifications() }
+    }
+
+    private func enableNotifications() {
+        notificationQueue = [Self.auth, Self.bond, Self.data].compactMap { characteristics[$0] }
+        enableNextNotification()
+    }
+
+    private func enableNextNotification() {
+        guard let next = notificationQueue.first else { authenticate(); return }
+        peripheral?.setNotifyValue(true, for: next)
+    }
+
+    private func authenticate() {
+        setState(.authenticating)
+        if let savedPairKey {
+            pairKey = savedPairKey
+            readBond()
+        } else if let auth = characteristics[Self.auth] {
+            awaitingPair = true
+            write(material.challenge, to: auth)
+        }
+    }
+
+    private func readBond() {
+        guard let bond = characteristics[Self.bond] else { fail(.unsupported, block: true); return }
+        awaitingBond = true
+        peripheral?.readValue(for: bond)
+    }
+
+    private func write(_ bytes: Data, to characteristic: CBCharacteristic) {
+        guard let peripheral else { return }
+        if characteristic.properties.contains(.write) {
+            peripheral.writeValue(bytes, for: characteristic, type: .withResponse)
+        } else if characteristic.properties.contains(.writeWithoutResponse) {
+            if peripheral.canSendWriteWithoutResponse {
+                peripheral.writeValue(bytes, for: characteristic, type: .withoutResponse)
+            } else { queuedWrite = (characteristic, bytes) }
+        } else { fail(.unsupported, block: true) }
+    }
+
+    private func enqueue(_ opcode: UInt8) {
+        guard let plain = AiDEXNativeProtocol.command(opcode) else { return }
+        commands.append((opcode, plain))
+        sendNextCommand()
+    }
+
+    private func sendNextCommand() {
+        guard pendingCommand == nil, !commands.isEmpty, let sessionKey,
+              let characteristic = characteristics[Self.bond] else { return }
+        let (opcode, plain) = commands.removeFirst()
+        guard let encrypted = AiDEXNativeCrypto.encrypt(plain, key: sessionKey, iv: material.iv) else {
+            fail(.authenticationFailed, block: true); return
+        }
+        pendingCommand = opcode
+        armWatchdog()
+        write(encrypted, to: characteristic)
+    }
+
+    private func acceptStart(_ data: Data) {
+        guard let date = AiDEXNativeProtocol.sessionStart(data), date <= Date() else { return }
+        startDate = date
+        onEvent?(.sessionStart(date))
+    }
+
+    private func receivedBond(_ data: Data) {
+        guard awaitingBond, let pairKey,
+              let key = AiDEXNativeCrypto.sessionKey(bond: data, pairKey: pairKey, iv: material.iv) else {
+            fail(.authenticationFailed, block: true); return
+        }
+        awaitingBond = false
+        sessionKey = key
+        watchdog?.cancel()
+        setState(.waitingForData)
+        if let time = characteristics[Self.startTime], time.properties.contains(.read) {
+            pendingCommand = 0 // serialize this read before F002 requests
+            armWatchdog()
+            peripheral?.readValue(for: time)
+        } else { beginStreamingCommands() }
+    }
+
+    private func beginStreamingCommands() {
+        guard !startupQueued else { return }
+        startupQueued = true
+        enqueue(0x10)
+        enqueue(0x21)
+        commands.append((0x34, AiDEXNativeProtocol.autoUpdateCommand()))
+        enqueue(0x11)
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                guard !Task.isCancelled, let self, self.running, self.sessionKey != nil else { return }
+                self.requestReading()
+            }
+        }
+    }
+
+    private func receivedResponse(_ encrypted: Data) {
+        guard let sessionKey,
+              let plain = AiDEXNativeCrypto.decrypt(encrypted, key: sessionKey, iv: material.iv),
+              AiDEXNativeProtocol.validResponse(plain) else { setState(.invalidData); return }
+        let opcode = plain[plain.startIndex]
+        let bytes = [UInt8](plain)
+        if bytes[1] == 0 {
+            if opcode == 0x21 { acceptStart(Data(bytes.dropFirst(2).dropLast(2))) }
+            if opcode == 0x11, let reading = AiDEXNativeProtocol.connectedBroadcast(plain) { deliver(reading) }
+        }
+        if opcode == 0x21, startDate == nil { fail(.unsupported, block: true); return }
+        if pendingCommand == opcode {
+            pendingCommand = nil
+            watchdog?.cancel()
+            sendNextCommand()
+        }
+    }
+
+    private func deliver(_ reading: AiDEXNativeReading) {
+        guard startDate != nil else { return }
+        if !credentialPublished, let pairKey, let peripheral {
+            savedPairKey = pairKey
+            selectedID = peripheral.identifier
+            credentialPublished = true
+            onEvent?(.validatedCredential(pairKey: pairKey, peripheralID: peripheral.identifier))
+        }
+        setState(.receiving)
+        onEvent?(.reading(reading, receivedAt: Date()))
+    }
+
+    private func handleValue(_ characteristic: CBCharacteristic, error: Error?) {
+        guard error == nil, let value = characteristic.value else {
+            if characteristic.uuid == Self.startTime {
+                pendingCommand = nil
+                beginStreamingCommands()
+                return
+            }
+            fail(.authenticationFailed, block: true); return
+        }
+        switch characteristic.uuid {
+        case Self.serialNumber:
+            guard let serial = String(data: value, encoding: .utf8),
+                  AiDEXSerialMatcher.normalizedSerial(serial.trimmingCharacters(in: .controlCharacters)) == matcher.serial else {
+                fail(.unsupported, block: true); return
+            }
+            enableNotifications()
+        case Self.auth:
+            guard awaitingPair else { return }
+            guard value.count == 16 else { fail(.authenticationFailed, block: true); return }
+            awaitingPair = false
+            pairKey = value
+            readBond()
+        case Self.bond:
+            if awaitingBond { receivedBond(value) } else { receivedResponse(value) }
+        case Self.startTime:
+            acceptStart(value)
+            pendingCommand = nil
+            beginStreamingCommands()
+        case Self.data:
+            guard let sessionKey, let plain = AiDEXNativeCrypto.decrypt(value, key: sessionKey, iv: material.iv) else { return }
+            if let reading = AiDEXNativeProtocol.decodeGlucose(plain) { deliver(reading) }
+            requestReading()
+        default: break
+        }
+    }
+
+    // CoreBluetooth uses the explicitly requested main queue.
+    public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        MainActor.assumeIsolated {
+            guard central === self.central, running else { return }
+            if central.state == .poweredOn { connectSelected() }
+            else { watchdog?.cancel(); pollTask?.cancel(); setState(.bluetoothUnavailable) }
+        }
+    }
+
+    public nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        MainActor.assumeIsolated {
+            guard central === self.central, running, let selectedID,
+                  let devices = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral],
+                  let restored = devices.first(where: { $0.identifier == selectedID }) else { return }
+            peripheral = restored
+            restored.delegate = self
+            if restored.state == .connected { armWatchdog(); discover(restored) }
+            else { peripheral = nil; connectSelected() }
+        }
+    }
+
+    public nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                                           advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        MainActor.assumeIsolated {
+            guard central === self.central, running, self.peripheral == nil,
+                  matcher.matches(localName: advertisementData[CBAdvertisementDataLocalNameKey] as? String) else { return }
+            connect(peripheral)
+        }
+    }
+
+    public nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        MainActor.assumeIsolated {
+            guard central === self.central, peripheral === self.peripheral, running else { return }
+            discover(peripheral)
+        }
+    }
+
+    public nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        disconnected(central, peripheral: peripheral)
+    }
+    public nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        disconnected(central, peripheral: peripheral)
+    }
+
+    private nonisolated func disconnected(_ central: CBCentralManager, peripheral: CBPeripheral) {
+        MainActor.assumeIsolated {
+            guard central === self.central, peripheral === self.peripheral else { return }
+            self.peripheral = nil
+            generation = UUID()
+            watchdog?.cancel(); pollTask?.cancel()
+            resetLink()
+            guard running, !blocked else { return }
+            setState(.disconnected)
+            reconnectTask?.cancel()
+            reconnectTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.connectSelected()
+            }
+        }
+    }
+
+    public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral === self.peripheral, running else { return }
+            guard error == nil, let services = peripheral.services, !services.isEmpty else { fail(.unsupported, block: true); return }
+            outstandingServices = Set(services.map(\.uuid))
+            for service in services {
+                peripheral.discoverCharacteristics([Self.auth, Self.bond, Self.data, Self.startTime, Self.serialNumber], for: service)
+            }
+        }
+    }
+
+    public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral === self.peripheral, running else { return }
+            guard error == nil else { fail(.unsupported, block: true); return }
+            for characteristic in service.characteristics ?? [] { characteristics[characteristic.uuid] = characteristic }
+            outstandingServices.remove(service.uuid)
+            if outstandingServices.isEmpty { finishDiscovery() }
+        }
+    }
+
+    public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral === self.peripheral, running else { return }
+            guard error == nil, characteristic.isNotifying, notificationQueue.first === characteristic else { fail(.authenticationFailed, block: true); return }
+            notificationQueue.removeFirst()
+            enableNextNotification()
+        }
+    }
+
+    public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral === self.peripheral, running else { return }
+            handleValue(characteristic, error: error)
+        }
+    }
+
+    public nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral === self.peripheral, running else { return }
+            if error != nil { fail(.authenticationFailed, block: true) }
+        }
+    }
+
+    public nonisolated func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        MainActor.assumeIsolated {
+            guard peripheral === self.peripheral, running, let queuedWrite else { return }
+            self.queuedWrite = nil
+            write(queuedWrite.1, to: queuedWrite.0)
+        }
+    }
+}
+#endif

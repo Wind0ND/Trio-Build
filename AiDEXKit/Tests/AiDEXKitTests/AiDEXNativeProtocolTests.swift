@@ -60,4 +60,22 @@ final class AiDEXNativeProtocolTests: XCTestCase {
         XCTAssertNil(timeline.accept(.init(elapsedMinutes: 21_600, glucoseMgdL: 123), receivedAt: start + 1_296_000))
         XCTAssertNil(timeline.lastAcceptedMinute)
     }
+
+    func testConnectedBroadcastHasExactLayoutAndResponseIntegrity() throws {
+        func response(status: UInt8 = 0) -> Data {
+            var body = Data([0x11,status,90,0,0,0,0,123,0x80,0,0,0,0,0,0,0,0,0])
+            let crc = AiDEXNativeProtocol.crc16(body)
+            body.append(UInt8(crc & 255)); body.append(UInt8(crc >> 8))
+            return body
+        }
+        let reading = try XCTUnwrap(AiDEXNativeProtocol.connectedBroadcast(response()))
+        XCTAssertEqual(reading.elapsedMinutes, 90)
+        XCTAssertEqual(reading.glucoseMgdL, 123)
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(response(status: 1)))
+        var corrupt = response(); corrupt[7] ^= 1
+        XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(corrupt))
+        for opcode: UInt8 in [0x20,0x25,0x30,0xF0,0xF1,0xF2,0xF3] {
+            XCTAssertNil(AiDEXNativeProtocol.command(opcode))
+        }
+    }
 }
