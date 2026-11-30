@@ -1,0 +1,10 @@
+name: Hiro normal log policy tests
+on:
+  workflow_dispatch:
+jobs:
+  logging:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+      - run: swift test --package-path HiroLoggingKit
