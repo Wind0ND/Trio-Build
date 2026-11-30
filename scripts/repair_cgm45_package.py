@@ -16,7 +16,11 @@ FRAMEWORKS = ['HiroSibionicsKit', 'HiroSibionicsKitUI']
 
 
 def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    try:
+        return subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    except subprocess.CalledProcessError as error:
+        sys.stderr.write(error.stderr.decode(errors='replace')[:4000])
+        raise
 
 
 def digest(path):
@@ -63,7 +67,7 @@ def main(original, output):
         assert details['com-trio-commit-sha'] and COMPILED_SOURCE.startswith(details['com-trio-commit-sha'])
         run(['codesign', '--verify', '--deep', '--strict', str(app)])
         certificate_prefix = scratch / 'original-cert'
-        run(['codesign', '-d', '--extract-certificates', str(certificate_prefix), str(app)])
+        run(['codesign', '-d', '--extract-certificates=' + str(certificate_prefix), str(app)])
         identity = hashlib.sha1(Path(str(certificate_prefix) + '0').read_bytes()).hexdigest().upper()
         identities = run(['security', 'find-identity', '-v', '-p', 'codesigning']).decode()
         assert identity in identities, 'Original signing identity is not installed; no certificate substitution'
