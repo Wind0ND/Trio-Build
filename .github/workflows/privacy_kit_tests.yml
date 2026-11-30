@@ -13,6 +13,7 @@ jobs:
       - name: Test independent presentation policy
         run: |
           result=0
+          swift test --package-path HiroLoggingKit || result=$?
           swift test --package-path BackgroundKeepAliveKit || result=$?
           swift test --package-path PrivacyKit || result=$?
           exit "$result"
