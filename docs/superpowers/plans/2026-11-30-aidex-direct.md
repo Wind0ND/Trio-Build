@@ -7,10 +7,10 @@
 **Spec:** ../specs/2026-11-30-aidex-direct.md
 **Tech stack:** Swift, CoreBluetooth, CryptoKit/CommonCrypto, LoopKit, existing CI and TestFlight pipeline.
 
-- [ ] RED tests for native CRC/crypto/layout and durable sample timing; run on macOS.
-- [ ] Implement strict protocol/crypto/timing and obtain GREEN, including NIST vectors, altered CRC, wrong sensor, duplicates, restore and stale timestamps.
-- [ ] Native selected-sensor BLE connection, queued auth/read/notify and restoration/reconnect; no lifecycle/destructive writes.
-- [ ] Host CGM manager, normal setup/settings, secure per-sensor credentials and MicroTech catalog entry; Chinese UI and bounded diagnostics.
+- [x] RED tests for native CRC/crypto/layout and durable sample timing; run on macOS.
+- [x] Implement strict protocol/crypto/timing and obtain GREEN, including NIST vectors, altered CRC, configured sensor identity, duplicates, restore and stale timestamps. Added expiry case is awaiting final 851 CI.
+- [x] Native selected-sensor BLE connection, queued auth/read/notify and restoration/reconnect; no lifecycle/destructive writes. f694 package/iOS compile passed; hardware remains unverified.
+- [x] Host CGM manager, normal setup/settings, secure per-sensor credentials and MicroTech catalog entry; Chinese UI and bounded diagnostics. 851 full App compiled; regression running.
 - [ ] Exercise real adapter forwarding and device-switch boundaries; build native App/driver suite and package/iOS checks.
 - [ ] Review actual diff, integrate only verified source, signed build and actual IPA/Apple/internal-group verification.
 

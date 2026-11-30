@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Updated upstream settings and reminder features, reduced repeated status logs, and retained existing alerts and viewing protection."
+    "whats_new": "Updated upstream profile and reminder features, added device connection support, and reduced repetitive status logs. Existing alerts and viewing protection are retained."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "同步上游设置与提醒功能，减少重复状态日志，保留现有警报与查看保护。"
+    "whats_new": "同步上游多方案与提醒功能，新增设备连接支持，减少重复状态日志，保留现有警报与查看保护。"
   }
 }
