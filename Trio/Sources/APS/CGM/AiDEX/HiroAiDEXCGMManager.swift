@@ -22,6 +22,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private var timeline: AiDEXDirectTimeline?
     private var selectedPeripheralID: UUID?
     private var latest: (value: Double, date: Date)?
+    private var readingHistory = AiDEXRecentReadings()
     private var connectionState = AiDEXNativeConnectionState.stopped
     private var pendingSample: NewGlucoseSample?
     private var deleted = false
@@ -71,6 +72,13 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         }
         if let value = rawState["lastGlucose"] as? Double, let date = rawState["lastSampleDate"] as? Date,
            (20...500).contains(value) { latest = (value, date) }
+        if let data = rawState["recentReadings"] as? Data,
+           let samples = try? JSONDecoder().decode([AiDEXRecentReadings.Sample].self, from: data), let start = timeline?.startedAt {
+            for sample in samples.sorted(by: { $0.date < $1.date }).suffix(60)
+                where sample.date >= start && sample.date <= (latest?.date ?? .distantPast) {
+                readingHistory.append(date: sample.date, glucoseMgdL: sample.glucoseMgdL)
+            }
+        } else if let latest { readingHistory.append(date: latest.date, glucoseMgdL: latest.value) }
         super.init()
     }
 
@@ -94,6 +102,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             raw["lastAcceptedMinute"] = timeline?.lastAcceptedMinute
             raw["lastGlucose"] = latest?.value
             raw["lastSampleDate"] = latest?.date
+            raw["recentReadings"] = try? JSONEncoder().encode(readingHistory.samples)
             raw["activateNewSensor"] = activateNewSensor
             raw["activationAttemptedAt"] = activationAttemptedAt
             if lifetimeSnapshot.stage != .idle {
@@ -148,6 +157,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     }
     var latestSampleDate: Date? { locked { latest?.date } }
     var latestGlucose: Double? { locked { latest?.value } }
+    var recentReadings: [AiDEXRecentReadings.Sample] { locked { readingHistory.samples } }
     var lifetimeExperimentStatus: AiDEXLifetimeExperimentStatus { locked { lifetimeSnapshot } }
 
     var cgmManagerStatus: CGMManagerStatus {
@@ -203,30 +213,19 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         let attempted = snapshot.2 ?? readActivationAttempt()
         guard let native = AiDEXNativeConnection(serial: serial, peripheralID: snapshot.0, pairKey: readPairKey(),
                                                  activateNewSensor: snapshot.1, activationAttemptedAt: attempted,
-                                                 expectedStart: snapshot.3) else { return }
+                                                 expectedStart: snapshot.3,
+                                                 activationLifetimeExtraDays: snapshot.1 ? AiDEXActivationLifetimePreference.extraDays() : 0,
+                                                 lifetimePreparationStarted: hasLifetimePreparationAttempt()) else { return }
         connection = native
         native.persistActivationAttempt = { [weak self] date in self?.saveActivationAttempt(date) ?? false }
         native.preserveLifetimeOriginal = { [weak self] table in self?.preserveLifetimeOriginal(table) ?? false }
+        native.persistLifetimePreparationAttempt = { [weak self] in self?.saveLifetimePreparationAttempt() ?? false }
         native.onEvent = { [weak self] event in self?.ingestNativeEvent(event) }
         native.start()
         #endif
     }
 
     @MainActor func retryConnection() { startConnection(); connection?.retry() }
-    @MainActor func readLifetimeExperiment() {
-        guard connection?.readLifetimeParameters() == true else {
-            locked { lifetimeSnapshot.stage = .failed }
-            notifyChanged()
-            return
-        }
-    }
-    @MainActor func writeLifetimeExperiment(targetDays: Int) {
-        guard connection?.writeExperimentalLifetime(targetDays: targetDays) == true else {
-            locked { lifetimeSnapshot.stage = .failed }
-            notifyChanged()
-            return
-        }
-    }
     @MainActor func stopSetup() { if cgmManagerDelegate == nil { connection?.stop(); connection = nil } }
 
     @MainActor func ingestNativeEvent(_ event: AiDEXNativeConnectionEvent) {
@@ -267,6 +266,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                       let date = clock.accept(reading, receivedAt: receivedAt) else { return nil }
                 timeline = clock
                 latest = (reading.glucoseMgdL, date)
+                readingHistory.append(date: date, glucoseMgdL: reading.glucoseMgdL)
                 let name = serial + ":" + String(Int(clock.startedAt.timeIntervalSince1970))
                 let identity = SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
                 return NewGlucoseSample(date: date, quantity: LoopQuantity(unit: .milligramsPerDeciliter, doubleValue: reading.glucoseMgdL),
@@ -365,6 +365,22 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
+    private var lifetimePreparationQuery: [String: Any] {
+        var query = activationQuery
+        query[kSecAttrService as String] = "hiro.aidex.native.lifetime-preparation-attempt"
+        return query
+    }
+    private func hasLifetimePreparationAttempt() -> Bool {
+        // An unavailable keychain is not permission to replay a preparation.
+        SecItemCopyMatching(lifetimePreparationQuery as CFDictionary, nil) != errSecItemNotFound
+    }
+    private func saveLifetimePreparationAttempt() -> Bool {
+        var query = lifetimePreparationQuery
+        query[kSecValueData as String] = Data([1])
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
     private func preserveLifetimeOriginal(_ table: Data) -> Bool {
         guard table.count == 168 else { return false }
         let owner = SHA256.hash(data: Data(serial.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -383,6 +399,18 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         add[kSecValueData as String] = table
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+
+    var localizedLifetimeStatus: String {
+        switch lifetimeExperimentStatus.stage {
+        case .idle: return ""
+        case .reading, .ready: return String(localized: "Reading and backing up original lifetime parameters before activation…")
+        case .writing: return String(localized: "Writing lifetime parameters before activation…")
+        case .verifying: return String(localized: "Verifying all lifetime parameters and the unused sensor clock…")
+        case .verified, .savedOnly: return String(localized: "Parameters match the target. Longer usable wear remains unverified.")
+        case .failed, .interrupted: return String(localized: "Lifetime preparation is unconfirmed. No write or activation will be replayed automatically. Export diagnostics.")
+        case .unsupported: return String(localized: "The sensor model, original parameters or backup could not be verified. Activation with lifetime writing was stopped.")
+        }
     }
 
     var localizedConnectionStatus: String {

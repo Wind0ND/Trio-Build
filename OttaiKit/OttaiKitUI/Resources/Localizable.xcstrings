@@ -1,6 +1,17 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Lifetime writing is off. Change it in Device Lifetime Extensions before activating a new sensor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寿命写入已关闭。若需启用，请在激活新传感器前进入“设备使用期限扩展”设置。"
+          }
+        }
+      }
+    },
     "Use another sensor" : {
       "localizations": {
         "zh-Hans": {

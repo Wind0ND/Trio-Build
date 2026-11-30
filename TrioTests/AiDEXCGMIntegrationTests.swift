@@ -91,6 +91,8 @@ struct AiDEXCGMIntegrationTests {
         manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 90, glucoseMgdL: 124), receivedAt: now))
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in queue.async { continuation.resume() } }
         #expect(delegate.samples.count == 1)
+        #expect(manager.recentReadings.count == 1)
+        #expect(manager.recentReadings.first?.glucoseMgdL == 123)
         #expect(delegate.samples.first?.date == start.addingTimeInterval(5_400))
         #expect(delegate.samples.first?.isDisplayOnly == false)
         #expect(manager.cgmManagerStatus.hasValidSensorSession)
@@ -106,11 +108,15 @@ struct AiDEXCGMIntegrationTests {
         #expect(delegate.samples.count == 2)
         #expect(delegate.samples.last?.date == now)
         #expect(restored.rawState["lastAcceptedMinute"] as? Int == 91)
+        #expect(restored.recentReadings.count == 2)
+        #expect(restored.recentReadings.first?.glucoseMgdL == 125)
+        #expect(restored.recentReadings.first?.rateMgdLPerMinute == 2)
         restored.ingestNativeEvent(.sessionStart(start.addingTimeInterval(3_600)))
         restored.ingestNativeEvent(.reading(.init(elapsedMinutes: 92, glucoseMgdL: 126), receivedAt: now))
         #expect(restored.isInoperable)
         #expect(!restored.cgmManagerStatus.hasValidSensorSession)
         #expect(restored.rawState["lastAcceptedMinute"] as? Int == 91)
+        #expect(restored.recentReadings.count == 2)
         manager.cgmManagerDelegate = nil
         restored.cgmManagerDelegate = nil
     }

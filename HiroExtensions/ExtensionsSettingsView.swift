@@ -1,4 +1,6 @@
 import BackgroundKeepAliveKit
+import AiDEXKit
+import OttaiKit
 import PrivacyAppKit
 import SwiftUI
 import Swinject
@@ -53,15 +55,31 @@ struct HiroDeviceLifetimeView: BaseView {
     let resolver: Resolver
     @ObservedObject var state: Settings.StateModel
     @AppStorage("ottaiExtraWearDays") private var ottaiExtraWearDays = 0
+    @AppStorage(OttaiWearExtension.activationWriteEnabledKey) private var ottaiActivationWriteEnabled = false
+    @AppStorage(AiDEXActivationLifetimePreference.enabledKey) private var aidexActivationWriteEnabled = false
+    @AppStorage(AiDEXActivationLifetimePreference.daysKey) private var aidexExtraDays = 1
 
     var body: some View {
         Form {
-            Section("CGM Wear Duration") {
+            Section("Ottai") {
+                Toggle("Write lifetime when activating a new sensor", isOn: $ottaiActivationWriteEnabled)
                 Stepper(
                     ottaiExtraWearDays == 0 ? "Ottai wear extension: off" : "Ottai wear extension: +\(ottaiExtraWearDays) days",
-                    value: $ottaiExtraWearDays, in: 0 ... 28, step: 7
+                    value: $ottaiExtraWearDays, in: 0 ... 28, step: 1
                 )
-                Text("Only changes the expiry check in Trio. It does not change the server's rated wear duration or the sensor firmware. The official app still uses its own expiration date.")
+                Text("Extra days retain the local wear display. When writing is enabled, a new activation also writes the rated lifetime plus extra days, capped at 30 days, and checks the device readback. It does nothing to a running sensor or on reconnect. The official app keeps its own expiry rules.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("AiDEX X") {
+                Toggle("Write lifetime when activating a new sensor", isOn: $aidexActivationWriteEnabled)
+                Stepper(value: $aidexExtraDays, in: 1 ... 29) {
+                    Text(String(format: String(localized: "Additional wear: +%d days"), aidexExtraDays))
+                }
+                Text("The switch and extra days are saved. Writing happens only before a new sensor is activated, after verifying and backing up its original parameters. Rated lifetime plus extra days is capped at 30 days. Existing sensors and reconnects are unchanged.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                Text("Lifetime writing is experimental. Parameter readback does not prove longer usable wear. Glucose validation and loop timing remain unchanged.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {

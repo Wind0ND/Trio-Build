@@ -18,6 +18,11 @@ import Foundation
 public enum OttaiWearExtension {
     /// Days added on top of the cloud-rated wear window. 0 (default) = off.
     public static let defaultsKey = "ottaiExtraWearDays"
+    public static let activationWriteEnabledKey = "ottaiActivationLifetimeEnabled"
+
+    public static func activationWriteEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: activationWriteEnabledKey) && defaults.integer(forKey: defaultsKey) > 0
+    }
 
     public static var extraSeconds: TimeInterval {
         let days = UserDefaults.standard.integer(forKey: defaultsKey)

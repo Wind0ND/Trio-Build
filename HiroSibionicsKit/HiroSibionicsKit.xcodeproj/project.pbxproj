@@ -205,6 +205,9 @@
 		F349EF105C097AD20F8761E9 /* SibionicsDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SibionicsDiscovery.swift; sourceTree = "<group>"; };
 		FBF12DB6729B9BE3275AEA15 /* SibionicsResetPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SibionicsResetPolicy.swift; sourceTree = "<group>"; };
 		FD8B68CBB47D84CB56A6B239 /* SibionicsQR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SibionicsQR.swift; sourceTree = "<group>"; };
+
+		46C6CC0C0BD90CEB53505401 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		46C6CC0C0BD90CEB53505402 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -543,6 +546,7 @@
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				"zh-Hans",
 				Base,
 				en,
 			);
@@ -696,6 +700,7 @@
 			isa = PBXVariantGroup;
 			children = (
 				0F112239D2A676768BED5057 /* en */,
+				46C6CC0C0BD90CEB53505401 /* zh-Hans */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";
@@ -704,6 +709,7 @@
 			isa = PBXVariantGroup;
 			children = (
 				B84691732A5740A0927AD2CD /* en */,
+				46C6CC0C0BD90CEB53505402 /* zh-Hans */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";

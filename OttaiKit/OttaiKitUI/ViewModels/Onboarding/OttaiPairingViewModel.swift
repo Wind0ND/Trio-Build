@@ -32,7 +32,7 @@ import OttaiKit
     @Published var statusText = String(localized: "Starting…", bundle: .ottaiUI, comment: "pairing initial status")
     @Published var errorMessage: String?
     @Published var isFinished = false
-    @Published var programNewSensorLifetime = false
+    var programNewSensorLifetime: Bool { OttaiWearExtension.activationWriteEnabled() }
     @Published private var pendingLifetimeIntent: OttaiLifetimeActivationIntent?
     var hasPendingLifetimeActivation: Bool {
         guard let selectedMAC else { return false }
@@ -383,7 +383,6 @@ import OttaiKit
         errorMessage = nil
         selectedMAC = nil
         scannedMAC = nil
-        programNewSensorLifetime = false
         if canScanApplicator { phase = .choosingMethod } else { scan() }
     }
 

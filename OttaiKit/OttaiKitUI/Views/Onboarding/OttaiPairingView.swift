@@ -69,15 +69,13 @@ struct OttaiPairingView: View {
                                 }
                             }
                         } else {
-                            Toggle(isOn: $viewModel.programNewSensorLifetime) {
+                            if viewModel.programNewSensorLifetime {
                                 Text("Program lifetime when activating this new sensor", bundle: .ottaiUI)
-                            }
-                            .disabled(viewModel.extraWearDays == 0)
                             Text("Uses the cloud-rated wear plus \(viewModel.extraWearDays) extra days, capped at 30 days. Exact device readback is required before activation. Firmware acceptance and accuracy beyond rated wear are unverified; host glucose eligibility remains rated.", bundle: .ottaiUI)
                                 .font(.footnote)
                                 .foregroundColor(.secondary)
-                            if viewModel.extraWearDays == 0 {
-                                Text("Set Ottai extra wear days above zero in settings to enable this option.", bundle: .ottaiUI)
+                            } else {
+                                Text("Lifetime writing is off. Change it in Device Lifetime Extensions before activating a new sensor.", bundle: .ottaiUI)
                                     .font(.footnote)
                             }
                         }

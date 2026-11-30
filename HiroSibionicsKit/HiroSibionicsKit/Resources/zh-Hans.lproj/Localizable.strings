@@ -1,0 +1,15 @@
+/* Simplified Chinese: activation, discovery and connection status. */
+"status.calibrationDropped" = "旧校准点已移除";
+"status.wrongVariant" = "传感器型号不符";
+"status.addressUnavailable" = "无法获取传感器地址";
+"status.restoringHistory" = "正在恢复历史数据";
+"status.connecting" = "正在连接";
+"status.warmUp" = "传感器预热中";
+"status.maintenanceResetDue" = "已进入维护重置时段";
+"status.maintenanceResetOverdue" = "已超过维护重置时段";
+"status.failure.historyTimeout" = "历史数据恢复超时";
+"status.failure.setupTimeout" = "连接设置超时";
+"status.failure.authenticationFailed" = "验证失败";
+"status.inoperable.wrongVariant" = "传感器回应的协议与所选型号不符。";
+"status.inoperable.addressUnavailable" = "无法读取传感器蓝牙地址。";
+"status.inoperable.fallback" = "传感器不可用。";

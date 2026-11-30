@@ -28,6 +28,8 @@ final class AiDEXActivationLifetimeTests: XCTestCase {
         XCTAssertEqual(disabled.receiveClock(empty, now: now), .activate(now))
         var interrupted = AiDEXActivationSession(activateNewSensor: true, lifetimeExtraDays: 3, lifetimePreparationStarted: true)
         XCTAssertEqual(interrupted.receiveClock(empty, now: now), .reject)
+        var disabledAfterInterruption = AiDEXActivationSession(activateNewSensor: true, lifetimePreparationStarted: true)
+        XCTAssertEqual(disabledAfterInterruption.receiveClock(empty, now: now), .reject)
         let active = AiDEXLifetimeWritePlan.withCRC(Data([0x21, 1, 0xEA, 0x07, 12, 1, 8, 0, 0, 0, 0]))
         XCTAssertEqual(interrupted.receiveClock(active, now: now), .attach(now))
     }

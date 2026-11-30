@@ -29,6 +29,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     public var persistActivationAttempt: ((Date) -> Bool)?
     /// Retains the complete original table locally before a target can be written.
     public var preserveLifetimeOriginal: ((Data) -> Bool)?
+    public var persistLifetimePreparationAttempt: (() -> Bool)?
 
     private static let services = [CBUUID(string: "181F"), CBUUID(string: "F000")]
     private static let dis = CBUUID(string: "180A")
@@ -80,10 +81,12 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private var lifetimeTransfer: AiDEXLifetimeWriteTransfer?
     private var lifetimeOpcode: UInt8?
     private var lifetimeAllACKs = false
+    private var preparingActivationLifetime = false
     private var lifetimeBusy: Bool { lifetimePhase != nil && lifetimePhase != .ready }
 
     public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil,
-                 activateNewSensor: Bool = false, activationAttemptedAt: Date? = nil, expectedStart: Date? = nil) {
+                 activateNewSensor: Bool = false, activationAttemptedAt: Date? = nil, expectedStart: Date? = nil,
+                 activationLifetimeExtraDays: Int = 0, lifetimePreparationStarted: Bool = false) {
         guard let matcher = AiDEXSerialMatcher(serial: serial),
               let material = AiDEXNativeCrypto.material(serial: matcher.serial) else { return nil }
         self.matcher = matcher
@@ -91,7 +94,9 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         selectedID = peripheralID
         savedPairKey = pairKey?.count == 16 ? pairKey : nil
         activationSession = AiDEXActivationSession(activateNewSensor: activateNewSensor,
-                                                   attemptedAt: activationAttemptedAt, confirmedStart: expectedStart)
+                                                   attemptedAt: activationAttemptedAt, confirmedStart: expectedStart,
+                                                   lifetimeExtraDays: activationLifetimeExtraDays,
+                                                   lifetimePreparationStarted: lifetimePreparationStarted)
         super.init()
     }
 
@@ -165,6 +170,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             onEvent?(.lifetime(lifetimeStatus))
         }
         lifetimePhase = nil; lifetimeOpcode = nil; lifetimeOriginal = nil
+        preparingActivationLifetime = false
         lifetimePlan = nil; lifetimeTransfer = nil; lifetimeBaselineStart = nil; lifetimeBaselineHistory = nil
         characteristics.removeAll(); outstandingServices.removeAll(); notificationQueue.removeAll()
         pairKey = nil; sessionKey = nil; awaitingPair = false; awaitingBond = false
@@ -374,7 +380,47 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         lifetimePhase = nil; lifetimeOpcode = nil; lifetimeTransfer = nil
         lifetimeStatus.stage = stage
         publishLifetime()
+        if preparingActivationLifetime {
+            preparingActivationLifetime = false
+            fail(.activationUnconfirmed, block: true)
+            return
+        }
         sendNextCommand()
+    }
+
+    private func beginActivationLifetime() {
+        guard preparingActivationLifetime, sessionKey != nil, pendingCommand == nil else {
+            finishLifetime(.interrupted); return
+        }
+        lifetimeStatus = AiDEXLifetimeExperimentStatus()
+        lifetimeStatus.stage = .reading
+        lifetimeReader = AiDEXLifetimeParameterReader()
+        lifetimeAllACKs = false
+        lifetimePhase = .metadata
+        publishLifetime()
+        sendLifetime(AiDEXNativeProtocol.command(0x10)!)
+    }
+
+    private func writeActivationLifetime(original: Data, info: AiDEXLifetimeDeviceInfo) {
+        guard let originalDays = AiDEXLifetimeWritePlan.days(in: original), let peripheral,
+              let characteristic = characteristics[Self.bond] else { finishLifetime(.unsupported); return }
+        let type: CBCharacteristicWriteType = characteristic.properties.contains(.write) ? .withResponse : .withoutResponse
+        let target = min(30, originalDays + activationSession.lifetimeExtraDays)
+        guard let plan = AiDEXLifetimeWritePlan(original: original, deviceInfo: info, targetDays: target,
+                                                maximumWriteLength: peripheral.maximumWriteValueLength(for: type)) else {
+            finishLifetime(.unsupported); return
+        }
+        // Metadata/backup failures have not written anything. Persist ambiguity
+        // only once we are about to send the first possibly accepted DP block.
+        guard persistLifetimePreparationAttempt?() == true else { finishLifetime(.interrupted); return }
+        lifetimePlan = plan
+        lifetimeTransfer = AiDEXLifetimeWriteTransfer(plan: plan)
+        lifetimeStatus.targetDays = target
+        lifetimeStatus.candidateHash = hash(plan.candidate)
+        lifetimeStatus.stage = .writing
+        lifetimePhase = .writing
+        publishLifetime()
+        sendNextLifetimeChunk()
     }
     private func sendNextLifetimeChunk() {
         guard lifetimePhase == .writing, let command = lifetimeTransfer?.takeNextCommand() else { finishLifetime(.failed); return }
@@ -409,6 +455,12 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             guard let info = AiDEXLifetimeDeviceInfo(response: plain), info.isGX01S else { finishLifetime(.unsupported); return }
             lifetimeStatus.deviceInfo = info
             lifetimeStatus.reportedDays = info.reportedDays
+            if preparingActivationLifetime {
+                lifetimePhase = .original
+                lifetimeReader = AiDEXLifetimeParameterReader()
+                sendLifetime(AiDEXLifetimeParameterReader.command(startIndex: 1)!)
+                return
+            }
             lifetimePhase = .historyBefore
             requestLifetimeHistory()
         case .historyBefore:
@@ -431,6 +483,10 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
                 lifetimeOriginal = complete
                 lifetimeStatus.originalDays = AiDEXLifetimeWritePlan.days(in: complete)
                 lifetimeStatus.originalHash = hash(complete)
+                if preparingActivationLifetime {
+                    writeActivationLifetime(original: complete, info: info)
+                    return
+                }
                 lifetimeStatus.stage = .ready
                 lifetimePhase = .ready
                 publishLifetime()
@@ -449,6 +505,20 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             if lifetimeTransfer?.allAcknowledged == true { beginLifetimeReadback(allAcknowledged: true) }
             else { sendNextLifetimeChunk() }
         case .clock:
+            if preparingActivationLifetime {
+                guard let plan = lifetimePlan, let readback = lifetimeReader.completeData,
+                      activationSession.confirmLifetimePreparation(plan: plan, readback: readback,
+                                                                    clock: plain, allAcknowledged: lifetimeAllACKs) else {
+                    finishLifetime(.failed); return
+                }
+                // Parameter storage is verified, firmware adoption is not. Only
+                // this live preparation may now proceed to the one-time activation.
+                preparingActivationLifetime = false
+                finishLifetime(.savedOnly)
+                acceptStart(plain)
+                sendNextCommand()
+                return
+            }
             guard let baseline = lifetimeBaselineStart, let plan = lifetimePlan,
                   let readback = lifetimeReader.completeData,
                   plan.verifies(readback: readback, originalStart: baseline,
@@ -511,6 +581,11 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             guard running, sessionKey != nil else { return }
             setState(.activating)
             commands.insert((0x20, plain), at: 0)
+        case .prepareLifetime:
+            publishCredential()
+            guard running, sessionKey != nil else { return }
+            preparingActivationLifetime = true
+            setState(.activating)
         case .activationRequired:
             fail(.activationRequired, block: true)
         case .awaitingConfirmation:
@@ -605,6 +680,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         if pendingCommand == opcode {
             pendingCommand = nil
             watchdog?.cancel()
+            if opcode == 0x21, preparingActivationLifetime { beginActivationLifetime(); return }
             if opcode == 0x21, startDate != nil { beginStreamingCommands() }
             sendNextCommand()
         }

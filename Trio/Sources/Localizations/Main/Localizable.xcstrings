@@ -1,6 +1,171 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Activation lifetime result" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "激活时寿命写入结果"
+          }
+        }
+      }
+    },
+    "Additional wear: +%d days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用期限延长：增加 %d 天"
+          }
+        }
+      }
+    },
+    "Write lifetime when activating a new sensor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "激活新传感器时写入延期寿命"
+          }
+        }
+      }
+    },
+    "Ottai" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欧态 Ottai"
+          }
+        }
+      }
+    },
+    "Actual sensor readings before the main chart filter. Missing minutes are not filled in. Rate and trend are calculated from adjacent readings up to two minutes apart; they do not change loop timing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示主图过滤前实际收到的传感器读数，不填补缺失分钟。变化速度和趋势由相隔不超过两分钟的相邻读数计算，不改变闭环节奏。"
+          }
+        }
+      }
+    },
+    "Extra days retain the local wear display. When writing is enabled, a new activation also writes the rated lifetime plus extra days, capped at 30 days, and checks the device readback. It does nothing to a running sensor or on reconnect. The official app keeps its own expiry rules." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延期天数保留本地使用期限显示。开启后，仅在激活新传感器时写入“额定寿命＋延期天数”（总计不超过30天），并回读核对。运行中或重连时不写入；官方 App 仍按自身规则判断到期。"
+          }
+        }
+      }
+    },
+    "The switch and extra days are saved. Writing happens only before a new sensor is activated, after verifying and backing up its original parameters. Rated lifetime plus extra days is capped at 30 days. Existing sensors and reconnects are unchanged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开关和延期天数会保存。仅在激活新传感器前，核对并备份原始参数后写入“额定寿命＋延期天数”，总计不超过30天。不会改写正在使用的传感器，重连时也不写入。"
+          }
+        }
+      }
+    },
+    "Lifetime writing follows the saved switch and extra days in Device Lifetime Extensions. It only runs for an unused sensor during activation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寿命写入采用“设备使用期限扩展”中保存的开关和延期天数，仅在激活未使用的传感器时执行。"
+          }
+        }
+      }
+    },
+    "Lifetime writing is experimental. Parameter readback does not prove longer usable wear. Glucose validation and loop timing remain unchanged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寿命写入为实验功能，参数回读一致不代表实际可用寿命已延长。血糖校验和闭环节奏保持原样。"
+          }
+        }
+      }
+    },
+    "Lifetime preparation is unconfirmed. No write or activation will be replayed automatically. Export diagnostics." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寿命写入准备结果未确认，不会自动重复写入或激活。请导出诊断日志。"
+          }
+        }
+      }
+    },
+    "Parameters match the target. Longer usable wear remains unverified." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参数回读与目标一致，实际可用寿命是否延长仍待验证。"
+          }
+        }
+      }
+    },
+    "Reading and backing up original lifetime parameters before activation…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取并备份激活前的原始寿命参数…"
+          }
+        }
+      }
+    },
+    "The sensor model, original parameters or backup could not be verified. Activation with lifetime writing was stopped." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法核实传感器型号、原始参数或备份，已停止本次带寿命写入的激活。"
+          }
+        }
+      }
+    },
+    "Verifying all lifetime parameters and the unused sensor clock…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在核对全部寿命参数和未激活状态…"
+          }
+        }
+      }
+    },
+    "Writing lifetime parameters before activation…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在激活前写入寿命参数…"
+          }
+        }
+      }
+    },
     "Experiment: write lifetime" : {
       "extractionState" : "manual",
       "localizations" : {
