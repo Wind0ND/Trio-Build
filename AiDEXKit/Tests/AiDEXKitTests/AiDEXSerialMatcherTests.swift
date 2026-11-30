@@ -38,4 +38,18 @@ final class AiDEXSerialMatcherTests: XCTestCase {
         XCTAssertNil(AiDEXSerialMatcher(serial: "   "))
         XCTAssertNil(AiDEXSerialMatcher(serial: "AiDEX X-   "))
     }
+
+    func testFindsConfiguredSensorAmongSystemConnectedDevicesWithoutAnAdvertisement() throws {
+        let matcher = try XCTUnwrap(AiDEXSerialMatcher(serial: "TEST000001"))
+        XCTAssertEqual(matcher.uniqueMatchingIndex(in: [nil, "MT", "AiDEX X-TEST000002", "AiDEX X-TEST000001"]), 3)
+        XCTAssertEqual(matcher.uniqueMatchingIndex(in: [" x-test000001 ", "AiDEX X-TEST000002"]), 0)
+    }
+
+    func testDoesNotChooseFirstConnectedCGMOrAmbiguousSensorNames() throws {
+        let matcher = try XCTUnwrap(AiDEXSerialMatcher(serial: "TEST000001"))
+        XCTAssertNil(matcher.uniqueMatchingIndex(in: [nil, "MT", "AiDEX X-TEST000002"]))
+        XCTAssertNil(matcher.uniqueMatchingIndex(in: ["AiDEX X-TEST000001", "X-TEST000001"]))
+        XCTAssertNil(matcher.uniqueMatchingIndex(in: ["AiDEX X-TEST0000010", "TEST000001"]))
+        XCTAssertNil(matcher.uniqueMatchingIndex(in: []))
+    }
 }

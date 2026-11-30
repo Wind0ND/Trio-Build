@@ -18,6 +18,12 @@ public struct AiDEXSerialMatcher: Equatable, Sendable {
         return candidate == serial
     }
 
+    /// A system-connected candidate is selected only when its full sensor name
+    /// matches uniquely. Missing names and ambiguous matches keep discovery open.
+    func uniqueMatchingIndex(in localNames: [String?]) -> Int? {
+        nil
+    }
+
     /// Trims surrounding whitespace and case-folds. A serial pasted together
     /// with one of the allowed local-name prefixes is accepted as a convenience.
     public static func normalizedSerial(_ input: String) -> String? {
