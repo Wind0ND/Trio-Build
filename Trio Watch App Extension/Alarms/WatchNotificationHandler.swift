@@ -50,8 +50,12 @@ final class WatchNotificationHandler: NSObject, UNUserNotificationCenterDelegate
     ) {
         defer { completionHandler() }
 
-        guard let action = NotificationResponseAction(rawValue: response.actionIdentifier),
-              let snooze = AlertNotificationSnooze(content: response.notification.request.content, action: action, at: Date()),
+        guard let action = NotificationResponseAction(rawValue: response.actionIdentifier) else { return }
+        if response.notification.request.identifier.hasPrefix(WatchAlarms.notificationPrefix) {
+            sendSnoozeRequest(minutes: action.minutes)
+            return
+        }
+        guard let snooze = AlertNotificationSnooze(content: response.notification.request.content, action: action, at: Date()),
               let data = try? PropertyListEncoder().encode(snooze) else { return }
         send([AlertNotificationSnooze.messageKey: data])
     }
@@ -62,16 +66,15 @@ final class WatchNotificationHandler: NSObject, UNUserNotificationCenterDelegate
     /// session activation and delegate management.
     /// A duration of 0 ends the active snooze.
     func sendSnoozeRequest(minutes: Int) {
+        // The local window belongs to a duration request, not an arbitrary phone payload.
+        DispatchQueue.main.async {
+            WatchState.shared.snoozeUntilDate = minutes > 0 ? Date().addingTimeInterval(TimeInterval(minutes) * 60) : .distantPast
+        }
         send([WatchMessageKeys.snoozeDuration: minutes])
     }
 
     private func send(_ payload: [String: Any]) {
         guard WCSession.isSupported() else { return }
-        // at once on the watch too: its own alarms snooze while the phone is away
-        DispatchQueue.main.async {
-            WatchState.shared.snoozeUntilDate = minutes > 0 ? Date().addingTimeInterval(TimeInterval(minutes) * 60) : .distantPast
-        }
-
         let session = WCSession.default
 
         // Try sendMessage first if session is reachable and activated (faster, immediate delivery)

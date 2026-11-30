@@ -1,4 +1,5 @@
 import Foundation
+import HiroLoggingKit
 import os
 
 enum TrioLogger {
@@ -7,6 +8,7 @@ enum TrioLogger {
         var installed: Bool
         var capture: (any LogSink)?
         var lastTimestamp = Date.distantPast
+        var normalLogs = NormalLogCoalescer()
     }
 
     private static let earlySink = InMemoryLogSink()
@@ -44,16 +46,26 @@ enum TrioLogger {
         line: UInt
     ) {
         // Strictly increasing within the process, so equal or backward wall clock steps keep call order
-        let (timestamp, sink) = state.withLock { state in
+        let emission: (Date, any LogSink, Int)? = state.withLock { state in
+            var repeats = 0
+            if let stream = NormalLogCoalescer.appStream(
+                isDebug: level == .debug, category: category.name, message: message, file: file.lastPathComponentFast
+            ) {
+                guard let count = state.normalLogs.record(stream, message: message, at: ProcessInfo.processInfo.systemUptime)
+                else { return nil }
+                repeats = count
+            }
             let timestamp = max(Date(), state.lastTimestamp.addingTimeInterval(0.000_001))
             state.lastTimestamp = timestamp
-            return (timestamp, state.capture ?? state.sink)
+            return (timestamp, state.capture ?? state.sink, repeats)
         }
+        guard let (timestamp, sink, repeats) = emission else { return }
+        let output = repeats > 0 ? message + " [coalesced \(repeats) repeated normal updates]" : message
         let record = LogRecord(
             timestamp: timestamp,
             level: level,
             category: category.name,
-            message: message,
+            message: output,
             file: file.lastPathComponentFast,
             function: function,
             line: line,
@@ -62,7 +74,7 @@ enum TrioLogger {
         if printToConsole {
             category.osLogger.log(
                 level: level.osLogType,
-                "\(record.file, privacy: .public) - \(function, privacy: .public) - \(line) \(level.linePrefix, privacy: .public)\(message, privacy: .public)"
+                "\(record.file, privacy: .public) - \(function, privacy: .public) - \(line) \(level.linePrefix, privacy: .public)\(output, privacy: .public)"
             )
         }
         sink.accept(record)

@@ -1,5 +1,6 @@
 import CoreData
 import Foundation
+import HiroLoggingKit
 import LoopKit
 import UIKit
 
@@ -31,6 +32,7 @@ final class DeviceLogStore: @unchecked Sendable {
     private var didMoveStoreAside = false
     private var isPurging = false
     private var afterPurge: [() -> Void] = []
+    private var normalLogs = NormalLogCoalescer()
 
     init(
         storageURL: URL = DeviceLogStore.defaultStorageURL,
@@ -78,6 +80,15 @@ final class DeviceLogStore: @unchecked Sendable {
     ) {
         let date = Date()
         queue.async {
+            if type == .delegate, NormalLogCoalescer.isRoutineMedtrumState(managerIdentifier: managerIdentifier, message: message) {
+                guard let repeats = self.normalLogs.record(.medtrumNormalState, message: deviceIdentifier ?? "", at: ProcessInfo.processInfo.systemUptime) else {
+                    completion?(nil)
+                    return
+                }
+                if repeats > 0 { info(.pump, "Coalesced \(repeats) repeated Medtrum normal-state packets") }
+            } else if managerIdentifier == "Medtrum", message.contains("State update: ") {
+                self.normalLogs.reset(.medtrumNormalState)
+            }
             if let deviceLog = self.deviceLog {
                 deviceLog.log(
                     managerIdentifier: managerIdentifier,

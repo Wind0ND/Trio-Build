@@ -522,6 +522,8 @@ extension Treatments {
                 }
 
                 if isInsulinGiven {
+                    // The durable external-entry path clears the editor after saving.
+                    let reminderAmount = min(amount, externalInsulin ? maxBolus * 3 : maxBolus)
                     let delivered = await handleInsulin(isExternal: externalInsulin)
 
                     // Only once the bolus command was accepted does anything get scheduled: an
@@ -530,7 +532,7 @@ extension Treatments {
                         await mealTimeReminderService.scheduleEatReminder(
                             after: leadTime,
                             carbs: carbs,
-                            bolusAmount: amount
+                            bolusAmount: reminderAmount
                         )
                     }
                 } else {

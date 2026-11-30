@@ -118,7 +118,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -e
-          for package in AiDEXKit BackgroundKeepAliveKit CGMSetupKit SiBionicsKit PrivacyKit; do
+          for package in AiDEXKit BackgroundKeepAliveKit CGMSetupKit SiBionicsKit PrivacyKit HiroLoggingKit; do
             swift test --package-path "$package" --scratch-path "$RUNNER_TEMP/trio-package-tests/$package"
           done
 

@@ -1,5 +1,6 @@
 import Foundation
 import LoopKit
+import PrivacyKit
 import Swinject
 
 #if canImport(AlarmKit)
@@ -37,6 +38,7 @@ protocol MealTimeReminderService: AnyObject {
     @MainActor private(set) var pendingReminder: PendingMealTimeReminder?
 
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
+    @ObservationIgnored private var privacyObserver: NSObjectProtocol?
 
     /// The AlarmKit alarm this service scheduled, so cancel never touches foreign alarms (e.g.
     /// the critical safety alarms that share `AlarmManager.shared`).
@@ -45,6 +47,16 @@ protocol MealTimeReminderService: AnyObject {
     init(resolver: Resolver) {
         injectServices(resolver)
         Task { await restorePendingReminder() }
+        privacyObserver = Foundation.NotificationCenter.default.addObserver(forName: PrivacyPreference.changed, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let pending = self.pendingReminder, pending.fireDate > Date() else { return }
+                await self.scheduleEatReminder(after: pending.fireDate.timeIntervalSinceNow, carbs: pending.carbs, bolusAmount: pending.bolusAmount)
+            }
+        }
+    }
+
+    deinit {
+        if let privacyObserver { Foundation.NotificationCenter.default.removeObserver(privacyObserver) }
     }
 
     func requestAuthorization() async {
@@ -188,16 +200,20 @@ protocol MealTimeReminderService: AnyObject {
                 return nil
             }
 
+            let privateDisplay = PrivacyPreference.displayEnabled
+            let values = HiroMealReminderPrivacy.values(carbs: NSDecimalNumber(decimal: carbs).doubleValue,
+                bolusAmount: NSDecimalNumber(decimal: bolusAmount).doubleValue, privateDisplay: privateDisplay)
             let presentation = AlarmPresentation(
                 alert: makeAlert(),
-                countdown: AlarmPresentation.Countdown(title: "Time to eat in")
+                countdown: AlarmPresentation.Countdown(title: privateDisplay ? LocalizedStringResource("Attention") : "Time to eat in")
             )
 
             let attributes = AlarmAttributes<MealTimeReminderMetadata>(
                 presentation: presentation,
                 metadata: MealTimeReminderMetadata(
-                    carbs: NSDecimalNumber(decimal: carbs).doubleValue,
-                    bolusAmount: NSDecimalNumber(decimal: bolusAmount).doubleValue
+                    carbs: values.carbs,
+                    bolusAmount: values.bolusAmount,
+                    privateDisplay: privateDisplay
                 ),
                 tintColor: MealTimeReminderStyle.tint
             )
@@ -222,7 +238,7 @@ protocol MealTimeReminderService: AnyObject {
         /// `AlarmPresentation.Alert`'s initializer without a stop button is iOS 26.1+; on 26.0 we have to
         /// supply one even though the system no longer renders it.
         @available(iOS 26.0, *) private func makeAlert() -> AlarmPresentation.Alert {
-            let title: LocalizedStringResource = "Time to eat"
+            let title: LocalizedStringResource = PrivacyPreference.displayEnabled ? "Attention" : "Time to eat"
 
             if #available(iOS 26.1, *) {
                 return AlarmPresentation.Alert(title: title)
