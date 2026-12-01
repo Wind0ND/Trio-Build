@@ -143,6 +143,7 @@ public final class SibionicsCGMManager: CGMManager {
     private var pendingSamples: [NewGlucoseSample] = []
     private var wearPreferenceObserver: NSObjectProtocol?
     private var lastGS1WearExtensionEnabled = SibionicsGS1WearExtension.isEnabled()
+    private var lastReportedGS1SessionValidity: Bool?
     private var recentReadings: [(mgdl: Float, at: Date)] = []
     private var lastCommunicationDate: Date?
     private var deadlineWorkItem: DispatchWorkItem?
@@ -392,7 +393,10 @@ public final class SibionicsCGMManager: CGMManager {
         if SibionicsGS1WearExtension.applies(to: state.variant) {
             wearPreferenceObserver = NotificationCenter.default.addObserver(
                 forName: UserDefaults.didChangeNotification, object: nil, queue: nil
-            ) { [weak self] _ in self?.wearPreferenceChanged() }
+            ) { [weak self] _ in
+                // Never enter the manager lock on a defaults writer's thread.
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.wearPreferenceChanged() }
+            }
         }
         transport.connect(after: 0)
         scheduleMaintenanceCheck()
@@ -839,6 +843,7 @@ public final class SibionicsCGMManager: CGMManager {
         persistRuntimeState()
         maybeReconnect()
         scheduleDeadline()
+        statusChanged = gs1SessionValidityChanged() || statusChanged
         if statusChanged {
             SibionicsLogger.info("session \(session.status)")
         }
@@ -862,6 +867,7 @@ public final class SibionicsCGMManager: CGMManager {
         persistRuntimeState()
         maybeReconnect()
         scheduleDeadline()
+        statusChanged = gs1SessionValidityChanged() || statusChanged
         let mayReset = historyReplay == nil
             && !Self.isTerminal(session.status)
             && session.status == .streaming
@@ -1587,7 +1593,10 @@ public final class SibionicsCGMManager: CGMManager {
         // The session's windows are not the only ones that expire: a replay and
         // the post-reset guard must also wake the manager when a quiet stream
         // arms no session deadline.
-        let candidates = [session.nextDeadline, replayDeadline, postResetGuardDeadline]
+        let wearDeadline = Self.isTerminal(session.status) ? nil : SibionicsGS1WearExtension.nextWearDeadline(
+            variant: state.variant, start: lifetimeAnchor(), enabled: SibionicsGS1WearExtension.isEnabled(), now: now()
+        )
+        let candidates = [session.nextDeadline, replayDeadline, postResetGuardDeadline, wearDeadline]
             .compactMap { $0 }
         guard let next = candidates.min() else {
             deadlineWorkItem = nil
@@ -1636,8 +1645,11 @@ public final class SibionicsCGMManager: CGMManager {
     }
 
     private func notifyStatus() {
-        let status = cgmManagerStatus
         lock.lock()
+        let status = cgmManagerStatus
+        if SibionicsGS1WearExtension.applies(to: state.variant) {
+            lastReportedGS1SessionValidity = status.hasValidSensorSession
+        }
         let observers = statusObservers
         lock.unlock()
 
@@ -1670,6 +1682,12 @@ public final class SibionicsCGMManager: CGMManager {
         )
     }
 
+    /// Called under the recursive manager lock, independently of sample output.
+    private func gs1SessionValidityChanged() -> Bool {
+        SibionicsGS1WearExtension.applies(to: state.variant)
+            && lastReportedGS1SessionValidity != cgmManagerStatus.hasValidSensorSession
+    }
+
     private func lifetimeForDisplay() -> TimeInterval {
         guard SibionicsGS1WearExtension.applies(to: state.variant) else { return state.variant.officialLifetime }
         return SibionicsGS1WearExtension.lifetime(for: state.variant, enabled: SibionicsGS1WearExtension.isEnabled())
@@ -1681,6 +1699,7 @@ public final class SibionicsCGMManager: CGMManager {
             guard enabled != lastGS1WearExtensionEnabled else { return false }
             lastGS1WearExtensionEnabled = enabled
             if !hasSensorLife(now: now()) { pendingSamples.removeAll() }
+            scheduleDeadline()
             return true
         }
         if changed { notifyStatus() }

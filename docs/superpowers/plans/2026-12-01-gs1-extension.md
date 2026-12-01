@@ -23,3 +23,7 @@ User requested pulse simulated SMB injection dots match SMB bright blue in histo
 
 - [x] Observe native runtime RED with no-op display provenance API (46 tests,5 expected failures), implement bounded persisted ID ownership and tests. Native GREEN on4279261d5:46 tests,0 failures, run46561776862/job142350763493.
 - [x] Wire existing state-update and pump-event storage to display metadata, plus one history dot-color expression. Actual App persistence assertions and final integration build remain pending.
+
+## Whole-branch review fix pass
+
+The single review of c2e2d3ffb found two Important integration issues. Fixed in one pass: GS1 selected expiry now arms a quiet-stream deadline and validity transitions notify observers independently of sample output; preference changes rearm it, with writer-thread notifications queued before entering the manager lock. Actual App regression waits for an expiry callback without any sensor packet. Pulse intake now captures the reporting Medtrum locked raw-state snapshot before its asynchronous storage task, avoiding the main-queue state-notification race. Native expiry scaffold RED on5d4e38769 ran257 tests with3 expected deadline assertions failing (run46564815050/job142361006458). Final GREEN checks remain required; no second whole-branch review is requested.

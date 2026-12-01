@@ -21,7 +21,9 @@ public enum SibionicsGS1WearExtension {
     }
 
     public static func nextWearDeadline(variant: SibionicsVariant, start: Date?, enabled: Bool, now: Date) -> Date? {
-        nil
+        guard applies(to: variant), let start else { return nil }
+        let deadline = start.addingTimeInterval(lifetime(for: variant, enabled: enabled))
+        return deadline > now ? deadline : nil
     }
 
     public static func permitsPublication(variant: SibionicsVariant, start: Date?, enabled: Bool,

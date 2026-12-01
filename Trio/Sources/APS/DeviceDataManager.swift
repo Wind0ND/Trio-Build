@@ -640,6 +640,11 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
     ) {
         dispatchPrecondition(condition: .onQueue(processQueue))
 
+        // State notifications bounce through main; an event can arrive first.
+        // Capture the locked source snapshot before this batch can reach storage.
+        if let medtrum = reportingPump as? MedtrumPumpManager {
+            MedtrumBasalPulseHistory.shared.observe(rawState: medtrum.rawState)
+        }
         pumpEventsTask = Task { [previousBatch = pumpEventsTask] in
             await previousBatch?.value
             do {
