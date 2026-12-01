@@ -1,6 +1,50 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Sibionics GS1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硅基动感 GS1"
+          }
+        }
+      }
+    },
+    "Enable GS1 software wear extension (experimental)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用 GS1 软件延期（实验）"
+          }
+        }
+      }
+    },
+    "Off: 14 days. On: up to 23 days 19 hours 41 minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：14 天。开启：最多 23 天 19 小时 41 分钟。"
+          }
+        }
+      }
+    },
+    "This saved switch applies only to GS1 CN/EU and Hematonix. It changes the local wear window without writing, activating or restarting the sensor. Remaining time is calculated locally, not read back from device lifetime parameters. Fresh readings are still required; longer usable wear is unverified." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开关会保存，仅适用于 GS1 国内版、欧版和 Hematonix。只调整本地使用期限，不向传感器写入参数，也不激活或重启传感器。剩余时间由本地计算，并非设备寿命参数的回读。仍须有新鲜读数，实际可用寿命是否延长尚待验证。"
+          }
+        }
+      }
+    },
     "Activation lifetime result" : {
       "extractionState" : "manual",
       "localizations" : {

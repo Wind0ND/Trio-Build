@@ -68,19 +68,22 @@ import UIKit
 
     private final class GS1TestTransport: SibionicsTransporting {
         var onEvent: (SibionicsTransportEvent) -> Void = { _ in }
-        func send(_: SibionicsSessionAction) {}
-        func connect(after _: TimeInterval) {}
+        var sent: [SibionicsSessionAction] = []
+        var connectCount = 0
+        func send(_ action: SibionicsSessionAction) { sent.append(action) }
+        func connect(after _: TimeInterval) { connectCount += 1 }
         func stop() {}
     }
 
     @Test("GS1 extension is opt-in after rated wear")
     @MainActor func gs1ExtensionDefaultsOff() throws {
-        let key = "hiroSibionicsGS1WearExtensionEnabled"
+        let key = SibionicsGS1WearExtension.enabledKey
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: key)
         defaults.removeObject(forKey: key)
         defer { defaults.set(previous, forKey: key) }
         let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var clock = now
         let day: TimeInterval = 24 * 60 * 60
         let start = now.addingTimeInterval(-15 * day)
         let identity = SibionicsIdentity(serial: "SN000000000001", batch: "B000",
@@ -89,10 +92,25 @@ import UIKit
                                   sensitivity: 1.44, sessionStart: start, sessionStartVerified: true)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let manager = SibionicsCGMManager(state: state, transport: GS1TestTransport(),
-                                         journalDirectory: directory, now: { now })
+        let transport = GS1TestTransport()
+        let manager = SibionicsCGMManager(state: state, transport: transport,
+                                         journalDirectory: directory, now: { clock })
         #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
         #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        let sentBefore = transport.sent
+        defaults.set(true, forKey: key)
+        let cap: TimeInterval = 23 * day + 19 * 3600 + 41 * 60
+        #expect(manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(manager.sensorExpirationDate == start.addingTimeInterval(cap))
+        #expect((manager.cgmLifecycleProgress?.percentComplete ?? 1) < 1)
+        defaults.set(false, forKey: key)
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
+        #expect(manager.cgmLifecycleProgress?.percentComplete == 1)
+        defaults.set(true, forKey: key)
+        clock = start.addingTimeInterval(cap)
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(transport.sent == sentBefore && transport.connectCount == 1)
     }
 
     /// Persisted `pluginIdentifier` per CGM manager type; LoopKit only exposes it per instance.

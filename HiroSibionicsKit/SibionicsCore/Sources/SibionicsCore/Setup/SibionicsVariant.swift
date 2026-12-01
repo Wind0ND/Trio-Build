@@ -4,17 +4,29 @@ public enum SibionicsVariant: String, CaseIterable, Codable, Sendable {
     case eu, hematonix, chinese, sibionics2, gs3
 }
 
-/// GS1 software wear selection. API scaffold for the boundary regression.
+/// Opt-in local wear window, not a sensor lifetime command or hardware claim.
 public enum SibionicsGS1WearExtension {
     public static let enabledKey = "hiroSibionicsGS1WearExtensionEnabled"
-    public static func isEnabled(in defaults: UserDefaults = .standard) -> Bool { false }
-    public static func applies(to variant: SibionicsVariant) -> Bool { false }
-    public static func lifetime(for variant: SibionicsVariant, enabled: Bool) -> TimeInterval {
-        variant.expectedLifetime
+
+    public static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledKey)
     }
+
+    public static func applies(to variant: SibionicsVariant) -> Bool {
+        variant == .eu || variant == .hematonix || variant == .chinese
+    }
+
+    public static func lifetime(for variant: SibionicsVariant, enabled: Bool) -> TimeInterval {
+        applies(to: variant) && !enabled ? variant.officialLifetime : variant.expectedLifetime
+    }
+
     public static func permitsPublication(variant: SibionicsVariant, start: Date?, enabled: Bool,
                                          eventTime: Date, now: Date, maximumAge: TimeInterval) -> Bool {
-        SibionicsSessionPolicy.isPublishableTimestamp(eventTime, now: now, maximumAge: maximumAge)
+        guard SibionicsSessionPolicy.isPublishableTimestamp(eventTime, now: now, maximumAge: maximumAge) else { return false }
+        // Other models retain their existing publication policy; their reset
+        // and session windows are not controlled by the GS1 switch.
+        guard applies(to: variant), let start else { return true }
+        return now.timeIntervalSince(start) < lifetime(for: variant, enabled: enabled)
     }
 }
 

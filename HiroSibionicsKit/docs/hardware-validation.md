@@ -64,29 +64,27 @@ What each column means:
 5. **App restart with state restoration** — force-quit the host app, relaunch it. `Pass`
    means the sensor is kept (no re-pairing, no new sensor record), the stored cursor is
    restored, the missing history is replayed, and the warm-up is not restarted.
-6. **Sensor end** — plan the wear to reach the end of the official lifetime (14 days for GS1
-   EU, Hematonix, GS1 CN and GS3; 22 days for SiBionics 2). `Pass` means lifetime progress
-   reaches 100% / critical at the official lifetime and no screen presents remaining wear, or
-   wear already used, as longer than the official window. Record what the UI showed on the day
-   after the official end. A `Fail` here is a release blocker.
+6. **Sensor end** — GS1 EU, Hematonix and GS1 CN now use an explicit saved software-extension
+   switch, default off, under Device Lifetime Extensions. With it off, expiry/progress and
+   session validity use the rated 14 days; no new GS1 sample may be published at/after that
+   limit. With it on, those local limits use 23 days 19 h 41 m (`572 h - 19 min`). The rated
+   lifetime remains 14 days. At the selected limit progress reaches 100% / critical and new
+   publication stops. Toggling does not write, activate or restart a sensor. Test off/on/off,
+   relaunch persistence and the exact boundaries; record which setting was in use.
 
-   The driver's session-validity window is longer than the official lifetime, and the owner
-   must know this before judging the column. `SibionicsCGMManager.hasSensorLife` compares the
-   sensor's age with `SibionicsVariant.expectedLifetime`, and that result is
-   `CGMManagerStatus.hasValidSensorSession` from `SibionicsCGMManager.cgmManagerStatus`.
-   The host consumes that status and logs "Sensor session started"/"Sensor session ended" on the
-   transition, so it is not an internal display detail. The exact values are:
+   Build45/46 used the longer GS1 window in session status without an opt-in and used 14 days
+   for expiry display; publication itself had only freshness/warm-up/pipeline gates. The new
+   GS1 switch is a tested behavior change, not a hidden pre-existing disabled option.
 
-   | Variant | Official lifetime | `expectedLifetime` (session stays valid) | Beyond official |
-   | --- | --- | --- | --- |
-   | GS1 EU, Hematonix, GS1 CN | 14 days | 23 days 19 h 41 m (`572 h - 19 min`) | +9 days 19 h 41 m |
-   | SiBionics 2 | 22 days | 23 days | +1 day |
-   | GS3 | 14 days | 15 days 12 h | +1 day 12 h |
+   SiBionics 2 retains its existing 22-day display and 23-day session window; the GS1 switch
+   does not control its maintenance/reset or publishing policy. GS3 remains unsupported;
+   legacy lifetime constants are not GS3 authentication support.
 
-   So the kit, and the host, keep treating the session as valid past the official end for that
-   extra window. That is the current behaviour, not an advertisement, and the row must record
-   it rather than assume the session ends at the official lifetime. Ending it at the official
-   window would be a code change with its own test, not a documentation edit.
+   Extended wear is a separate physical experiment, not established by software tests or a
+   Bluetooth connection. Check that the sensor continues to measure fresh values through
+   natural expiry; repeated values with changed timestamps are not proof. No GS1 firmware
+   lifetime write/readback has been identified in this port. Software remaining time is
+   calculated from a sensor-verified start, not a device readback of accepted extension days.
 
 7. **Firmware** — the kit does not read a firmware string. Record what the sensor or its
    own app reports; if nothing is exposed, write `not exposed` rather than guessing.

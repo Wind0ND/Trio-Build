@@ -155,7 +155,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                     if !simulated, let syncIdentifier, match.syncIdentifier == syncIdentifier {
                         match.isSimulated = false
                     }
-                    // finalized rows never change
+                    // Finalized dose fields never change; the annotation above is display metadata.
                     if match.isMutable, let dose = event.dose {
                         self.updateMutablePumpEvent(match, with: dose)
                     }

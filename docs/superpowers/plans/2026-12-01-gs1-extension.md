@@ -8,8 +8,8 @@
 
 **Tech:** Swift, XCTest/Swift Testing, SwiftUI AppStorage, existing Xcode/macOS CI and TestFlight.
 
-- [ ] Add real-manager default-off regression to existing selected DeviceCatalogTests; observe runtime RED in actual iOS CI.
-- [ ] Add/implement pure lifetime preference/policy tests for defaults, persistence, GS1 boundary, unsupported models and stale/future data. Wire manager and central settings, preserving pipeline accumulation while refusing ineligible publication.
+- [x] Add real-manager default-off regression to existing selected DeviceCatalogTests. Initial baseline App build remained unfinished and is superseded by final-source App verification; it is not a runtime RED or pass. Native GS1 policy RED on cdd964936 executed256 tests,11 expected assertions failed (run46562581456/job142353525808).
+- [x] Add/implement pure lifetime preference/policy tests for defaults, persistence, GS1 boundary, unsupported models and stale/future data. Wire manager and central settings, preserving pipeline accumulation while refusing ineligible publication.
 - [ ] Verify native Sibionics suite and actual App CGM suite, positive executed counts. Verify unrelated owning sources unchanged against build46. One final review; no redundant unaffected checks.
 - [ ] Promote tested source, run normal signed archive/upload once; verify executable bundle versions, translated strings, source SHA and Apple internal-group availability. Record actual commands, exit codes, limitations and device-test steps.
 
@@ -21,5 +21,5 @@
 
 User requested pulse simulated SMB injection dots match SMB bright blue in history. Normal temporary/scheduled basal dots stay pale blue. Existing history does not store correction-pulse provenance; do not infer it from minutes/rates/current dosing mode. Remember explicit valid `MedtrumShortTempBasal` automatic correction command IDs (`pulseBudget` present) in the independent lifecycle module from locked manager raw-state snapshots, mark matching incoming temp-basal records in the existing note metadata, and use that marker for dot color. Companion/manual intents are excluded. No pump command, schedule, accounting, Core Data schema, or sync identifier changes. Unidentified older rows retain their old color.
 
-- [ ] Observe native runtime RED with no-op display provenance API, implement bounded persisted ID ownership and tests.
-- [ ] Wire existing state-update and pump-event storage to display metadata, plus one history dot-color expression. Verify actual App CGM build and targeted persistence assertions before release.
+- [x] Observe native runtime RED with no-op display provenance API (46 tests,5 expected failures), implement bounded persisted ID ownership and tests. Native GREEN on4279261d5:46 tests,0 failures, run46561776862/job142350763493.
+- [x] Wire existing state-update and pump-event storage to display metadata, plus one history dot-color expression. Actual App persistence assertions and final integration build remain pending.

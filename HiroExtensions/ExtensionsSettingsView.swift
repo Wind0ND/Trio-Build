@@ -1,6 +1,7 @@
 import BackgroundKeepAliveKit
 import AiDEXKit
 import OttaiKit
+import HiroSibionicsKit
 import PrivacyAppKit
 import SwiftUI
 import Swinject
@@ -58,6 +59,7 @@ struct HiroDeviceLifetimeView: BaseView {
     @AppStorage(OttaiWearExtension.activationWriteEnabledKey) private var ottaiActivationWriteEnabled = false
     @AppStorage(AiDEXActivationLifetimePreference.enabledKey) private var aidexActivationWriteEnabled = false
     @AppStorage(AiDEXActivationLifetimePreference.daysKey) private var aidexExtraDays = 1
+    @AppStorage(SibionicsGS1WearExtension.enabledKey) private var gs1WearExtensionEnabled = false
 
     var body: some View {
         Form {
@@ -80,6 +82,13 @@ struct HiroDeviceLifetimeView: BaseView {
             }
             Section {
                 Text("Lifetime writing is experimental. Parameter readback does not prove longer usable wear. Glucose validation and loop timing remain unchanged.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Sibionics GS1") {
+                Toggle("Enable GS1 software wear extension (experimental)", isOn: $gs1WearExtensionEnabled)
+                Text("Off: 14 days. On: up to 23 days 19 hours 41 minutes.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Text("This saved switch applies only to GS1 CN/EU and Hematonix. It changes the local wear window without writing, activating or restarting the sensor. Remaining time is calculated locally, not read back from device lifetime parameters. Fresh readings are still required; longer usable wear is unverified.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {

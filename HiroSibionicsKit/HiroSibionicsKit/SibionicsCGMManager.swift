@@ -141,6 +141,8 @@ public final class SibionicsCGMManager: CGMManager {
 
     private var statusObservers: [StatusObserver] = []
     private var pendingSamples: [NewGlucoseSample] = []
+    private var wearPreferenceObserver: NSObjectProtocol?
+    private var lastGS1WearExtensionEnabled = SibionicsGS1WearExtension.isEnabled()
     private var recentReadings: [(mgdl: Float, at: Date)] = []
     private var lastCommunicationDate: Date?
     private var deadlineWorkItem: DispatchWorkItem?
@@ -387,6 +389,11 @@ public final class SibionicsCGMManager: CGMManager {
         scheduleDeadline()
         lock.unlock()
 
+        if SibionicsGS1WearExtension.applies(to: state.variant) {
+            wearPreferenceObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+            ) { [weak self] _ in self?.wearPreferenceChanged() }
+        }
         transport.connect(after: 0)
         scheduleMaintenanceCheck()
     }
@@ -461,6 +468,7 @@ public final class SibionicsCGMManager: CGMManager {
     }
 
     deinit {
+        if let wearPreferenceObserver { NotificationCenter.default.removeObserver(wearPreferenceObserver) }
         deadlineWorkItem?.cancel()
         maintenanceWorkItem?.cancel()
         transport.stop()
@@ -521,7 +529,7 @@ public final class SibionicsCGMManager: CGMManager {
     /// Sensor evidence only: host summaries must not use pairing time as age.
     public var sensorStartedAt: Date? { withLock { lifetimeAnchor() } }
     public var sensorExpirationDate: Date? {
-        withLock { lifetimeAnchor()?.addingTimeInterval(state.variant.officialLifetime) }
+        withLock { lifetimeAnchor()?.addingTimeInterval(lifetimeForDisplay()) }
     }
     public var sensorWarmupEndDate: Date? {
         withLock { lifetimeAnchor()?.addingTimeInterval(Self.warmupDuration) }
@@ -647,7 +655,7 @@ public final class SibionicsCGMManager: CGMManager {
         withLock {
             guard let start = lifetimeAnchor() else { return nil }
 
-            let lifetime = state.variant.officialLifetime
+            let lifetime = lifetimeForDisplay()
             guard lifetime > 0 else { return nil }
             let age = now().timeIntervalSince(start)
             guard age >= 0 else { return nil }
@@ -690,6 +698,9 @@ public final class SibionicsCGMManager: CGMManager {
         lock.lock()
         var samples = pendingSamples
         pendingSamples.removeAll()
+        if SibionicsGS1WearExtension.applies(to: state.variant), !hasSensorLife(now: now()) {
+            samples.removeAll()
+        }
         lock.unlock()
 
         if let threshold {
@@ -1185,6 +1196,8 @@ public final class SibionicsCGMManager: CGMManager {
         guard !fresh.isEmpty else { return false }
 
         let warmingUp = isWarmingUp(now: now)
+        let wearStart = lifetimeAnchor()
+        let wearExtensionEnabled = SibionicsGS1WearExtension.isEnabled()
         let pageNewest = fresh.map(\.eventTime).max() ?? now
         var sources: [SibionicsSourceSample] = []
         sources.reserveCapacity(fresh.count)
@@ -1193,8 +1206,9 @@ public final class SibionicsCGMManager: CGMManager {
         for reading in fresh {
             if let value = pipeline.process(reading),
                !warmingUp,
-               SibionicsSessionPolicy.isPublishableTimestamp(
-                   reading.eventTime, now: now, maximumAge: Self.maximumReadingAge
+               SibionicsGS1WearExtension.permitsPublication(
+                   variant: state.variant, start: wearStart, enabled: wearExtensionEnabled,
+                   eventTime: reading.eventTime, now: now, maximumAge: Self.maximumReadingAge
                ),
                let mgdl = Self.publishableGlucose(value),
                !publishedIndices.contains(reading.index) {
@@ -1266,6 +1280,10 @@ public final class SibionicsCGMManager: CGMManager {
 
         delegate.notify { [weak self] delegate in
             guard let self else { return }
+            let allowed = self.withLock {
+                !SibionicsGS1WearExtension.applies(to: self.state.variant) || self.hasSensorLife(now: self.now())
+            }
+            guard allowed else { return }
             delegate?.cgmManager(self, hasNew: .newData(samples))
         }
 
@@ -1647,7 +1665,25 @@ public final class SibionicsCGMManager: CGMManager {
     private func hasSensorLife(now: Date) -> Bool {
         guard let start = lifetimeAnchor() else { return true }
         let age = now.timeIntervalSince(start)
-        return age < state.variant.expectedLifetime
+        return age < SibionicsGS1WearExtension.lifetime(
+            for: state.variant, enabled: SibionicsGS1WearExtension.isEnabled()
+        )
+    }
+
+    private func lifetimeForDisplay() -> TimeInterval {
+        guard SibionicsGS1WearExtension.applies(to: state.variant) else { return state.variant.officialLifetime }
+        return SibionicsGS1WearExtension.lifetime(for: state.variant, enabled: SibionicsGS1WearExtension.isEnabled())
+    }
+
+    private func wearPreferenceChanged() {
+        let enabled = SibionicsGS1WearExtension.isEnabled()
+        let changed: Bool = withLock {
+            guard enabled != lastGS1WearExtensionEnabled else { return false }
+            lastGS1WearExtensionEnabled = enabled
+            if !hasSensorLife(now: now()) { pendingSamples.removeAll() }
+            return true
+        }
+        if changed { notifyStatus() }
     }
 
     /// The approximate start warm-up may use: a verified start when there is
