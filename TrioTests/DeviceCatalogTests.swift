@@ -15,6 +15,54 @@ import Testing
 import UIKit
 
 @Suite("Device Catalog Tests") struct DeviceCatalogTests {
+    private final class GS1TestClock {
+        private let lock = NSLock()
+        private var value: Date
+        init(_ date: Date) { value = date }
+        var date: Date {
+            get { lock.lock(); defer { lock.unlock() }; return value }
+            set { lock.lock(); defer { lock.unlock() }; value = newValue }
+        }
+    }
+
+    private final class GS1StatusProbe: CGMManagerStatusObserver {
+        let expired = DispatchSemaphore(value: 0)
+        func cgmManager(_: CGMManager, didUpdate status: CGMManagerStatus) {
+            if !status.hasValidSensorSession { expired.signal() }
+        }
+    }
+
+    @Test("GS1 expiry notifies observers without a new sensor packet")
+    @MainActor func gs1QuietExpiryNotifiesStatus() throws {
+        let defaults = UserDefaults.standard
+        let key = SibionicsGS1WearExtension.enabledKey
+        let previous = defaults.object(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: key)
+            let base = Date(timeIntervalSince1970: 1_800_000_000)
+            let clock = GS1TestClock(base)
+            let lifetime = SibionicsGS1WearExtension.lifetime(for: .chinese, enabled: enabled)
+            let start = base.addingTimeInterval(-lifetime + 0.2)
+            let identity = SibionicsIdentity(serial: "SN000000000002", batch: "B000",
+                shortCode: "ABCD1234", probeCode: nil, variant: .chinese)
+            let state = SibionicsState(identity: identity, protocolMode: .chinese, sensitivity: 1.44,
+                sessionStart: start, sessionStartVerified: true)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let manager = SibionicsCGMManager(state: state, transport: GS1TestTransport(),
+                journalDirectory: directory, now: { clock.date })
+            #expect(manager.cgmManagerStatus.hasValidSensorSession)
+            let probe = GS1StatusProbe()
+            manager.addStatusObserver(probe, queue: DispatchQueue(label: "gs1-expiry-test"))
+            clock.date = base.addingTimeInterval(1)
+            withExtendedLifetime((manager, probe)) {
+                #expect(probe.expired.wait(timeout: .now() + 3) == .success)
+            }
+            #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        }
+    }
+
     @Test("Pulse history marker persists without changing the delivered basal")
     func pulseHistoryProvenancePersists() async throws {
         let suite = "pulse-history-app-\(UUID().uuidString)"
@@ -83,7 +131,7 @@ import UIKit
         defaults.removeObject(forKey: key)
         defer { defaults.set(previous, forKey: key) }
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        var clock = now
+        let clock = GS1TestClock(now)
         let day: TimeInterval = 24 * 60 * 60
         let start = now.addingTimeInterval(-15 * day)
         let identity = SibionicsIdentity(serial: "SN000000000001", batch: "B000",
@@ -94,7 +142,7 @@ import UIKit
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = GS1TestTransport()
         let manager = SibionicsCGMManager(state: state, transport: transport,
-                                         journalDirectory: directory, now: { clock })
+                                         journalDirectory: directory, now: { clock.date })
         #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
         #expect(!manager.cgmManagerStatus.hasValidSensorSession)
         let sentBefore = transport.sent
@@ -108,7 +156,7 @@ import UIKit
         #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
         #expect(manager.cgmLifecycleProgress?.percentComplete == 1)
         defaults.set(true, forKey: key)
-        clock = start.addingTimeInterval(cap)
+        clock.date = start.addingTimeInterval(cap)
         #expect(!manager.cgmManagerStatus.hasValidSensorSession)
         #expect(transport.sent == sentBefore && transport.connectCount == 1)
     }

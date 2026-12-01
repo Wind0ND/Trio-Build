@@ -5,6 +5,25 @@ import XCTest
 /// lifetime constants). The Kotlin file, not the TrioSensorKit port, is the
 /// source of truth for all five variants.
 final class SibionicsVariantTests: XCTestCase {
+    func testGS1WearDeadlineWakesAtSelectedBoundaryOnly() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let day: TimeInterval = 24 * 3600
+        for enabled in [false, true] {
+            let lifetime = SibionicsGS1WearExtension.lifetime(for: .chinese, enabled: enabled)
+            let deadline = start.addingTimeInterval(lifetime)
+            XCTAssertEqual(SibionicsGS1WearExtension.nextWearDeadline(variant: .chinese, start: start,
+                enabled: enabled, now: deadline.addingTimeInterval(-1)), deadline)
+            XCTAssertNil(SibionicsGS1WearExtension.nextWearDeadline(variant: .chinese, start: start,
+                enabled: enabled, now: deadline))
+        }
+        XCTAssertEqual(SibionicsGS1WearExtension.nextWearDeadline(variant: .eu, start: start,
+            enabled: true, now: start.addingTimeInterval(15 * day)), start.addingTimeInterval(23 * day + 19 * 3600 + 41 * 60))
+        XCTAssertNil(SibionicsGS1WearExtension.nextWearDeadline(variant: .eu, start: start,
+            enabled: false, now: start.addingTimeInterval(15 * day)))
+        XCTAssertNil(SibionicsGS1WearExtension.nextWearDeadline(variant: .eu, start: nil, enabled: true, now: start))
+        XCTAssertNil(SibionicsGS1WearExtension.nextWearDeadline(variant: .sibionics2, start: start, enabled: true, now: start))
+    }
+
     func testGS1WearPreferenceDefaultsOffAndSurvivesReload() throws {
         let suite = "gs1-wear-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

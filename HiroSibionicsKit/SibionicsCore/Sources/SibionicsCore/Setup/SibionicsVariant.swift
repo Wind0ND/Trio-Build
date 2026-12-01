@@ -20,6 +20,10 @@ public enum SibionicsGS1WearExtension {
         applies(to: variant) && !enabled ? variant.officialLifetime : variant.expectedLifetime
     }
 
+    public static func nextWearDeadline(variant: SibionicsVariant, start: Date?, enabled: Bool, now: Date) -> Date? {
+        nil
+    }
+
     public static func permitsPublication(variant: SibionicsVariant, start: Date?, enabled: Bool,
                                          eventTime: Date, now: Date, maximumAge: TimeInterval) -> Bool {
         guard SibionicsSessionPolicy.isPublishableTimestamp(eventTime, now: now, maximumAge: maximumAge) else { return false }
