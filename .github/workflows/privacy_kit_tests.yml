@@ -5,7 +5,7 @@ on:
       scope:
         type: choice
         default: presentation
-        options: [presentation, aidex, ottai, sibionics, cgm]
+        options: [presentation, aidex, ottai, sibionics, cgm, pulse-history]
 permissions:
   contents: read
 jobs:
@@ -50,6 +50,9 @@ jobs:
       - name: Test SiBionics native conversion and connection core
         if: always() && (inputs.scope == 'cgm' || inputs.scope == 'sibionics')
         run: swift test --package-path HiroSibionicsKit
+      - name: Test pulse history provenance
+        if: always() && inputs.scope == 'pulse-history'
+        run: swift test --package-path MedtrumLifecycleKit
       - name: Test shared CGM package code input
         if: always() && inputs.scope == 'cgm'
         run: swift test --package-path CGMSetupKit

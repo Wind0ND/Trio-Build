@@ -16,3 +16,10 @@
 **Review focus:** Live switch off after 14d; 14d/exact-cap edges; no-start sessions; confirmed device terminal state; queued samples/future or stale glucose; no mutation of existing sensor parameters.
 
 **Physical limitation:** Fixed software cap is not proof of hardware endurance or fresh sensing. GS3 remains unsupported. No firmware lifetime command has been identified for GS1.
+
+## User addition: bright blue pulse history
+
+User requested pulse simulated SMB injection dots match SMB bright blue in history. Normal temporary/scheduled basal dots stay pale blue. Existing history does not store correction-pulse provenance; do not infer it from minutes/rates/current dosing mode. Remember explicit valid `MedtrumShortTempBasal` automatic correction command IDs (`pulseBudget` present) in the independent lifecycle module from locked manager raw-state snapshots, mark matching incoming temp-basal records in the existing note metadata, and use that marker for dot color. Companion/manual intents are excluded. No pump command, schedule, accounting, Core Data schema, or sync identifier changes. Unidentified older rows retain their old color.
+
+- [ ] Observe native runtime RED with no-op display provenance API, implement bounded persisted ID ownership and tests.
+- [ ] Wire existing state-update and pump-event storage to display metadata, plus one history dot-color expression. Verify actual App CGM build and targeted persistence assertions before release.
