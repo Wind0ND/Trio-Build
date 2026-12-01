@@ -2,6 +2,7 @@ import Combine
 import CoreData
 import Foundation
 import LoopKit
+import MedtrumLifecycleKit
 import SwiftDate
 import Swinject
 
@@ -41,6 +42,16 @@ extension PumpHistoryStorage {
 }
 
 final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
+    /// Display metadata only. Exact command identity is required; durations,
+    /// rates and the current dosing mode do not establish pulse provenance.
+    static func annotatePulseHistory(_ row: PumpEventStored, from event: NewPumpEvent,
+                                     history: MedtrumBasalPulseHistory = .shared) {
+        guard row.tempBasal?.isScheduledBasal == false,
+              event.type == .tempBasal, event.dose?.type == .tempBasal,
+              history.contains(event.dose?.decisionId) else { return }
+        row.note = MedtrumBasalPulseHistory.eventMarker
+    }
+
     private let processQueue = DispatchQueue(label: "BasePumpHistoryStorage.processQueue")
     @Injected() var storage: FileStorage!
     @Injected() private var broadcaster: Broadcaster!
@@ -139,6 +150,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                     ?? byTimestampAndType[fallbackKey]
 
                 if let match = match {
+                    Self.annotatePulseHistory(match, from: event)
                     assertedRows.insert(match.objectID)
                     if !simulated, let syncIdentifier, match.syncIdentifier == syncIdentifier {
                         match.isSimulated = false
@@ -210,6 +222,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                 }
 
                 // same-batch dedup
+                Self.annotatePulseHistory(newPumpEvent, from: event)
                 if let syncIdentifier = newPumpEvent.syncIdentifier {
                     bySyncIdentifier[syncIdentifier] = newPumpEvent
                 }

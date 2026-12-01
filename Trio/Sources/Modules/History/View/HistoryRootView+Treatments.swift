@@ -1,4 +1,5 @@
 import CoreData
+import MedtrumLifecycleKit
 import SwiftUI
 
 extension History.RootView {
@@ -74,7 +75,8 @@ extension History.RootView {
                         )
                 }
             } else if let tempBasal = item.tempBasal, let rate = tempBasal.rate {
-                Image(systemName: "circle.fill").foregroundColor(Color.insulin.opacity(0.4))
+                Image(systemName: "circle.fill")
+                    .foregroundColor(item.note == MedtrumBasalPulseHistory.eventMarker ? Color.insulin : Color.insulin.opacity(0.4))
                 Text(
                     tempBasal
                         .isScheduledBasal ? String(

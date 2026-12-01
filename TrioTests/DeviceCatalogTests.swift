@@ -1,9 +1,12 @@
 import DanaKit
+import CoreData
 import Foundation
 import HiroSibionicsKit
+import LoopKit
 import LoopKitUI
 import MachO
 import MedtrumKit
+import MedtrumLifecycleKit
 import MinimedKit
 import ObjectiveC
 import OmnipodKit
@@ -12,6 +15,57 @@ import Testing
 import UIKit
 
 @Suite("Device Catalog Tests") struct DeviceCatalogTests {
+    @Test("Pulse history marker persists without changing the delivered basal")
+    func pulseHistoryProvenancePersists() async throws {
+        let suite = "pulse-history-app-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let history = MedtrumBasalPulseHistory(defaults: defaults)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var intent = try #require(MedtrumShortTempBasal(sessionID: Data([1]), sessionStartedAt: now,
+            commandID: UUID(), rate: 4, minutes: 4, requestedAt: now, automatic: true))
+        intent.pulseBudget = 0.2
+        history.observe(rawState: ["shortTempBasal": try JSONEncoder().encode(intent)])
+        let pulseID = intent.commandID
+        let stack = try await CoreDataStack.createForTests()
+        let context = stack.newTaskContext()
+        try await context.perform {
+            let row = PumpEventStored(context: context)
+            row.id = UUID().uuidString
+            row.timestamp = now
+            row.type = "TempBasal"
+            row.syncIdentifier = "unchanged-native-identity"
+            let basal = TempBasalStored(context: context)
+            basal.pumpEvent = row
+            basal.rate = NSDecimalNumber(value: 4)
+            basal.duration = 4
+            basal.isScheduledBasal = false
+            func event(_ id: UUID) -> LoopKit.NewPumpEvent {
+                let dose = LoopKit.DoseEntry(type: .tempBasal, startDate: now,
+                    endDate: now.addingTimeInterval(240), value: 4, unit: .unitsPerHour,
+                    decisionId: id, automatic: true, isMutable: true)
+                return LoopKit.NewPumpEvent(date: now, dose: dose, raw: Data([1]), title: "Temp Basal")
+            }
+            BasePumpHistoryStorage.annotatePulseHistory(row, from: event(UUID()), history: history)
+            #expect(row.note == nil)
+            basal.isScheduledBasal = true
+            BasePumpHistoryStorage.annotatePulseHistory(row, from: event(pulseID), history: history)
+            #expect(row.note == nil)
+            basal.isScheduledBasal = false
+            BasePumpHistoryStorage.annotatePulseHistory(row, from: event(pulseID), history: history)
+            #expect(row.note == MedtrumBasalPulseHistory.eventMarker)
+            #expect(basal.rate?.doubleValue == 4 && basal.duration == 4)
+            #expect(row.syncIdentifier == "unchanged-native-identity")
+            try context.save()
+            let id = row.objectID
+            context.reset()
+            let stored = try context.existingObject(with: id)
+            let restored = try #require(stored as? PumpEventStored)
+            #expect(restored.note == MedtrumBasalPulseHistory.eventMarker)
+            #expect(restored.tempBasal?.rate?.doubleValue == 4 && restored.tempBasal?.duration == 4)
+        }
+    }
+
     private final class GS1TestTransport: SibionicsTransporting {
         var onEvent: (SibionicsTransportEvent) -> Void = { _ in }
         func send(_: SibionicsSessionAction) {}

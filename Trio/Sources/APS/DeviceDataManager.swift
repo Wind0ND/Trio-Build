@@ -5,6 +5,7 @@ import Foundation
 import LoopKit
 import LoopKitUI
 import MedtrumKit
+import MedtrumLifecycleKit
 import MinimedKit
 import MockKit
 import MockKitUI
@@ -102,6 +103,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
                 pumpManager.delegateQueue = processQueue
                 pumpManager.pumpManagerDelegate = self
                 if let medtrum = pumpManager as? MedtrumPumpManager {
+                    MedtrumBasalPulseHistory.shared.observe(rawState: medtrum.rawState)
                     medtrum.isCurrentBasalPulsePump = { [weak self, weak medtrum] in
                         guard let self, let medtrum else { return false }
                         return self.pumpManager === medtrum
@@ -450,7 +452,11 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
 
     func pumpManagerDidUpdateState(_ pumpManager: PumpManager) {
         guard self.pumpManager === pumpManager else { return }
-        rawPumpManager = pumpManager.rawValue
+        let raw = pumpManager.rawValue
+        rawPumpManager = raw
+        if pumpManager is MedtrumPumpManager, let state = raw["state"] as? PumpManager.RawStateValue {
+            MedtrumBasalPulseHistory.shared.observe(rawState: state)
+        }
         pumpName.send(pumpManager.localizedTitle)
     }
 
