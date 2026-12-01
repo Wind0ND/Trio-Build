@@ -1,0 +1,18 @@
+# GS1 extension implementation plan
+
+> Execute inline using executing-plans; one whole-branch review at completion.
+
+**Goal/spec:** User requested a saved GS1 experimental checkbox under Device Lifetime Extensions for future physical testing. Existing GS1 expectedLifetime is already used for session status (23d19h41m), while expiry displays 14d and sample publishing has no lifetime check. Make the optional software window coherent and explicit, default off. No sensor writes, activation, reset, or arbitrary extension days.
+
+**Architecture:** A pure policy and persistent preference in the independent SibionicsCore own GS1 CN/EU/Hematonix eligibility. The manager uses the same selected lifetime for status, expiry, progress and publication. SwiftUI provides the single saved toggle. GS2/GS3 policies, data validation, freshness, deduplication, filtering and loop timing remain unchanged.
+
+**Tech:** Swift, XCTest/Swift Testing, SwiftUI AppStorage, existing Xcode/macOS CI and TestFlight.
+
+- [ ] Add real-manager default-off regression to existing selected DeviceCatalogTests; observe runtime RED in actual iOS CI.
+- [ ] Add/implement pure lifetime preference/policy tests for defaults, persistence, GS1 boundary, unsupported models and stale/future data. Wire manager and central settings, preserving pipeline accumulation while refusing ineligible publication.
+- [ ] Verify native Sibionics suite and actual App CGM suite, positive executed counts. Verify unrelated owning sources unchanged against build46. One final review; no redundant unaffected checks.
+- [ ] Promote tested source, run normal signed archive/upload once; verify executable bundle versions, translated strings, source SHA and Apple internal-group availability. Record actual commands, exit codes, limitations and device-test steps.
+
+**Review focus:** Live switch off after 14d; 14d/exact-cap edges; no-start sessions; confirmed device terminal state; queued samples/future or stale glucose; no mutation of existing sensor parameters.
+
+**Physical limitation:** Fixed software cap is not proof of hardware endurance or fresh sensing. GS3 remains unsupported. No firmware lifetime command has been identified for GS1.

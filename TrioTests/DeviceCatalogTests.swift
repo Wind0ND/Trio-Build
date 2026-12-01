@@ -1,5 +1,6 @@
 import DanaKit
 import Foundation
+import HiroSibionicsKit
 import LoopKitUI
 import MachO
 import MedtrumKit
@@ -11,6 +12,35 @@ import Testing
 import UIKit
 
 @Suite("Device Catalog Tests") struct DeviceCatalogTests {
+    private final class GS1TestTransport: SibionicsTransporting {
+        var onEvent: (SibionicsTransportEvent) -> Void = { _ in }
+        func send(_: SibionicsSessionAction) {}
+        func connect(after _: TimeInterval) {}
+        func stop() {}
+    }
+
+    @Test("GS1 extension is opt-in after rated wear")
+    @MainActor func gs1ExtensionDefaultsOff() throws {
+        let key = "hiroSibionicsGS1WearExtensionEnabled"
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: key)
+        defaults.removeObject(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 24 * 60 * 60
+        let start = now.addingTimeInterval(-15 * day)
+        let identity = SibionicsIdentity(serial: "SN000000000001", batch: "B000",
+                                        shortCode: "ABCD1234", probeCode: nil, variant: .chinese)
+        let state = SibionicsState(identity: identity, protocolMode: .chinese,
+                                  sensitivity: 1.44, sessionStart: start, sessionStartVerified: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = SibionicsCGMManager(state: state, transport: GS1TestTransport(),
+                                         journalDirectory: directory, now: { now })
+        #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+    }
+
     /// Persisted `pluginIdentifier` per CGM manager type; LoopKit only exposes it per instance.
     private static let cgmPluginIdentifiers = [
         "LibreTransmitterManagerV3": "LibreTransmitterManagerV3",
