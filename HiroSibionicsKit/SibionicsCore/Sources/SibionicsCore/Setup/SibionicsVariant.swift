@@ -4,6 +4,20 @@ public enum SibionicsVariant: String, CaseIterable, Codable, Sendable {
     case eu, hematonix, chinese, sibionics2, gs3
 }
 
+/// GS1 software wear selection. API scaffold for the boundary regression.
+public enum SibionicsGS1WearExtension {
+    public static let enabledKey = "hiroSibionicsGS1WearExtensionEnabled"
+    public static func isEnabled(in defaults: UserDefaults = .standard) -> Bool { false }
+    public static func applies(to variant: SibionicsVariant) -> Bool { false }
+    public static func lifetime(for variant: SibionicsVariant, enabled: Bool) -> TimeInterval {
+        variant.expectedLifetime
+    }
+    public static func permitsPublication(variant: SibionicsVariant, start: Date?, enabled: Bool,
+                                         eventTime: Date, now: Date, maximumAge: TimeInterval) -> Bool {
+        SibionicsSessionPolicy.isPublishableTimestamp(eventTime, now: now, maximumAge: maximumAge)
+    }
+}
+
 public extension SibionicsVariant {
     private static let day: TimeInterval = 24 * 60 * 60
     private static let defaultLifetime: TimeInterval = 14 * day
