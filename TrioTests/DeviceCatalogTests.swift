@@ -13,8 +13,9 @@ import OmnipodKit
 import Testing
 @testable import Trio
 import UIKit
+import XCTest
 
-@Suite("Device Catalog Tests") struct DeviceCatalogTests {
+@Suite("Device Catalog Tests", .serialized) struct DeviceCatalogTests {
     private final class GS1TestClock {
         private let lock = NSLock()
         private var value: Date
@@ -26,14 +27,14 @@ import UIKit
     }
 
     private final class GS1StatusProbe: CGMManagerStatusObserver {
-        let expired = DispatchSemaphore(value: 0)
+        let expired = XCTestExpectation(description: "GS1 observer received expired status")
         func cgmManager(_: CGMManager, didUpdate status: CGMManagerStatus) {
-            if !status.hasValidSensorSession { expired.signal() }
+            if !status.hasValidSensorSession { expired.fulfill() }
         }
     }
 
     @Test("GS1 expiry notifies observers without a new sensor packet")
-    @MainActor func gs1QuietExpiryNotifiesStatus() throws {
+    @MainActor func gs1QuietExpiryNotifiesStatus() async throws {
         let defaults = UserDefaults.standard
         let key = SibionicsGS1WearExtension.enabledKey
         let previous = defaults.object(forKey: key)
@@ -54,11 +55,11 @@ import UIKit
                 journalDirectory: directory, now: { clock.date })
             #expect(manager.cgmManagerStatus.hasValidSensorSession)
             let probe = GS1StatusProbe()
-            manager.addStatusObserver(probe, queue: DispatchQueue(label: "gs1-expiry-test"))
+            manager.addStatusObserver(probe, queue: .main)
+            defer { manager.removeStatusObserver(probe) }
             clock.date = base.addingTimeInterval(1)
-            withExtendedLifetime((manager, probe)) {
-                #expect(probe.expired.wait(timeout: .now() + 3) == .success)
-            }
+            let result = await XCTWaiter.fulfillment(of: [probe.expired], timeout: 3)
+            #expect(result == .completed)
             #expect(!manager.cgmManagerStatus.hasValidSensorSession)
         }
     }
