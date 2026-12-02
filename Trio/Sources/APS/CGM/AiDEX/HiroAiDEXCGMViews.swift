@@ -6,6 +6,10 @@ import SwiftUI
 import UIKit
 
 extension HiroAiDEXCGMManager {
+    func formattedLatestGlucose(using preference: DisplayGlucosePreference) -> String? {
+        latestGlucose.map { preference.format(LoopQuantity(unit: .milligramsPerDeciliter, doubleValue: $0)) }
+    }
+
     static func setupViewController(bluetoothProvider: BluetoothProvider, displayGlucosePreference: DisplayGlucosePreference,
                                     colorPalette: LoopUIColorPalette, allowDebugFeatures: Bool,
                                     prefersToSkipUserInteraction: Bool) -> SetupUIResult<CGMManagerViewController, CGMManagerUI> {
@@ -17,7 +21,7 @@ extension HiroAiDEXCGMManager {
                 controller.cgmManagerOnboardingDelegate?.cgmManagerOnboarding(didOnboardCGMManager: manager)
                 controller.notifyComplete()
             }
-            controller.setViewControllers([UIHostingController(rootView: setup)], animated: false)
+            controller.setViewControllers([UIHostingController(rootView: setup.environmentObject(displayGlucosePreference))], animated: false)
             return .userInteractionRequired(controller)
         }
     }
@@ -119,6 +123,7 @@ extension HiroAiDEXCGMManager {
 }
 
 private struct HiroAiDEXPreview: View {
+    @EnvironmentObject private var preference: DisplayGlucosePreference
     @ObservedObject var manager: HiroAiDEXCGMManager
     let complete: () -> Void
     @State private var now = Date()
@@ -133,8 +138,8 @@ private struct HiroAiDEXPreview: View {
             if let end = manager.sensorWarmupEndDate, now < end {
                 LabeledContent("Warmup ends around") { Text(end, style: .time) }
             }
-            if let glucose = manager.latestGlucose, let date = manager.latestSampleDate {
-                Text(String(format: "%.1f mmol/L", glucose / 18.0182)).font(.title2)
+            if let glucose = manager.formattedLatestGlucose(using: preference), let date = manager.latestSampleDate {
+                Text(glucose).font(.title2)
                 LabeledContent("Sensor reading time") { Text(date, style: .time) }
             }
             Button("Use as CGM source", action: complete)
@@ -148,6 +153,7 @@ private struct HiroAiDEXPreview: View {
 }
 
 private struct HiroAiDEXSettingsView: View {
+    @EnvironmentObject private var preference: DisplayGlucosePreference
     @ObservedObject var manager: HiroAiDEXCGMManager
     let done: () -> Void
     @State private var confirmRemoval = false
@@ -166,8 +172,8 @@ private struct HiroAiDEXSettingsView: View {
                 if let end = manager.sensorWarmupEndDate, tick < end {
                     LabeledContent("Warmup ends around") { Text(end, style: .time) }
                 }
-                if let value = manager.latestGlucose, let date = manager.latestSampleDate {
-                    Text(String(format: "%.1f mmol/L", value / 18.0182)).font(.title2)
+                if let glucose = manager.formattedLatestGlucose(using: preference), let date = manager.latestSampleDate {
+                    Text(glucose).font(.title2)
                     LabeledContent("Sensor reading time") { Text(date, format: .dateTime) }
                     if tick.timeIntervalSince(date) >= 360 { Text("No recent sensor reading").foregroundStyle(.orange) }
                 }

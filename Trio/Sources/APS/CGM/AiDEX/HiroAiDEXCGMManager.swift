@@ -55,11 +55,15 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         activateNewSensor = rawState["activateNewSensor"] as? Bool ?? false
         activationAttemptedAt = rawState["activationAttemptedAt"] as? Date
         if let savedStage = rawState["lifetimeStage"] as? String {
-            // Retain completed readback as historical activation evidence, not
-            // a command intent. In-progress work cannot resume after restart.
+            // Only unfinished operations become interrupted on restart.
             var restoredLifetime = AiDEXLifetimeExperimentStatus()
-            let stage = AiDEXLifetimeExperimentStatus.Stage(rawValue: savedStage)
-            restoredLifetime.stage = stage == .savedOnly || stage == .verified ? stage! : .interrupted
+            let stage = AiDEXLifetimeExperimentStatus.Stage(rawValue: savedStage) ?? .interrupted
+            switch stage {
+            case .reading, .ready, .writing, .verifying:
+                restoredLifetime.stage = .interrupted
+            case .idle, .savedOnly, .verified, .failed, .unsupported, .interrupted:
+                restoredLifetime.stage = stage
+            }
             restoredLifetime.originalHash = rawState["lifetimeOriginalHash"] as? String
             restoredLifetime.candidateHash = rawState["lifetimeCandidateHash"] as? String
             restoredLifetime.originalDays = rawState["lifetimeOriginalDays"] as? Int
@@ -235,7 +239,8 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         case let .state(state):
             locked {
                 connectionState = state
-                if ![.waitingForData, .receiving].contains(state) { clockVerified = false }
+                // A rejected frame keeps the same authenticated link and sensor clock.
+                if ![.waitingForData, .receiving, .invalidData].contains(state) { clockVerified = false }
             }
         case let .activationAttempted(date):
             locked { activationAttemptedAt = date }

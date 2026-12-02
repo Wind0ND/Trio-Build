@@ -136,10 +136,27 @@ struct AiDEXCGMIntegrationTests {
         #expect(manager.canCompleteSetup)
 
         manager.ingestNativeEvent(.state(.disconnected))
+        manager.ingestNativeEvent(.state(.invalidData))
+        manager.ingestNativeEvent(.state(.receiving))
+        #expect(!manager.canCompleteSetup)
         manager.ingestNativeEvent(.state(.waitingForData))
         #expect(!manager.canCompleteSetup)
         manager.ingestNativeEvent(.sessionStart(start))
         #expect(manager.canCompleteSetup)
+    }
+
+    @MainActor @Test("The current AiDEX reading uses the selected glucose unit")
+    func currentReadingDisplayUnits() throws {
+        let manager = try #require(HiroAiDEXCGMManager(rawState: [
+            "version": 1, "serial": "TEST000001", "lastGlucose": 180.0, "lastSampleDate": Date()
+        ]))
+        let examples: [(LoopUnit, String)] = [(.milligramsPerDeciliter, "180 mg/dL"), (.millimolesPerLiter, "10.0 mmol/L")]
+        for (unit, expected) in examples {
+            let preference = DisplayGlucosePreference(displayGlucoseUnit: unit)
+            preference.formatter.locale = Locale(identifier: "en_US")
+            preference.formatter.avoidLineBreaking = false
+            #expect(manager.formattedLatestGlucose(using: preference) == expected)
+        }
     }
 
     @Test("Lifetime preparation retains its terminal outcome across restart; unfinished work is interrupted")
