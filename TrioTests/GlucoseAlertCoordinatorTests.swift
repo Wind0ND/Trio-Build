@@ -75,7 +75,7 @@ import Testing
         (-561, -1805, false),
         (0, 20, false),
         (35, 30, true),
-        (45, -1805, true)
+        (42, -1805, true)
     ]) func validatesGlucoseUsedForCarbs(
         naiveGlucose: Int, guardGlucose: Int, allowsAmount: Bool
     ) {
