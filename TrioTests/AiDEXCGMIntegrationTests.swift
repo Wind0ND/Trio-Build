@@ -121,14 +121,35 @@ struct AiDEXCGMIntegrationTests {
         restored.cgmManagerDelegate = nil
     }
 
-    @Test("Completed lifetime readback survives restart as history; unfinished work is interrupted")
+    @MainActor @Test("A bad frame blocks setup only until this verified connection receives a valid reading")
+    func setupRecoversAfterInvalidFrame() throws {
+        let now = Date()
+        let start = now.addingTimeInterval(-3_600)
+        let manager = try #require(HiroAiDEXCGMManager(serial: "TEST000003"))
+        manager.ingestNativeEvent(.state(.waitingForData))
+        manager.ingestNativeEvent(.sessionStart(start))
+        manager.ingestNativeEvent(.state(.invalidData))
+        #expect(!manager.canCompleteSetup)
+        manager.ingestNativeEvent(.state(.receiving))
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 60, glucoseMgdL: 120), receivedAt: now))
+        #expect(manager.latestSampleDate == now)
+        #expect(manager.canCompleteSetup)
+
+        manager.ingestNativeEvent(.state(.disconnected))
+        manager.ingestNativeEvent(.state(.waitingForData))
+        #expect(!manager.canCompleteSetup)
+        manager.ingestNativeEvent(.sessionStart(start))
+        #expect(manager.canCompleteSetup)
+    }
+
+    @Test("Lifetime preparation retains its terminal outcome across restart; unfinished work is interrupted")
     func lifetimeResultRestore() throws {
-        for stage in ["savedOnly", "verified", "writing", "reading", "verifying"] {
+        let terminal = ["savedOnly", "verified", "unsupported", "failed", "interrupted"]
+        for stage in terminal + ["writing", "reading", "ready", "verifying", "unknown"] {
             let manager = try #require(HiroAiDEXCGMManager(rawState: [
                 "version": 1, "serial": "TEST000004", "lifetimeStage": stage, "lifetimeTargetDays": 18
             ]))
-            let completed = stage == "savedOnly" || stage == "verified"
-            #expect(manager.lifetimeExperimentStatus.stage.rawValue == (completed ? stage : "interrupted"))
+            #expect(manager.lifetimeExperimentStatus.stage.rawValue == (terminal.contains(stage) ? stage : "interrupted"))
             #expect(manager.lifetimeExperimentStatus.targetDays == 18)
             #expect(manager.rawState["activateNewSensor"] as? Bool == false)
             #expect(!manager.canCompleteSetup)
