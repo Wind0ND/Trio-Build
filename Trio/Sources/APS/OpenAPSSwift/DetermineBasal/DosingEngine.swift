@@ -1,9 +1,17 @@
 import Foundation
 
 enum DosingEngine {
+    struct CarbsRequirement {
+        let carbs: Decimal
+        let minutes: Decimal
+        let glucoseEstimate: Decimal
+
+        var displayGrams: Decimal? { glucoseEstimate > 0 ? carbs : nil }
+    }
+
     struct DosingInputs {
         let reason: String
-        let carbsRequired: (carbs: Decimal, minutes: Decimal)?
+        let carbsRequired: CarbsRequirement?
         let rawCarbsRequired: Decimal
     }
 
@@ -183,7 +191,7 @@ enum DosingEngine {
             adjustedCarbRatio: forecast.adjustedCarbRatio
         )
 
-        var carbsRequired: (carbs: Decimal, minutes: Decimal)?
+        var carbsRequired: CarbsRequirement?
         if carbsRequiredResult.carbs >= profile.carbsReqThreshold, carbsRequiredResult.minutes <= 45 {
             // Note: carbs message is added in DetermineBasalGenerator after smbReason to match JS order
             carbsRequired = carbsRequiredResult
@@ -208,7 +216,7 @@ enum DosingEngine {
         overrideFactor: Decimal,
         adjustedSensitivity: Decimal,
         adjustedCarbRatio: Decimal
-    ) -> (carbs: Decimal, minutes: Decimal) {
+    ) -> CarbsRequirement {
         var carbsRequiredGlucose = naiveEventualGlucose
         if naiveEventualGlucose < 40 {
             carbsRequiredGlucose = min(minGuardGlucose, naiveEventualGlucose)
@@ -235,14 +243,15 @@ enum DosingEngine {
         let mealCarbs = mealData.carbs
         let cobForCarbsRequired = max(0, mealData.mealCOB - (Decimal(0.25) * mealCarbs))
 
-        guard adjustedCarbRatio > 0 else { return (carbs: 0, minutes: minutesAboveThreshold) }
+        let noAmount = CarbsRequirement(carbs: 0, minutes: minutesAboveThreshold, glucoseEstimate: carbsRequiredGlucose)
+        guard adjustedCarbRatio > 0 else { return noAmount }
         let carbSensitivityFactor = adjustedSensitivity / adjustedCarbRatio
-        guard carbSensitivityFactor > 0 else { return (carbs: 0, minutes: minutesAboveThreshold) }
+        guard carbSensitivityFactor > 0 else { return noAmount }
 
         var carbsRequired = (glucoseUndershoot - zeroTempEffect) / carbSensitivityFactor - cobForCarbsRequired
         carbsRequired = carbsRequired.jsRounded()
 
-        return (carbs: carbsRequired, minutes: minutesAboveThreshold)
+        return CarbsRequirement(carbs: carbsRequired, minutes: minutesAboveThreshold, glucoseEstimate: carbsRequiredGlucose)
     }
 
     /// Determines if a low glucose suspend is warranted.

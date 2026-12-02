@@ -14,6 +14,7 @@ struct Determination: JSON, Equatable {
     var predictions: Predictions?
     var deliverAt: Date?
     let carbsReq: Decimal?
+    var carbsRequiredAmountUnavailable: Bool? = nil
     let temp: TempType?
     var bg: Decimal?
     let reservoir: Decimal?
@@ -61,6 +62,7 @@ extension Determination {
         case predictions = "predBGs"
         case deliverAt
         case carbsReq
+        case carbsRequiredAmountUnavailable
         case temp
         case bg
         case reservoir

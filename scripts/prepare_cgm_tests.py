@@ -6,13 +6,15 @@ import re
 
 TEST_EXCEPTIONS = '3E1D5E0630B38478009336E6'
 FILES = ['DeviceCatalogTests.swift', 'AiDEXCGMIntegrationTests.swift', 'OttaiKitTests.swift']
+HIRO_FILES = ['GlucoseAlertCoordinatorTests.swift', 'TrioAlertCategoryTests.swift']
 
 
-def prepare(project):
+def prepare(project, include_alerts=False):
     repo = Path(__file__).resolve().parents[1]
     test_root = repo / 'TrioTests'
-    assert all((test_root / name).is_file() for name in FILES)
-    excluded = {p.relative_to(test_root).as_posix() for p in test_root.rglob('*') if p.is_file()} - set(FILES)
+    selected = FILES + (HIRO_FILES if include_alerts else [])
+    assert all((test_root / name).is_file() for name in selected)
+    excluded = {p.relative_to(test_root).as_posix() for p in test_root.rglob('*') if p.is_file()} - set(selected)
     # Xcode treats this explicit folder as one copied resource, not individual files.
     excluded.add('OpenAPSSwiftTests/Parity/goldens')
     assert 'Info.plist' in excluded and 'QuickPickTreatmentsTests.swift' in excluded
@@ -30,11 +32,13 @@ def prepare(project):
     # detaching the root reverses how Xcode interprets its exception membership.
     text = text[:found.start()] + new + text[found.end():]
     project.write_bytes(text.encode('utf-8'))
-    print('Focused CGM test membership:', ', '.join(FILES))
+    print('Focused test membership:', ', '.join(selected))
     print('Excluded test-only sources/resources:', len(excluded))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--project', type=Path, default=Path('Trio.xcodeproj/project.pbxproj'))
-    prepare(parser.parse_args().project)
+    parser.add_argument('--include-alerts', action='store_true')
+    options = parser.parse_args()
+    prepare(options.project, options.include_alerts)

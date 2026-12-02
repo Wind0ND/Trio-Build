@@ -29,6 +29,7 @@ final class GlucoseAlertCoordinator: Injectable {
 
     private let evaluationQueue = DispatchQueue(label: "GlucoseAlertCoordinator.queue")
     private var firingAlertIDs: Set<UUID> = []
+    private var unquantifiedCarbsAlertIDs: Set<UUID> = []
     private var subscriptions = Set<AnyCancellable>()
     @SyncAccess private var alertsSnapshot: [GlucoseAlert] = []
     @SyncAccess private var configurationSnapshot = GlucoseAlertConfiguration()
@@ -278,11 +279,17 @@ final class GlucoseAlertCoordinator: Injectable {
                 retractIfFiring(alarm)
                 continue
             }
-            guard let carbs = carbsReq, carbs >= alarm.thresholdMgDL else {
+            if determination.carbsRequiredAmountUnavailable == true {
+                if !unquantifiedCarbsAlertIDs.contains(alarm.id) {
+                    retractIfFiring(alarm)
+                    unquantifiedCarbsAlertIDs.insert(alarm.id)
+                }
+                fireIfNeeded(alarm, valueMgDL: nil)
+            } else if let carbs = carbsReq, carbs >= alarm.thresholdMgDL {
+                fireIfNeeded(alarm, valueMgDL: carbs)
+            } else {
                 retractIfFiring(alarm)
-                continue
             }
-            fireIfNeeded(alarm, valueMgDL: carbs)
         }
     }
 
@@ -291,13 +298,14 @@ final class GlucoseAlertCoordinator: Injectable {
     /// Called only from the evaluation queue (forecast + reading paths both
     /// dispatch through `evaluationQueue` before invoking the evaluators),
     /// so `firingAlertIDs` is serialized without an extra `.sync` hop.
-    private func fireIfNeeded(_ alarm: GlucoseAlert, valueMgDL: Decimal) {
+    private func fireIfNeeded(_ alarm: GlucoseAlert, valueMgDL: Decimal?) {
         dispatchPrecondition(condition: .onQueue(evaluationQueue))
         guard !firingAlertIDs.contains(alarm.id) else { return }
         firingAlertIDs.insert(alarm.id)
 
         let title = alarm.name.isEmpty ? alarm.type.displayName : alarm.name
-        let body = bodyText(for: alarm, valueMgDL: valueMgDL)
+        let body = valueMgDL.map { bodyText(for: alarm, valueMgDL: $0) } ??
+            String(localized: "Low glucose is predicted. Check your glucose. A carb amount could not be estimated reliably.")
         let content = Alert.Content(
             title: title,
             body: body,
@@ -318,6 +326,7 @@ final class GlucoseAlertCoordinator: Injectable {
         dispatchPrecondition(condition: .onQueue(evaluationQueue))
         guard firingAlertIDs.contains(alarm.id) else { return }
         firingAlertIDs.remove(alarm.id)
+        unquantifiedCarbsAlertIDs.remove(alarm.id)
         trioAlertManager.retractAlert(identifier: alertID(for: alarm))
     }
 
@@ -479,6 +488,7 @@ extension GlucoseAlertCoordinator: GlucoseSnoozeObserver {
             let ids = Set(matchingAlarms.map(\.id))
             self.evaluationQueue.async { [weak self] in
                 self?.firingAlertIDs.subtract(ids)
+                self?.unquantifiedCarbsAlertIDs.subtract(ids)
             }
         }
     }

@@ -105,9 +105,17 @@ protocol BolusFailureObserver {
 enum APSError: LocalizedError {
     case pumpError(Error)
     case invalidPumpState(message: String)
+    case manualBolusInProgress
     case glucoseError(message: String)
     case apsError(message: String)
     case manualBasalTemp(message: String)
+
+    static func forActiveBolus(_ state: PumpManagerStatus.BolusState) -> Self {
+        if case let .inProgress(dose) = state, dose.automatic == false {
+            return .manualBolusInProgress
+        }
+        return .invalidPumpState(message: "Pump delivery state changed")
+    }
 
     var errorDescription: String? {
         switch self {
@@ -115,6 +123,8 @@ enum APSError: LocalizedError {
             return String(localized: "Pump Error (\(error.localizedDescription)).")
         case let .invalidPumpState(message):
             return String(localized: "Invalid Pump State (\(message)).")
+        case .manualBolusInProgress:
+            return String(localized: "The pump is delivering a manual bolus. This loop skipped automatic delivery.")
         case let .glucoseError(message):
             return String(localized: "Invalid Glucose (\(message)).")
         case let .apsError(message):
@@ -1174,13 +1184,16 @@ final class BaseAPSManager: APSManager, Injectable {
             guard inputs.permitsDelivery(current: automaticDeliveryContext, deliverAt: deliverAt, now: Date()) else {
                 throw AutomaticDeliveryInvalidation.contextChanged
             }
-            guard !pump.status.deliveryIsUncertain else { throw PumpManagerError.uncertainDelivery }
-            guard let basalState = pump.status.basalDeliveryState,
+            let status = pump.status
+            guard !status.deliveryIsUncertain else { throw PumpManagerError.uncertainDelivery }
+            guard let basalState = status.basalDeliveryState,
                   !basalState.isSuspended, basalState != .pumpInoperable,
-                  let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: basalState, uncertain: pump.status.deliveryIsUncertain, isCurrentPump: true),
-                  observed.permitsAutomaticDelivery(manualFlag: isManualTempBasal), !pump.status.pumpStatus.suspended,
-                  (allowReservedBolus || !pump.status.pumpStatus.bolusing) else {
+                  let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: basalState, uncertain: status.deliveryIsUncertain, isCurrentPump: true),
+                  observed.permitsAutomaticDelivery(manualFlag: isManualTempBasal), !status.pumpStatus.suspended else {
                 throw APSError.invalidPumpState(message: "Pump delivery state changed")
+            }
+            guard allowReservedBolus || !status.pumpStatus.bolusing else {
+                throw APSError.forActiveBolus(status.bolusState)
             }
         }
         try checkDelivery()
@@ -1458,6 +1471,8 @@ final class BaseAPSManager: APSManager, Injectable {
                         + "\n\n\(inner.localizedDescription)"
                 )
             case let .invalidPumpState(message): return (String(localized: "Pump State Error"), message)
+            case .manualBolusInProgress:
+                return (String(localized: "Manual Bolus in Progress"), apsError.localizedDescription)
             case let .glucoseError(message): return (String(localized: "Glucose Error"), message)
             case let .apsError(message): return (String(localized: "Algorithm Error"), message)
             case let .manualBasalTemp(message): return (String(localized: "Manual Temp Basal Active"), message)

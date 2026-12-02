@@ -182851,6 +182851,16 @@
         }
       }
     },
+    "Manual Bolus in Progress" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动大剂量进行中"
+          }
+        }
+      }
+    },
     "Manual Temp Basal Active" : {
       "localizations" : {
         "bg" : {
@@ -302500,6 +302510,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要修改預測的顯示方式，請前往設定 > 功能 > 使用者介面 > 預測顯示類型。"
+          }
+        }
+      }
+    },
+    "Low glucose is predicted. Check your glucose. A carb amount could not be estimated reliably." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计可能出现低血糖，请核实血糖。暂时无法可靠估计需补充的碳水量。"
+          }
+        }
+      }
+    },
+    "The pump is delivering a manual bolus. This loop skipped automatic delivery." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵正在输注手动大剂量，本轮闭环已跳过自动输注。"
           }
         }
       }

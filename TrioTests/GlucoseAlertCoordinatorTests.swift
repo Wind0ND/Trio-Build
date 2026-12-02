@@ -70,6 +70,32 @@ import Testing
             type: .carbsRequired, latestMgDL: 0, thresholdMgDL: 50, recoveryMarginMgDL: 5
         ))
     }
+
+    @Test("an impossible glucose projection has no user-facing carb amount", arguments: [
+        (-561, -1805, false),
+        (0, 20, false),
+        (35, 30, true),
+        (45, -1805, true)
+    ]) func validatesGlucoseUsedForCarbs(
+        naiveGlucose: Int, guardGlucose: Int, allowsAmount: Bool
+    ) {
+        let meal = ComputedCarbs(
+            carbs: 0, mealCOB: 0, currentDeviation: nil, maxDeviation: 0, minDeviation: 0,
+            slopeFromMaxDeviation: 0, slopeFromMinDeviation: 0, allDeviations: [], lastCarbTime: 0
+        )
+        let result = DosingEngine.calculateCarbsRequired(
+            mealData: meal, naiveEventualGlucose: Decimal(naiveGlucose), minGuardGlucose: Decimal(guardGlucose),
+            threshold: 72, iobForecast: [110, 105, 90, 79, 65], cobForecast: [], carbImpact: 0,
+            remainingCarbImpactPeak: 0, currentBasal: 1.2, overrideFactor: 1, adjustedSensitivity: 64,
+            adjustedCarbRatio: 10
+        )
+        #expect(result.minutes == 20)
+        #expect(result.carbs > 0)
+        #expect(result.displayGrams == (allowsAmount ? result.carbs : nil))
+        if naiveGlucose == -561 {
+            #expect(result.carbs > 250)
+        }
+    }
 }
 
 /// Guards the #1428 invariant: "Use CGM App Alerts" suppression applies to

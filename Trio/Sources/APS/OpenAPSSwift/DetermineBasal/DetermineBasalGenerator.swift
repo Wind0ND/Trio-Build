@@ -352,8 +352,10 @@ enum DeterminationGenerator {
             reason += smbReason
         }
         // Add carbs message after smbReason to match JS order
-        if let carbsReq = dosingInputs.carbsRequired {
-            reason += "\(carbsReq.carbs) add'l carbs req w/in \(carbsReq.minutes)m; "
+        let carbsRequired = dosingInputs.carbsRequired
+        let displayCarbs = carbsRequired?.displayGrams
+        if let carbsRequired, let displayCarbs {
+            reason += "\(displayCarbs) add'l carbs req w/in \(carbsRequired.minutes)m; "
         }
 
         var determination = Determination(
@@ -374,7 +376,7 @@ enum DeterminationGenerator {
                 uam: forecastResult.uam?.map { Int($0.jsRounded()) }
             ),
             deliverAt: currentTime,
-            carbsReq: dosingInputs.carbsRequired?.carbs,
+            carbsReq: displayCarbs,
             temp: nil,
             bg: currentGlucose,
             reservoir: nil,
@@ -390,6 +392,9 @@ enum DeterminationGenerator {
             carbRatio: forecastResult.adjustedCarbRatio.jsRounded(scale: 1),
             received: false
         )
+        if carbsRequired != nil, displayCarbs == nil {
+            determination.carbsRequiredAmountUnavailable = true
+        }
         determination.cobProjection = forecastResult.cobProjection
 
         // MARK: - Core dosing logic

@@ -13,13 +13,13 @@ on:
       scope:
         type: choice
         default: all
-        options: [all, app, cgm]
+        options: [all, app, cgm, hiro]
 
 jobs:
   algorithm-package:
     name: Algorithm Package (swift test)
     runs-on: ${{ inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
-    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app' && inputs.scope != 'cgm'
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
 
     steps:
       - name: Select Xcode version
@@ -82,7 +82,7 @@ jobs:
 
   test:
     name: Run Unit Tests
-    runs-on: ${{ inputs.scope == 'cgm' && 'macos-15-intel' || inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
+    runs-on: ${{ (inputs.scope == 'cgm' || inputs.scope == 'hiro') && 'macos-15-intel' || inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
     if: github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch'
 
     env:
@@ -99,9 +99,9 @@ jobs:
     steps:
       - name: Select Xcode version
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-        if: inputs.runner != 'release' || inputs.scope == 'cgm'
+        if: inputs.runner != 'release' || inputs.scope == 'cgm' || inputs.scope == 'hiro'
       - name: Select release Xcode version
-        if: inputs.runner == 'release' && inputs.scope != 'cgm'
+        if: inputs.runner == 'release' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
         run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
 
       - name: Checkout code
@@ -119,7 +119,7 @@ jobs:
           python3 scripts/check_beta_metadata.py
 
       - name: Test standalone device and background packages
-        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm'
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
         run: |
           set -e
           for package in AiDEXKit BackgroundKeepAliveKit CGMSetupKit SiBionicsKit PrivacyKit HiroLoggingKit; do
@@ -127,7 +127,7 @@ jobs:
           done
 
       - name: Build privacy iOS targets
-        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm'
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
         run: |
           swift build --package-path PrivacyKit \
             --scratch-path "$RUNNER_TEMP/privacy-ios-build" \
@@ -189,8 +189,10 @@ jobs:
         run: |
           set -o pipefail
           _start=$(date +%s)
-          if [ "${{ inputs.scope }}" = "cgm" ]; then
-            python3 scripts/prepare_cgm_tests.py
+          if [[ "${{ inputs.scope }}" == cgm || "${{ inputs.scope }}" == hiro ]]; then
+            membership=()
+            if [[ "${{ inputs.scope }}" == hiro ]]; then membership+=(--include-alerts); fi
+            python3 scripts/prepare_cgm_tests.py "${membership[@]}"
             cp Trio.xcodeproj/project.pbxproj "$RUNNER_TEMP/cgm-tested-project.pbxproj"
           fi
           xcodebuild build-for-testing \
@@ -293,8 +295,11 @@ jobs:
           set -o pipefail
           _start=$(date +%s)
           selection=()
-          if [ "${{ inputs.scope }}" = "cgm" ]; then
+          if [[ "${{ inputs.scope }}" == cgm || "${{ inputs.scope }}" == hiro ]]; then
             selection=(-only-testing:TrioTests/DeviceCatalogTests -only-testing:TrioTests/AiDEXCGMIntegrationTests -only-testing:TrioTests/OttaiReconnectGridRecoveryTests)
+            if [[ "${{ inputs.scope }}" == hiro ]]; then
+              selection+=(-only-testing:TrioTests/GlucoseAlertCoordinatorTests -only-testing:TrioTests/CGMOwnershipSuppressionScopeTests -only-testing:TrioTests/TrioAlertCategoryTests)
+            fi
           fi
           xcodebuild test-without-building "${selection[@]}" \
             -workspace Trio.xcworkspace \
@@ -355,7 +360,7 @@ jobs:
         if: always()
         run: |
           git diff --binary > ci-source.patch
-          if [ "${{ inputs.scope }}" = "cgm" ]; then
+          if [[ "${{ inputs.scope }}" == cgm || "${{ inputs.scope }}" == hiro ]]; then
             cmp "$RUNNER_TEMP/cgm-tested-project.pbxproj" Trio.xcodeproj/project.pbxproj
             cp "$RUNNER_TEMP/cgm-tested-project.pbxproj" ci-cgm-test-project.pbxproj
           fi
@@ -363,15 +368,15 @@ jobs:
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/trio-tests.xcresult" > ci-test-summary.json
           fi
 
-      - name: Require executed focused CGM tests
-        if: inputs.scope == 'cgm'
+      - name: Require executed focused App tests
+        if: inputs.scope == 'cgm' || inputs.scope == 'hiro'
         run: |
           python3 - <<'PY'
           import json
           summary = json.load(open('ci-test-summary.json'))
           assert summary.get('failedTests', 0) == 0, summary
-          assert summary.get('passedTests', 0) > 0, 'No selected CGM tests executed'
-          print('Focused CGM executed tests:', summary['passedTests'])
+          assert summary.get('passedTests', 0) > 0, 'No selected App tests executed'
+          print('Focused App executed tests:', summary['passedTests'])
           PY
 
       - name: Upload verification evidence
