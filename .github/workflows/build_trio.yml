@@ -7,6 +7,14 @@ on:
         description: Upload the signed build to TestFlight
         type: boolean
         default: false
+      tested_source_sha:
+        description: Exact source commit to archive when a required test run is provided
+        type: string
+        default: ''
+      required_test_run:
+        description: Focused App test run that must pass before upload
+        type: string
+        default: ''
   schedule:
     # Check for updates every Sunday
     #   Later logic builds if there are updates or if it is the 2nd Sunday of the month
@@ -198,6 +206,7 @@ jobs:
     runs-on: macos-26-intel
     permissions:
       contents: write
+      actions: read
     if:
       | # builds with manual start; if scheduled: once a month or when new commits are found
       github.event_name == 'workflow_dispatch' ||
@@ -212,7 +221,7 @@ jobs:
         with:
           token: ${{ secrets.GH_PAT }}
           submodules: recursive
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || env.TARGET_BRANCH }}
+          ref: ${{ inputs.tested_source_sha || (github.event_name == 'workflow_dispatch' && github.sha || env.TARGET_BRANCH) }}
 
       # Customize Trio: Use patches or download and apply patches from GitHub
       - name: Validate public TestFlight copy
@@ -297,6 +306,30 @@ jobs:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
 
       # Upload to TestFlight
+      - name: Require passing App tests for the archived source
+        if: inputs.required_test_run != '' || inputs.tested_source_sha != ''
+        timeout-minutes: 30
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUIRED_TEST_RUN: ${{ inputs.required_test_run }}
+          TESTED_SOURCE_SHA: ${{ inputs.tested_source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUIRED_TEST_RUN" =~ ^[0-9]+$ ]]
+          [[ "$TESTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$TESTED_SOURCE_SHA"
+          run_endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$REQUIRED_TEST_RUN"
+          until test "$(gh api "$run_endpoint" --jq '.status')" = completed; do sleep 30; done
+          gh api "$run_endpoint" |
+            jq -e --arg sha "$TESTED_SOURCE_SHA" '.head_sha == $sha and .path == ".github/workflows/unit_tests.yml" and .event == "workflow_dispatch" and .conclusion == "success"' > /dev/null
+          evidence="$RUNNER_TEMP/focused-app-evidence"
+          gh run download "$REQUIRED_TEST_RUN" --repo "$GITHUB_REPOSITORY" --name hiro-app-verification --dir "$evidence"
+          jq -e '.result == "Passed" and .passedTests > 36 and .failedTests == 0' "$evidence/ci-test-summary.json" > /dev/null
+          grep -F 'an impossible glucose projection has no user-facing carb amount' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'only a confirmed active manual bolus uses the manual bolus alert' "$evidence/xcodebuild.log" > /dev/null
+          echo "Verified the focused App tests for $TESTED_SOURCE_SHA"
+
       - name: Fastlane upload to TestFlight
         if: github.event_name == 'schedule' || inputs.upload_to_testflight
         run: bundle exec fastlane release
