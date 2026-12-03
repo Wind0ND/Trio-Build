@@ -14,18 +14,18 @@ final class MedtrumExtendedLifePolicyTests: XCTestCase {
         XCTAssertTrue(policy.isWithinPulseWindow(sessionID: session, activatedAt: activated, now: now))
     }
 
-    func testReportedAgeBeyond144HoursOverridesYoungerActivationClockAfterRestoration() throws {
+    func testReportedAgeBeyond128HoursOverridesYoungerActivationClockAfterRestoration() throws {
         var policy = MedtrumExtendedLifePolicy()
-        policy.observe(age: 522_000, sessionID: session, at: now)
+        policy.observe(age: 464_400, sessionID: session, at: now)
         let restored = try JSONDecoder().decode(MedtrumExtendedLifePolicy.self, from: JSONEncoder().encode(policy))
         XCTAssertFalse(restored.isWithinPulseWindow(sessionID: session,
-            activatedAt: now.addingTimeInterval(-514_800), now: now))
+            activatedAt: now.addingTimeInterval(-457_200), now: now))
     }
 
-    func testProjected144HourClosureSurvivesRollbackAndRestartButNotReplacement() throws {
+    func testProjected128HourClosureSurvivesRollbackAndRestartButNotReplacement() throws {
         var policy = MedtrumExtendedLifePolicy()
-        policy.observe(age: 518_399, sessionID: session, at: now)
-        let activated = now.addingTimeInterval(-514_800)
+        policy.observe(age: 460_799, sessionID: session, at: now)
+        let activated = now.addingTimeInterval(-457_200)
         XCTAssertTrue(policy.isWithinPulseWindow(sessionID: session, activatedAt: activated, now: now))
         _ = policy.evaluate(extended: true, activeSession: true, sessionID: session, activatedAt: activated,
             now: now.addingTimeInterval(1))
@@ -35,12 +35,22 @@ final class MedtrumExtendedLifePolicyTests: XCTestCase {
         XCTAssertTrue(restored.isWithinPulseWindow(sessionID: Data([2, 0, 0, 0]), activatedAt: activated, now: now))
     }
 
-    func testActivationClock144HourClosureCannotReopenOnRollback() throws {
+    func testActivationClock128HourClosureCannotReopenOnRollback() throws {
         var policy = MedtrumExtendedLifePolicy()
-        let activated = now.addingTimeInterval(-518_400)
+        let activated = now.addingTimeInterval(-460_800)
         _ = policy.evaluate(extended: true, activeSession: true, sessionID: session, activatedAt: activated, now: now)
         let restored = try JSONDecoder().decode(MedtrumExtendedLifePolicy.self, from: JSONEncoder().encode(policy))
         XCTAssertFalse(restored.isWithinPulseWindow(sessionID: session, activatedAt: activated, now: now.addingTimeInterval(-3600)))
+    }
+
+    func testPulseWindowEndsAtExactly128Hours() {
+        let policy = MedtrumExtendedLifePolicy()
+        for (seconds, expected) in [(431_999.0, false), (432_000, true),
+                                    (460_799, true), (460_800, false), (460_801, false)] {
+            XCTAssertEqual(policy.isWithinPulseWindow(sessionID: session,
+                activatedAt: now.addingTimeInterval(-seconds), now: now), expected,
+                "session age seconds: \(seconds)")
+        }
     }
 
     func testLegacyPolicyAndForeignSessionAgeCannotInventPulseEligibility() throws {
