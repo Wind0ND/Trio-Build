@@ -6,7 +6,8 @@ public struct AiDEXActivationSession: Equatable, Sendable {
     public static func canUseStandardLifetime(activateNewSensor: Bool, hasClock: Bool,
                                              hasActivationAttempt: Bool, preparationMayHaveWritten: Bool,
                                              stage: AiDEXLifetimeExperimentStatus.Stage) -> Bool {
-        false // RED scaffold: no recovery entry existed before this change.
+        activateNewSensor && !hasClock && !hasActivationAttempt && !preparationMayHaveWritten &&
+            [.unsupported, .failed, .interrupted].contains(stage)
     }
     public enum Action: Equatable, Sendable {
         case attach(Date)

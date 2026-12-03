@@ -392,9 +392,6 @@ enum DeterminationGenerator {
             carbRatio: forecastResult.adjustedCarbRatio.jsRounded(scale: 1),
             received: false
         )
-        if carbsRequired != nil, displayCarbs == nil {
-            determination.carbsRequiredAmountUnavailable = true
-        }
         determination.cobProjection = forecastResult.cobProjection
 
         // MARK: - Core dosing logic

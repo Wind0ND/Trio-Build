@@ -7,6 +7,34 @@ import Testing
 
 @Suite("AiDEX formal CGM integration")
 struct AiDEXCGMIntegrationTests {
+    @MainActor @Test("Only stored AiDEX samples are highlighted and the markers survive restoration")
+    func acceptedHistory() throws {
+        let start = Date().addingTimeInterval(-1800)
+        let manager = try #require(HiroAiDEXCGMManager(rawState: ["version": 1, "serial": "TEST000009", "startedAt": start]))
+        manager.ingestNativeEvent(.state(.receiving))
+        let first = start.addingTimeInterval(29 * 60)
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 29, glucoseMgdL: 120), receivedAt: first))
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 30, glucoseMgdL: 122), receivedAt: start.addingTimeInterval(1800)))
+        #expect(manager.recentReadings.allSatisfy { $0.wasAccepted != true })
+        manager.recordAcceptedReadings(at: [first])
+        #expect(manager.recentReadings.filter { $0.wasAccepted == true }.map(\.date) == [first])
+        let restored = try #require(HiroAiDEXCGMManager(rawState: manager.rawState))
+        #expect(restored.recentReadings == manager.recentReadings)
+    }
+
+    @MainActor @Test("Standard activation recovery does not replay a previous activation")
+    func standardActivationRecovery() throws {
+        let manager = try #require(HiroAiDEXCGMManager(serial: "TEST000009", activateNewSensor: true))
+        var status = AiDEXLifetimeExperimentStatus()
+        status.stage = .unsupported
+        manager.ingestNativeEvent(.lifetime(status))
+        #expect(manager.canActivateWithStandardLifetime)
+        manager.ingestNativeEvent(.activationAttempted(Date()))
+        #expect(!manager.canActivateWithStandardLifetime)
+        let existing = try #require(HiroAiDEXCGMManager(serial: "TEST000008", activateNewSensor: false))
+        existing.ingestNativeEvent(.lifetime(status))
+        #expect(!existing.canActivateWithStandardLifetime)
+    }
     @Test("MicroTech AiDEX is a selectable real CGM plugin")
     func catalog() throws {
         let entry = try #require(DeviceCatalog.cgms.first { $0.id == "AiDEXCGMManager" })

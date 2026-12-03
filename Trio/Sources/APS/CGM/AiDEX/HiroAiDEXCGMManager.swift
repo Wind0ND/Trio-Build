@@ -29,6 +29,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private var clockMismatch = false
     private var loggedForwarding = false
     private var activateNewSensor = false
+    private var standardLifetimeActivation = false
     private var activationAttemptedAt: Date?
     private var clockVerified = false
     private var lifetimeSnapshot = AiDEXLifetimeExperimentStatus()
@@ -83,6 +84,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                 where sample.date >= start && sample.date <= (latest?.date ?? .distantPast) {
                 readingHistory.append(date: sample.date, glucoseMgdL: sample.glucoseMgdL)
             }
+            readingHistory.markAccepted(dates: Set(samples.filter { $0.wasAccepted == true }.map(\.date)))
         } else if let latest { readingHistory.append(date: latest.date, glucoseMgdL: latest.value) }
         super.init()
     }
@@ -165,6 +167,27 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     var recentReadings: [AiDEXRecentReadings.Sample] { locked { readingHistory.samples } }
     var lifetimeExperimentStatus: AiDEXLifetimeExperimentStatus { locked { lifetimeSnapshot } }
 
+    var canActivateWithStandardLifetime: Bool {
+        let snapshot = locked { (activateNewSensor, timeline != nil, activationAttemptedAt != nil, lifetimeSnapshot.stage) }
+        return AiDEXActivationSession.canUseStandardLifetime(activateNewSensor: snapshot.0,
+            hasClock: snapshot.1, hasActivationAttempt: snapshot.2 || readActivationAttempt() != nil,
+            preparationMayHaveWritten: hasLifetimePreparationAttempt(), stage: snapshot.3)
+    }
+
+    @MainActor func activateWithStandardLifetime() {
+        guard canActivateWithStandardLifetime else { return }
+        connection?.stop()
+        connection = nil
+        locked { standardLifetimeActivation = true; lifetimeSnapshot.stage = .idle }
+        startConnection()
+        notifyChanged()
+    }
+
+    func recordAcceptedReadings(at dates: Set<Date>) {
+        guard locked({ readingHistory.markAccepted(dates: dates) }) else { return }
+        Task { @MainActor [weak self] in self?.notifyChanged() }
+    }
+
     var cgmManagerStatus: CGMManagerStatus {
         locked {
             let age = latest.map { Date().timeIntervalSince($0.date) }
@@ -214,12 +237,12 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     @MainActor func startConnection() {
         guard connection == nil, !locked({ deleted }) else { return }
         #if !targetEnvironment(simulator)
-        let snapshot = locked { (selectedPeripheralID, activateNewSensor && timeline == nil, activationAttemptedAt, timeline?.startedAt) }
+        let snapshot = locked { (selectedPeripheralID, activateNewSensor && timeline == nil, activationAttemptedAt, timeline?.startedAt, standardLifetimeActivation) }
         let attempted = snapshot.2 ?? readActivationAttempt()
         guard let native = AiDEXNativeConnection(serial: serial, peripheralID: snapshot.0, pairKey: readPairKey(),
                                                  activateNewSensor: snapshot.1, activationAttemptedAt: attempted,
                                                  expectedStart: snapshot.3,
-                                                 activationLifetimeExtraDays: snapshot.1 ? AiDEXActivationLifetimePreference.extraDays() : 0,
+                                                 activationLifetimeExtraDays: snapshot.1 && !snapshot.4 ? AiDEXActivationLifetimePreference.extraDays() : 0,
                                                  lifetimePreparationStarted: hasLifetimePreparationAttempt()) else { return }
         connection = native
         native.persistActivationAttempt = { [weak self] date in self?.saveActivationAttempt(date) ?? false }

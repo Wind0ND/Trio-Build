@@ -71,21 +71,12 @@ import Testing
         ))
     }
 
-    @Test("unquantified carb forecast presents a low glucose title") func unquantifiedCarbForecastTitle() {
+    @Test("carb alarms retain their own name and never impersonate forecast alerts")
+    func carbAlarmTitle() {
         var alarm = GlucoseAlert(type: .carbsRequired)
+        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm) == GlucoseAlertType.carbsRequired.displayName)
         alarm.name = "Custom carbs alarm"
-        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: nil) == GlucoseAlertType.forecastedLow.displayName)
-        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: 15) == alarm.name)
-        alarm.name = ""
-        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: 15) == GlucoseAlertType.carbsRequired.displayName)
-    }
-
-    @Test("unquantified carb prompts wait while recorded carbs remain", arguments: [
-        (nil as Decimal?, true),
-        (0 as Decimal?, true),
-        (33 as Decimal?, false)
-    ]) func existingMealSuppressesUnquantifiedPrompt(cob: Decimal?, shouldPrompt: Bool) {
-        #expect(GlucoseAlertCoordinator.shouldPromptForUnquantifiedCarbs(cob: cob) == shouldPrompt)
+        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm) == alarm.name)
     }
 
     @MainActor @Test("a treatment draft requires its own forecast") func mealDraftForecastSelection() {
@@ -101,31 +92,39 @@ import Testing
         #expect(state.requiresDraftForecast)
     }
 
-    @Test("an impossible glucose projection has no user-facing carb amount", arguments: [
-        (-561, -1805, false),
-        (0, 20, false),
-        (35, 30, true),
-        (42, -1805, true)
-    ]) func validatesGlucoseUsedForCarbs(
-        naiveGlucose: Int, guardGlucose: Int, allowsAmount: Bool
-    ) {
+    @Test("recorded meal carbs reduce the upstream additional carb requirement", arguments: [
+        (0, 3), (10, 3), (20, -7), (40, -27)
+    ]) func mealCarbsAreIncluded(cob: Int, expected: Int) {
+        let meal = ComputedCarbs(
+            carbs: 40, mealCOB: Decimal(cob), currentDeviation: nil, maxDeviation: 0, minDeviation: 0,
+            slopeFromMaxDeviation: 0, slopeFromMinDeviation: 0, allDeviations: [], lastCarbTime: 0
+        )
+        let result = DosingEngine.calculateCarbsRequired(
+            mealData: meal, naiveEventualGlucose: 60, minGuardGlucose: 55,
+            threshold: 72, iobForecast: [80, 60], cobForecast: [80, 60], carbImpact: 1,
+            remainingCarbImpactPeak: 0, currentBasal: 0, overrideFactor: 1, adjustedSensitivity: 40,
+            adjustedCarbRatio: 10
+        )
+        #expect(result.carbs == Decimal(expected))
+        #expect(result.displayGrams == result.carbs)
+    }
+
+    @Test("upstream carb amounts remain numeric for negative model projections")
+    func preservesUpstreamCarbAmount() {
         let meal = ComputedCarbs(
             carbs: 0, mealCOB: 0, currentDeviation: nil, maxDeviation: 0, minDeviation: 0,
             slopeFromMaxDeviation: 0, slopeFromMinDeviation: 0, allDeviations: [], lastCarbTime: 0
         )
         let result = DosingEngine.calculateCarbsRequired(
-            mealData: meal, naiveEventualGlucose: Decimal(naiveGlucose), minGuardGlucose: Decimal(guardGlucose),
+            mealData: meal, naiveEventualGlucose: -561, minGuardGlucose: -1805,
             threshold: 72, iobForecast: [110, 105, 90, 79, 65], cobForecast: [], carbImpact: 0,
             remainingCarbImpactPeak: 0, currentBasal: 1.2, overrideFactor: 1, adjustedSensitivity: 64,
             adjustedCarbRatio: 10
         )
-        #expect(result.minutes == 20)
-        #expect(result.carbs > 0)
-        #expect(result.displayGrams == (allowsAmount ? result.carbs : nil))
-        if naiveGlucose == -561 {
-            #expect(result.carbs > 250)
-        }
+        #expect(result.carbs == 289)
+        #expect(result.displayGrams == result.carbs)
     }
+
 }
 
 /// Guards the #1428 invariant: "Use CGM App Alerts" suppression applies to

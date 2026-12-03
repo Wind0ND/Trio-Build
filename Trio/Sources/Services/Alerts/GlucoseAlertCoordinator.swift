@@ -29,7 +29,6 @@ final class GlucoseAlertCoordinator: Injectable {
 
     private let evaluationQueue = DispatchQueue(label: "GlucoseAlertCoordinator.queue")
     private var firingAlertIDs: Set<UUID> = []
-    private var unquantifiedCarbsAlertIDs: Set<UUID> = []
     private var subscriptions = Set<AnyCancellable>()
     @SyncAccess private var alertsSnapshot: [GlucoseAlert] = []
     @SyncAccess private var configurationSnapshot = GlucoseAlertConfiguration()
@@ -279,17 +278,7 @@ final class GlucoseAlertCoordinator: Injectable {
                 retractIfFiring(alarm)
                 continue
             }
-            if determination.carbsRequiredAmountUnavailable == true {
-                guard Self.shouldPromptForUnquantifiedCarbs(cob: determination.cob) else {
-                    retractIfFiring(alarm)
-                    continue
-                }
-                if !unquantifiedCarbsAlertIDs.contains(alarm.id) {
-                    retractIfFiring(alarm)
-                    unquantifiedCarbsAlertIDs.insert(alarm.id)
-                }
-                fireIfNeeded(alarm, valueMgDL: nil)
-            } else if let carbs = carbsReq, carbs >= alarm.thresholdMgDL {
+            if let carbs = carbsReq, carbs >= alarm.thresholdMgDL {
                 fireIfNeeded(alarm, valueMgDL: carbs)
             } else {
                 retractIfFiring(alarm)
@@ -302,14 +291,13 @@ final class GlucoseAlertCoordinator: Injectable {
     /// Called only from the evaluation queue (forecast + reading paths both
     /// dispatch through `evaluationQueue` before invoking the evaluators),
     /// so `firingAlertIDs` is serialized without an extra `.sync` hop.
-    private func fireIfNeeded(_ alarm: GlucoseAlert, valueMgDL: Decimal?) {
+    private func fireIfNeeded(_ alarm: GlucoseAlert, valueMgDL: Decimal) {
         dispatchPrecondition(condition: .onQueue(evaluationQueue))
         guard !firingAlertIDs.contains(alarm.id) else { return }
         firingAlertIDs.insert(alarm.id)
 
-        let title = Self.notificationTitle(for: alarm, valueMgDL: valueMgDL)
-        let body = valueMgDL.map { bodyText(for: alarm, valueMgDL: $0) } ??
-            String(localized: "Low glucose is predicted. Check your glucose. A carb amount could not be estimated reliably.")
+        let title = Self.notificationTitle(for: alarm)
+        let body = bodyText(for: alarm, valueMgDL: valueMgDL)
         let content = Alert.Content(
             title: title,
             body: body,
@@ -326,22 +314,14 @@ final class GlucoseAlertCoordinator: Injectable {
         trioAlertManager.issueAlert(alert)
     }
 
-    static func notificationTitle(for alarm: GlucoseAlert, valueMgDL: Decimal?) -> String {
-        if alarm.type == .carbsRequired, valueMgDL == nil {
-            return GlucoseAlertType.forecastedLow.displayName
-        }
+    static func notificationTitle(for alarm: GlucoseAlert) -> String {
         return alarm.name.isEmpty ? alarm.type.displayName : alarm.name
-    }
-
-    static func shouldPromptForUnquantifiedCarbs(cob: Decimal?) -> Bool {
-        (cob ?? 0) <= 0
     }
 
     private func retractIfFiring(_ alarm: GlucoseAlert) {
         dispatchPrecondition(condition: .onQueue(evaluationQueue))
         guard firingAlertIDs.contains(alarm.id) else { return }
         firingAlertIDs.remove(alarm.id)
-        unquantifiedCarbsAlertIDs.remove(alarm.id)
         trioAlertManager.retractAlert(identifier: alertID(for: alarm))
     }
 
@@ -503,7 +483,6 @@ extension GlucoseAlertCoordinator: GlucoseSnoozeObserver {
             let ids = Set(matchingAlarms.map(\.id))
             self.evaluationQueue.async { [weak self] in
                 self?.firingAlertIDs.subtract(ids)
-                self?.unquantifiedCarbsAlertIDs.subtract(ids)
             }
         }
     }

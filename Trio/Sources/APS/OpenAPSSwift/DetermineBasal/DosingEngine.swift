@@ -4,9 +4,7 @@ enum DosingEngine {
     struct CarbsRequirement {
         let carbs: Decimal
         let minutes: Decimal
-        let glucoseEstimate: Decimal
-
-        var displayGrams: Decimal? { glucoseEstimate > 0 ? carbs : nil }
+        var displayGrams: Decimal { carbs }
     }
 
     struct DosingInputs {
@@ -243,7 +241,7 @@ enum DosingEngine {
         let mealCarbs = mealData.carbs
         let cobForCarbsRequired = max(0, mealData.mealCOB - (Decimal(0.25) * mealCarbs))
 
-        let noAmount = CarbsRequirement(carbs: 0, minutes: minutesAboveThreshold, glucoseEstimate: carbsRequiredGlucose)
+        let noAmount = CarbsRequirement(carbs: 0, minutes: minutesAboveThreshold)
         guard adjustedCarbRatio > 0 else { return noAmount }
         let carbSensitivityFactor = adjustedSensitivity / adjustedCarbRatio
         guard carbSensitivityFactor > 0 else { return noAmount }
@@ -251,7 +249,7 @@ enum DosingEngine {
         var carbsRequired = (glucoseUndershoot - zeroTempEffect) / carbSensitivityFactor - cobForCarbsRequired
         carbsRequired = carbsRequired.jsRounded()
 
-        return CarbsRequirement(carbs: carbsRequired, minutes: minutesAboveThreshold, glucoseEstimate: carbsRequiredGlucose)
+        return CarbsRequirement(carbs: carbsRequired, minutes: minutesAboveThreshold)
     }
 
     /// Determines if a low glucose suspend is warranted.

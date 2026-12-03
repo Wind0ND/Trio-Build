@@ -1,6 +1,54 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Activate using standard lifetime" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activate using standard lifetime"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按标准使用期限激活"
+          }
+        }
+      }
+    },
+    "The lifetime extension could not be prepared. You can activate this new sensor with its standard lifetime." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The lifetime extension could not be prepared. You can activate this new sensor with its standard lifetime."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用期限扩展准备未成功，可按标准使用期限激活这枚新传感器。"
+          }
+        }
+      }
+    },
+    "Bold readings were accepted by Trio after filtering." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bold readings were accepted by Trio after filtering."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加粗读数为 Trio 过滤后实际采纳的血糖值。"
+          }
+        }
+      }
+    },
     "Sibionics GS1" : {
       "extractionState" : "manual",
       "localizations" : {

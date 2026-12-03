@@ -147,6 +147,11 @@ private struct HiroAiDEXPreview: View {
             Text("You can add a verified sensor during warmup. Readings become available when the sensor is ready.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Retry connection") { manager.retryConnection() }
+            if manager.canActivateWithStandardLifetime {
+                Text("The lifetime extension could not be prepared. You can activate this new sensor with its standard lifetime.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button("Activate using standard lifetime") { manager.activateWithStandardLifetime() }
+            }
         }
         .onReceive(ticker) { now = $0 }
     }
@@ -219,6 +224,7 @@ private struct HiroAiDEXSettingsView: View {
                         ForEach(manager.recentReadings) { HiroAiDEXReadingRow(sample: $0) }
                     } footer: {
                         Text("Actual sensor readings before the main chart filter. Missing minutes are not filled in. Rate and trend are calculated from adjacent readings up to two minutes apart; they do not change loop timing.")
+                        Text("Bold readings were accepted by Trio after filtering.")
                     }
                 }
                 .navigationTitle("Recent Readings")
@@ -251,9 +257,9 @@ private struct HiroAiDEXReadingRow: View {
     let sample: AiDEXRecentReadings.Sample
     var body: some View {
         HStack {
-            Text(sample.date, style: .time).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            Text(sample.date, style: .time).frame(width: 64, alignment: .leading)
             Text(preference.format(LoopQuantity(unit: .milligramsPerDeciliter, doubleValue: sample.glucoseMgdL), includeUnit: false))
-                .fontWeight(.semibold).frame(width: 54, alignment: .trailing)
+                .fontWeight(sample.wasAccepted == true ? .bold : .regular).frame(width: 54, alignment: .trailing)
             Group {
                 if let rate = sample.rateMgdLPerMinute {
                     Text(preference.formatMinuteRate(LoopQuantity(unit: .milligramsPerDeciliterPerMinute, doubleValue: rate), includeUnit: false))
@@ -264,6 +270,9 @@ private struct HiroAiDEXReadingRow: View {
             Image(systemName: trendSymbol).foregroundStyle(.secondary)
         }
         .font(.subheadline).monospacedDigit()
+        .fontWeight(sample.wasAccepted == true ? .bold : .regular)
+        .foregroundStyle(sample.wasAccepted == true ? .primary : .secondary)
+        .opacity(sample.wasAccepted == true ? 1 : 0.7)
     }
     private var trendSymbol: String {
         guard let rate = sample.rateMgdLPerMinute else { return "minus" }

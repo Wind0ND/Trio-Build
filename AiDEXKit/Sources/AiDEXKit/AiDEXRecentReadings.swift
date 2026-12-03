@@ -13,7 +13,12 @@ public struct AiDEXRecentReadings: Sendable {
     public init() {}
 
     public mutating func markAccepted(dates: Set<Date>) -> Bool {
-        false // RED scaffold: accepted host samples were not recorded.
+        var changed = false
+        for index in samples.indices where dates.contains(samples[index].date) && samples[index].wasAccepted != true {
+            samples[index].wasAccepted = true
+            changed = true
+        }
+        return changed
     }
 
     public mutating func append(date: Date, glucoseMgdL: Double) {

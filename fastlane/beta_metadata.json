@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Corrected the active dosing mode display during automatic switching. Updated the extended patch lifetime to 128 hours, with pulse delivery available from hour 120 until hour 128."
+    "whats_new": "Corrects reminder labels and calculation display, adds a standard setup recovery option, and improves accepted-entry highlighting."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "修正自动切换后的实际模式显示。延长期限调整为128小时，模拟脉冲模式在120至128小时之间可用。"
+    "whats_new": "修正提醒名称及计算结果显示，增加标准设置恢复入口，改进已采纳记录的加粗标记。"
   }
 }

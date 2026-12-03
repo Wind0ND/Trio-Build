@@ -451,9 +451,14 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     private func reportAcceptedSamples(_ samples: [BloodGlucose], sourceID: String?) {
+        sourceChangeLock.lock()
+        defer { sourceChangeLock.unlock() }
         guard let sourceID, sourceID == freshnessSourceID,
               let date = samples.filter(Self.isValidStoredSample)
                 .map(\.dateString).max() else { return }
+        if let manager = cgmManager as? HiroAiDEXCGMManager {
+            manager.recordAcceptedReadings(at: Set(samples.filter(Self.isValidStoredSample).map(\.dateString)))
+        }
         BackgroundKeepAlive.reportStoredSample(at: date, sourceID: sourceID)
     }
 
