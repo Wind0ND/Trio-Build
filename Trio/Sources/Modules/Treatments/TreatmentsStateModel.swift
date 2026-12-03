@@ -131,6 +131,8 @@ extension Treatments {
         var preprocessedData: [(id: UUID, forecast: Forecast, forecastValue: ForecastValue)] = []
         var predictionsForChart: Predictions?
         var simulatedDetermination: Determination?
+        var requiresDraftForecast: Bool { carbs > 0 || amount > 0 }
+        @ObservationIgnored private var forecastRequestID = UUID()
 
         var minForecast: [Int] = []
         var maxForecast: [Int] = []
@@ -953,11 +955,12 @@ extension Treatments.StateModel {
     @MainActor private func scheduleInsulinAndForecastUpdate() {
         determinationUpdateTask?.cancel()
         determinationUpdateTask = Task { @MainActor in
+            let forecastData = self.mapForecastsFromController()
+            await self.updateForecasts(with: forecastData)
+            guard !Task.isCancelled else { return }
             let insulinCalculated = await self.calculateInsulin()
             guard !Task.isCancelled else { return }
             self.insulinCalculated = insulinCalculated
-            let forecastData = self.mapForecastsFromController()
-            await self.updateForecasts(with: forecastData)
         }
     }
 
@@ -967,8 +970,10 @@ extension Treatments.StateModel {
         determination = eligible
         let latest = eligible.first
         insulinRequired = latest?.insulinReq?.decimalValue ?? 0
-        evBG = latest?.eventualBG?.decimalValue ?? 0
-        minPredBG = latest?.minPredBGFromReason ?? 0
+        if !requiresDraftForecast {
+            evBG = latest?.eventualBG?.decimalValue ?? 0
+            minPredBG = latest?.minPredBGFromReason ?? 0
+        }
         lastLoopDate = latest?.deliverAt
         target = latest?.currentTarget?.decimalValue ?? currentBGTarget
         isf = latest?.insulinSensitivity?.decimalValue ?? currentISF
@@ -979,6 +984,7 @@ extension Treatments.StateModel {
     }
 
     @MainActor private func mapForecastsFromController() -> Determination? {
+        guard !requiresDraftForecast else { return nil }
         guard let determinationObject = determination.first else {
             return nil
         }
@@ -1014,21 +1020,25 @@ extension Treatments.StateModel {
 extension Treatments.StateModel {
     @MainActor func updateForecasts(with forecastData: Determination? = nil) async {
         guard isActive else { return }
+        let requestID = UUID()
+        forecastRequestID = requestID
+        let requestedCarbs = carbs
+        let requestedBolus = amount
+        let requestedDate = date
 
-        if let forecastData = forecastData {
+        if let forecastData, !requiresDraftForecast {
             simulatedDetermination = forecastData
             debug(.bolus, "Forecast taken from latest determination, min predicted BG \(minPredBG) mg/dL")
         } else {
-            let simulated = await Task { [self] in
-                await apsManager.simulateDetermineBasal(
-                    simulatedCarbsAmount: carbs,
-                    simulatedBolusAmount: amount,
-                    simulatedCarbsDate: date
-                )
-            }.value
+            let simulated = await apsManager.simulateDetermineBasal(
+                simulatedCarbsAmount: requestedCarbs,
+                simulatedBolusAmount: requestedBolus,
+                simulatedCarbsDate: requestedDate
+            )
 
             // Stale minPredBG/cob from a superseded run would feed the next bolus calculation.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, isActive, forecastRequestID == requestID,
+                  carbs == requestedCarbs, amount == requestedBolus, date == requestedDate else { return }
             simulatedDetermination = simulated
 
             // Update evBG and minPredBG from simulated determination
@@ -1074,7 +1084,7 @@ extension Treatments.StateModel {
         let minResult = await minForecastResult
         let maxResult = await maxForecastResult
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, isActive, forecastRequestID == requestID else { return }
 
         minForecast = minResult
         maxForecast = maxResult

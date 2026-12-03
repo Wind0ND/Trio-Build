@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Added an optional extension test setting and distinct history markers. Existing processing, alerts and viewing protection are retained."
+    "whats_new": "Improved meal-entry forecast refresh and carbohydrate reminder wording. Unquantified carbohydrate reminders now take recorded carbohydrates into account."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "新增可选的扩展测试设置，历史记录支持区分标记。保留现有数据处理、警报与查看保护。"
+    "whats_new": "改善餐食编辑时的预测刷新和碳水提醒文案。无法估计克数的碳水提醒会考虑已记录的剩余碳水。"
   }
 }

@@ -80,6 +80,27 @@ import Testing
         #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: 15) == GlucoseAlertType.carbsRequired.displayName)
     }
 
+    @Test("unquantified carb prompts wait while recorded carbs remain", arguments: [
+        (nil as Decimal?, true),
+        (0 as Decimal?, true),
+        (33 as Decimal?, false)
+    ]) func existingMealSuppressesUnquantifiedPrompt(cob: Decimal?, shouldPrompt: Bool) {
+        #expect(GlucoseAlertCoordinator.shouldPromptForUnquantifiedCarbs(cob: cob) == shouldPrompt)
+    }
+
+    @MainActor @Test("a treatment draft requires its own forecast") func mealDraftForecastSelection() {
+        let state = Treatments.StateModel()
+        #expect(!state.requiresDraftForecast)
+        state.carbs = 50
+        state.amount = 5.15
+        #expect(state.requiresDraftForecast)
+        state.amount = 0
+        #expect(state.requiresDraftForecast)
+        state.carbs = 0
+        state.amount = 5.15
+        #expect(state.requiresDraftForecast)
+    }
+
     @Test("an impossible glucose projection has no user-facing carb amount", arguments: [
         (-561, -1805, false),
         (0, 20, false),

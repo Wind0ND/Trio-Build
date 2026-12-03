@@ -280,6 +280,10 @@ final class GlucoseAlertCoordinator: Injectable {
                 continue
             }
             if determination.carbsRequiredAmountUnavailable == true {
+                guard Self.shouldPromptForUnquantifiedCarbs(cob: determination.cob) else {
+                    retractIfFiring(alarm)
+                    continue
+                }
                 if !unquantifiedCarbsAlertIDs.contains(alarm.id) {
                     retractIfFiring(alarm)
                     unquantifiedCarbsAlertIDs.insert(alarm.id)
@@ -327,6 +331,10 @@ final class GlucoseAlertCoordinator: Injectable {
             return GlucoseAlertType.forecastedLow.displayName
         }
         return alarm.name.isEmpty ? alarm.type.displayName : alarm.name
+    }
+
+    static func shouldPromptForUnquantifiedCarbs(cob: Decimal?) -> Bool {
+        (cob ?? 0) <= 0
     }
 
     private func retractIfFiring(_ alarm: GlucoseAlert) {
