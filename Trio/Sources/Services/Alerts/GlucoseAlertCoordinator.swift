@@ -303,7 +303,7 @@ final class GlucoseAlertCoordinator: Injectable {
         guard !firingAlertIDs.contains(alarm.id) else { return }
         firingAlertIDs.insert(alarm.id)
 
-        let title = alarm.name.isEmpty ? alarm.type.displayName : alarm.name
+        let title = Self.notificationTitle(for: alarm, valueMgDL: valueMgDL)
         let body = valueMgDL.map { bodyText(for: alarm, valueMgDL: $0) } ??
             String(localized: "Low glucose is predicted. Check your glucose. A carb amount could not be estimated reliably.")
         let content = Alert.Content(
@@ -320,6 +320,13 @@ final class GlucoseAlertCoordinator: Injectable {
             sound: alarm.playsSound ? .sound(name: alarm.soundFilename) : nil
         )
         trioAlertManager.issueAlert(alert)
+    }
+
+    static func notificationTitle(for alarm: GlucoseAlert, valueMgDL: Decimal?) -> String {
+        if alarm.type == .carbsRequired, valueMgDL == nil {
+            return GlucoseAlertType.forecastedLow.displayName
+        }
+        return alarm.name.isEmpty ? alarm.type.displayName : alarm.name
     }
 
     private func retractIfFiring(_ alarm: GlucoseAlert) {

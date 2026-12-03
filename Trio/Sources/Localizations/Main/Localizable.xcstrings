@@ -302654,7 +302654,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "预防低血糖需要 %d g 碳水化合物"
+            "value" : "预计还需额外补充 %d g 碳水化合物"
           }
         },
         "zh-Hant" : {

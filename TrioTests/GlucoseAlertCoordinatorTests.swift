@@ -71,6 +71,15 @@ import Testing
         ))
     }
 
+    @Test("unquantified carb forecast presents a low glucose title") func unquantifiedCarbForecastTitle() {
+        var alarm = GlucoseAlert(type: .carbsRequired)
+        alarm.name = "Custom carbs alarm"
+        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: nil) == GlucoseAlertType.forecastedLow.displayName)
+        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: 15) == alarm.name)
+        alarm.name = ""
+        #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm, valueMgDL: 15) == GlucoseAlertType.carbsRequired.displayName)
+    }
+
     @Test("an impossible glucose projection has no user-facing carb amount", arguments: [
         (-561, -1805, false),
         (0, 20, false),
