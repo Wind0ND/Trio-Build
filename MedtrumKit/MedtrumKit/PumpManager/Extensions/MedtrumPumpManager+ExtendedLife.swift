@@ -28,9 +28,9 @@ extension MedtrumPumpState {
 }
 
 extension MedtrumPumpManager {
-    /// Closed Loop may use the existing protected pulse actuator from day five through day six.
+    /// Closed Loop uses protected pulses from hour 120 until hour 128.
     public func isExtendedPulseWindow(at now: Date = Date()) -> Bool {
-        // Reuse the existing evaluate/persist path so a confirmed144h cutoff survives restart and rollback.
+        // Persist the confirmed cutoff so restart and clock rollback cannot reopen the window.
         guard automaticBolusContext(at: now).restrictionReason == "basal_only" else { return false }
         return deliveryLock.withLock {
             guard state.expiryMode == .extended, state.model == "MD8301", !state.patchId.isEmpty,

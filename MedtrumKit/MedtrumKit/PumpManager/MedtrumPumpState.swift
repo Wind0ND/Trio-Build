@@ -22,12 +22,12 @@ public enum ExpiryMode: Int {
         case .default:
             return .hours(72)
         case .extended:
-            return .hours(144)
+            return MedtrumExtendedLifePolicy.maximumExtendedAge
         }
     }
 
     var gracePeriod: TimeInterval {
-        // Extended lifetime is the total observation limit, not a nominal period plus eight hours.
+        // The extended lifetime already includes the final eight-hour window.
         self == .default ? .hours(8) : 0
     }
 

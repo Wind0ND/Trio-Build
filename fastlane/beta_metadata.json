@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Improved meal-entry forecast refresh and carbohydrate reminder wording. Unquantified carbohydrate reminders now take recorded carbohydrates into account."
+    "whats_new": "Corrected the active dosing mode display during automatic switching. Updated the extended patch lifetime to 128 hours, with pulse delivery available from hour 120 until hour 128."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "改善餐食编辑时的预测刷新和碳水提醒文案。无法估计克数的碳水提醒会考虑已记录的剩余碳水。"
+    "whats_new": "修正自动切换后的实际模式显示。延长期限调整为128小时，模拟脉冲模式在120至128小时之间可用。"
   }
 }

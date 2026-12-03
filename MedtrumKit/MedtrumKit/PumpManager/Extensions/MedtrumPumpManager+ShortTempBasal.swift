@@ -51,7 +51,7 @@ extension MedtrumPumpManager {
         let context = automaticBolusContext()
         return context.sessionID != nil && context.sessionStartedAt != nil &&
             deliveryLock.withLock({ !state.patchActivationIsProvisional && ["MD8301", "MD8201"].contains(state.model) }) &&
-            (context.restrictionReason == "available" || context.restrictionReason == "basal_only")
+            (context.restrictionReason == "available" || isExtendedPulseWindow())
     }
     public var shortTempAlarmScope: Data {
         deliveryLock.withLock {

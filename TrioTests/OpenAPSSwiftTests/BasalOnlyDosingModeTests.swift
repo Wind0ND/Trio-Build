@@ -25,7 +25,7 @@ import Testing
         @Test("The actual pump adapter routes day-five Closed Loop and resets for a new patch")
         func extendedPumpRoutesOnlyClosedAndResetsOnReplacement() throws {
             for (hours, expected) in [(119.0, DosingMode.closed), (120.01, .basalPulse),
-                                      (128, .basalPulse), (143.99, .basalPulse), (144.01, .basalOnly)] {
+                                      (127.99, .basalPulse), (128, .basalOnly), (128.01, .basalOnly)] {
                 let state = MedtrumPumpState(nil)
                 state.pumpSN = Data([18, 187, 192, 52])
                 state.patchId = Data([1, 0, 0, 0])
@@ -37,9 +37,13 @@ import Testing
                 let pump = MedtrumPumpManager(state: state, bluetooth: nil)
                 let selection = DosingMode.closed
                 #expect(selection.effectiveForPump(pump) == expected)
+                #expect(pump.supportsAutomaticBasalPulse == (hours < 128))
+                #expect(state.patchExpiresAt == state.patchActivatedAt?.addingTimeInterval(460_800))
+                #expect(DosingMode.basalPulse.effectiveForPump(pump) == (hours < 128 ? .basalPulse : .basalOnly))
                 #expect(selection == .closed)
                 for mode in DosingMode.allCases where mode != .closed {
-                    #expect(mode.effectiveForPump(pump) == mode)
+                    let effective = mode == .basalPulse && hours >= 128 ? DosingMode.basalOnly : mode
+                    #expect(mode.effectiveForPump(pump) == effective)
                 }
                 state.patchId = Data([2, 0, 0, 0])
                 state.patchActivatedAt = Date()

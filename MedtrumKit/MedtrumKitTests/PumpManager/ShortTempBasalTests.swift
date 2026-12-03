@@ -4,20 +4,20 @@ import MedtrumLifecycleKit
 import XCTest
 
 final class ShortTempBasalTests: XCTestCase {
-    func testExtendedLifetimeEndsAt144HoursWithoutExtraGrace() throws {
+    func testExtendedLifetimeEndsAt128HoursWithoutExtraGrace() throws {
         let state = makeState()
         let activated = try XCTUnwrap(state.patchActivatedAt)
         state.expiryMode = .extended
-        XCTAssertEqual(state.patchGracePeriodFrom, activated.addingTimeInterval(518_400))
-        XCTAssertEqual(state.patchExpiresAt, activated.addingTimeInterval(518_400))
+        XCTAssertEqual(state.patchGracePeriodFrom, activated.addingTimeInterval(460_800))
+        XCTAssertEqual(state.patchExpiresAt, activated.addingTimeInterval(460_800))
         let restored = MedtrumPumpState(rawValue: state.rawValue)
-        XCTAssertEqual(restored.patchExpiresAt, activated.addingTimeInterval(518_400))
+        XCTAssertEqual(restored.patchExpiresAt, activated.addingTimeInterval(460_800))
         state.expiryMode = .default
         XCTAssertEqual(state.patchGracePeriodFrom, activated.addingTimeInterval(259_200))
         XCTAssertEqual(state.patchExpiresAt, activated.addingTimeInterval(288_000))
     }
 
-    func testExtendedPulseWindowIncludes120And128ButEndsAt144() throws {
+    func testExtendedPulseWindowStartsAt120AndEndsAt128() throws {
         let state = makeState()
         state.pumpSN = Data([18, 187, 192, 52])
         state.expiryMode = .extended
@@ -25,7 +25,7 @@ final class ShortTempBasalTests: XCTestCase {
         let activated = try XCTUnwrap(state.patchActivatedAt)
         let manager = MedtrumPumpManager(state: state, bluetooth: nil)
         for (seconds, expected) in [(431_999.0, false), (432_000, true),
-                                    (460_799, true), (460_800, true),
+                                    (460_799, true), (460_800, false), (460_801, false),
                                     (518_399, true), (518_400, false), (518_401, false)] {
             XCTAssertEqual(manager.isExtendedPulseWindow(at: activated.addingTimeInterval(seconds)), expected,
                 "patch age seconds: \(seconds)")
@@ -41,7 +41,7 @@ final class ShortTempBasalTests: XCTestCase {
             state.pumpSN = Data([18, 187, 192, 52])
             state.expiryMode = .extended
             state.patchActivationIsProvisional = false
-            let now = try XCTUnwrap(state.patchActivatedAt).addingTimeInterval(460_800)
+            let now = try XCTUnwrap(state.patchActivatedAt).addingTimeInterval(450_000)
             switch condition {
             case 0: state.expiryMode = .default
             case 1: state.pumpSN = Data()
@@ -61,8 +61,8 @@ final class ShortTempBasalTests: XCTestCase {
         state.pumpSN = Data([18, 187, 192, 52])
         state.expiryMode = .extended
         state.patchActivationIsProvisional = false
-        state.patchActivatedAt = start.addingTimeInterval(-514_800)
-        state.extendedLifePolicy.observe(age: 518_399, sessionID: state.patchId, at: start)
+        state.patchActivatedAt = start.addingTimeInterval(-457_200)
+        state.extendedLifePolicy.observe(age: 460_799, sessionID: state.patchId, at: start)
         let manager = MedtrumPumpManager(state: state, bluetooth: nil)
         XCTAssertTrue(manager.isExtendedPulseWindow(at: start))
         XCTAssertFalse(manager.isExtendedPulseWindow(at: start.addingTimeInterval(1)))

@@ -627,7 +627,7 @@ final class BaseAPSManager: APSManager, Injectable {
             defer { self.currentLoopUserInitiated = false }
 
             isLooping.send(true)
-            info(.loop, "Loop started, mode \(settings.dosingMode.rawValue)\(userInitiated ? ", requested by user" : "")")
+            info(.loop, "Loop started, mode \(automaticDeliveryContext.mode.rawValue), selected \(settings.dosingMode.rawValue)\(userInitiated ? ", requested by user" : "")")
 
             let loopStartDate = Date()
             lastLoopStartDate = loopStartDate

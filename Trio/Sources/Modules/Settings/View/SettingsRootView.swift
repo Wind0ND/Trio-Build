@@ -223,9 +223,7 @@ extension Settings {
                                 .padding(.top)
                                 .disabled(dosingModeDisabled)
                                 if state.effectiveDosingMode != state.dosingMode {
-                                    Text(state.dosingMode.usesBasalPulse ?
-                                        LocalizedStringKey("Pulse delivery is unavailable for the current pump session. Running basal-only closed loop.") :
-                                        LocalizedStringKey("Currently running basal-only closed loop because of the patch lifetime limit. Your selected mode resumes with a new patch."))
+                                    Text("Currently running \(state.effectiveDosingMode.displayName)")
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
 

@@ -2,6 +2,7 @@ import Foundation
 
 /// Session-scoped capability policy. It never calculates insulin doses.
 public struct MedtrumExtendedLifePolicy: Codable, Equatable {
+    public static let maximumExtendedAge: TimeInterval = 128 * 60 * 60
     public enum Restriction: String {
         case none = "available"
         case extendedAgeLimit = "basal_only"
@@ -22,7 +23,7 @@ public struct MedtrumExtendedLifePolicy: Codable, Equatable {
     public func isWithinPulseWindow(sessionID: Data, activatedAt: Date?, now: Date) -> Bool {
         guard !sessionID.isEmpty, pulseWindowClosedSessionID != sessionID,
               let age = effectiveAge(sessionID: sessionID, activatedAt: activatedAt, now: now) else { return false }
-        return age.isFinite && age >= 120 * 60 * 60 && age < 144 * 60 * 60
+        return age.isFinite && age >= 120 * 60 * 60 && age < Self.maximumExtendedAge
     }
 
     public mutating func observe(age: TimeInterval, sessionID: Data, at: Date) {
@@ -41,7 +42,7 @@ public struct MedtrumExtendedLifePolicy: Codable, Equatable {
                                  activatedAt: activatedAt, now: now)
         if result == .extendedAgeLimit {
             restrictedSessionID = sessionID
-            if let age = effectiveAge(sessionID: sessionID, activatedAt: activatedAt, now: now), age >= 144 * 60 * 60 {
+            if let age = effectiveAge(sessionID: sessionID, activatedAt: activatedAt, now: now), age >= Self.maximumExtendedAge {
                 pulseWindowClosedSessionID = sessionID
             }
         }
