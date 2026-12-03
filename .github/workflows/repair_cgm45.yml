@@ -1,37 +1,71 @@
-name: Repair rejected CGM45 package
+name: Upload existing verified hiro50 archive
 on:
   workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hiro50-existing-archive-upload
+  cancel-in-progress: false
 jobs:
-  repair:
+  upload:
     runs-on: macos-26-intel
-    permissions:
-      contents: read
-      actions: read
+    env:
+      SOURCE_SHA: 1db1f83e9cad54bceb71808335c5ef020cf0ff4c
+      TEST_RUN: '47045823978'
+      ARCHIVE_RUN: '47046028066'
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
-      - name: Download rejected signed artifact
+          ref: 1db1f83e9cad54bceb71808335c5ef020cf0ff4c
+      - name: Require successful tests for the existing archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN" |
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .path == ".github/workflows/unit_tests.yml" and .event == "workflow_dispatch" and .conclusion == "success"' > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARCHIVE_RUN" |
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .path == ".github/workflows/build_trio.yml"' > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARCHIVE_RUN/jobs" |
+            jq -e '[.jobs[].steps[]? | select(.name == "Fastlane Build & Archive" and .conclusion == "success")] | length == 1' > /dev/null
+          gh run download "$TEST_RUN" --repo "$GITHUB_REPOSITORY" --name hiro-app-verification --dir "$RUNNER_TEMP/test-evidence"
+          jq -e '.result == "Passed" and .passedTests == 63 and .failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/test-evidence/ci-test-summary.json" > /dev/null
+          grep -F 'The actual pump adapter routes day-five Closed Loop and resets for a new patch' "$RUNNER_TEMP/test-evidence/xcodebuild.log" > /dev/null
+          grep -F 'GS1 expiry notifies observers without a new sensor packet' "$RUNNER_TEMP/test-evidence/xcodebuild.log" > /dev/null
+          echo "Verified 63 passing focused App tests for archived source $SOURCE_SHA"
+      - name: Download the existing signed archive
         uses: actions/download-artifact@v6
         with:
-          artifact-ids: 15429132897
-          run-id: 46517679092
+          artifact-ids: 15692456511
+          run-id: 47046028066
           github-token: ${{ github.token }}
           path: original
-      - name: Install release tools
+      - name: Verify the unchanged IPA version
+        shell: bash
         run: |
-          ruby -c fastlane/Fastfile
-          bundle install
-      - name: Restore existing signing identity and repair package
-        run: bundle exec fastlane repair_cgm_package
-        env:
-          TEAMID: ${{ secrets.TEAMID }}
-          GH_PAT: ${{ secrets.GH_PAT }}
-          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
-          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
-          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
-          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-      - name: Upload repaired build45 to TestFlight
+          set -euo pipefail
+          cp original/artifacts/Trio.ipa Trio.ipa
+          python3 - <<'PY'
+          import hashlib, json, plistlib, re, zipfile
+          from pathlib import Path
+          path = Path('Trio.ipa')
+          with zipfile.ZipFile(path) as archive:
+              names = [n for n in archive.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info.plist', n)]
+              assert len(names) == 1, names
+              info = plistlib.loads(archive.read(names[0]))
+              assert str(info['CFBundleVersion']) == '50', info['CFBundleVersion']
+          proof = {'build': '50', 'sourceSHA': '1db1f83e9cad54bceb71808335c5ef020cf0ff4c',
+                   'archiveRun': 47046028066, 'archiveArtifact': 15692456511,
+                   'testRun': 47045823978, 'ipaSHA256': hashlib.sha256(path.read_bytes()).hexdigest()}
+          Path('hiro50-upload-proof.json').write_text(json.dumps(proof, indent=2))
+          print(json.dumps(proof))
+          PY
+      - name: Install the existing release tools
+        run: bundle install
+      - name: Upload verified build50 to TestFlight
         run: bundle exec fastlane release
         env:
           TEAMID: ${{ secrets.TEAMID }}
@@ -40,11 +74,9 @@ jobs:
           FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-      - name: Upload repaired package evidence
+      - uses: actions/upload-artifact@v6
         if: always()
-        uses: actions/upload-artifact@v6
         with:
-          name: repaired-cgm45
-          path: |
-            Trio.ipa
-            repair-verification.json
+          name: hiro50-upload-proof
+          path: hiro50-upload-proof.json
+          if-no-files-found: ignore
