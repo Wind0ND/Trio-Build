@@ -1,0 +1,31 @@
+# hiro 自有功能维护目录
+
+本目录是定制功能入口与宿主适配层，官方基线为 nightscout/Trio `4df4e806bda36f76cc9c6ea716506e4864d4a72f`。新功能必须登记所有者、扩展入口及必要接入点。不得复制上游算法、驱动或设置页来制造“独立”。
+
+扩展主菜单和设置搜索共同读取 `FeatureCatalog.swift`；`SettingItems.swift` 只引用该目录。设备操作和正在运行的模式仍复用原页面/状态，设置入口集中不改变实际设备身份或剂量。
+
+| 定制功能 | 独立所有者 | 扩展入口 | 宿主必要接入 |
+| --- | --- | --- | --- |
+| 本次低血糖持续闹钟、两级共享15分钟暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 低血糖闹钟 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作 |
+| 隐私展示、查看锁、波形/参考线/配色 | PrivacyKit/Sources/PrivacyAppKit、PrivacyKit/Sources/PrivacyKit | 隐私保护 | 主页面、通知、实时活动和Widget读取独立偏好/渲染组件 |
+| 后台保护、数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | 生命周期、CGM接收和通知回执 |
+| 24小时警报记录、occurrence与通知导航 | PrivacyKit/Sources/PrivacyKit/AlertJournal*、HiroExtensions/AlertJournal*、AlertHistoryNavigation.swift、NotificationResponseHandoff.swift | 警报记录 | 发出/触发/停止/撤销/确认时保留原始证据 |
+| 闭环超时提醒与手动状态恢复窗口 | HiroExtensions/LoopTimeoutReminderPreferences.swift | 闭环超时提醒 | APS结果、手动状态和恢复流程 |
+| 仅基础率闭环、模拟脉冲执行与配套段 | MedtrumLifecycleKit、MedtrumKit、HiroExtensions/BasalOnlyDosingMode.swift、BasalPulseAlarms.swift | 输注扩展 / 胰岛素泵 | DosingMode、APS及泵设置；沿用上游SMB决策 |
+| 泵120小时切换、128小时上限、防时间回退 | MedtrumLifecycleKit/MedtrumExtendedLifePolicy.swift、MedtrumKit | 输注扩展 / 胰岛素泵 | 有效模式解析及显示；保留硬件限制 |
+| 脉冲历史来源及颜色 | MedtrumLifecycleKit/MedtrumBasalPulseHistory.swift | 输注扩展；历史为结果显示 | 泵事件存储、历史视图；不推测旧数据来源 |
+| 欧态接入、连接恢复、激活及历史 | OttaiKit | CGM扩展 | CGM目录及原生PluginSource/FetchGlucoseManager |
+| 微泰AiDEX X直连、标准激活恢复、分钟历史/采纳标记 | AiDEXKit、Trio/Sources/APS/CGM/AiDEX | CGM扩展 | 设备目录、CGM源和真实入库后的采纳反馈 |
+| 硅基各型号接入及GS1软件期限 | HiroSibionicsKit | CGM扩展 / 使用期限扩展 | CGM目录、已有读取/激活流程；保留MIT来源 |
+| 欧态/微泰激活时寿命设置 | OttaiKit、AiDEXKit、HiroExtensions/ExtensionsSettingsView.swift | 使用期限扩展 | 新激活入口；不把参数回读当实际延期验收 |
+| 包装码扫描与输入 | CGMSetupKit | CGM扩展中的设备添加流程 | 各驱动设置页调用独立输入组件 |
+| 品牌资源、图标及中文适配 | HiroBranding、独立资源、scripts/apply_zh_hans.py | 应用图标；中文随系统 | 资源/本地化接入，不向上游分散写死个人数据 |
+| 正常日志合并、诊断事件导出 | HiroLoggingKit、独立诊断事件存储 | 导出诊断 | 原始设备证据与错误仍保留；不改变业务执行 |
+| 餐食草稿预测及碳水提示兼容修复 | 原Treatments/算法接入点，行为回归由GlucoseAlertCoordinatorTests保护 | 低血糖闹钟可进入原血糖警报设置 | 修复上游流程，不另造碳水算法或增加无意义开关 |
+
+## 同步上游时
+
+1. 保留以上模块及原持久化键；自有实现继续在所属目录维护。
+2. 对宿主接入点逐个检查调用契约、原始数据身份与线程/occurrence语义。无法做到零接入，也不能用“挪了目录”冒充功能独立。
+3. `scripts/check_extension_boundaries.py`核对扩展目录、路由及工程成员；随后运行受影响模块及实际Xcode检查。它不代替设备验证或证明上游更新绝不会冲突。
+4. 不把标准激活、寿命参数反馈、自然超期继续出数混为一项验收。不擅改原血糖过滤、闭环间隔、治疗参数及设备限额。

@@ -117,6 +117,7 @@ jobs:
         run: |
           ruby -c fastlane/Fastfile
           python3 scripts/check_beta_metadata.py
+          python3 scripts/check_extension_boundaries.py
 
       - name: Test standalone device and background packages
         if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'

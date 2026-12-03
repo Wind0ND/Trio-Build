@@ -17,13 +17,9 @@ struct HiroExtensionsSettingsView: BaseView {
     var body: some View {
         Form {
             Section {
-                Text("Privacy Protection").navigationLink(to: .privacySettings, from: self)
-                Text("Background protection").navigationLink(to: .backgroundProtection, from: self)
-                Text("Alert History").navigationLink(to: .alertJournal, from: self)
-                Text("App Icons").navigationLink(to: .iconConfig, from: self)
-            }
-            Section {
-                Text("Device Lifetime Extensions").navigationLink(to: .deviceLifetimeExtensions, from: self)
+                ForEach(HiroExtensionCatalog.navigationItems) { item in
+                    Text(LocalizedStringKey(item.title)).navigationLink(to: item.view, from: self)
+                }
             }
             Section {
                 Toggle("Loop timeout reminders", isOn: $alertStore.enabled)
@@ -42,6 +38,64 @@ struct HiroExtensionsSettingsView: BaseView {
         .background(appState.trioBackgroundColor(for: colorScheme))
         .navigationTitle("Extensions")
         .onAppear { configureView() }
+    }
+}
+
+struct HiroLowGlucoseAlarmSettingsView: View {
+    let resolver: Resolver
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Low and urgent-low alarms keep sounding until you stop them or the reading recovers.")
+                Text("Stopping either alarm pauses both for 15 minutes. A change in severity does not interrupt this pause. Fresh readings still low after the pause trigger another alarm.")
+            }
+            Section {
+                NavigationLink {
+                    GlucoseAlerts.RootView(resolver: resolver)
+                } label: {
+                    Text("Glucose Alerts")
+                }
+                Text("Other alarms retain their own settings.").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Low glucose alarms")
+    }
+}
+
+struct HiroDosingExtensionsView: BaseView {
+    let resolver: Resolver
+    @ObservedObject var state: Settings.StateModel
+    @State private var modeEnabled = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Dosing Mode", selection: $state.dosingMode) {
+                    ForEach(DosingMode.userSelectable) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!modeEnabled)
+                Text(state.dosingMode.miniHint).font(.footnote).foregroundStyle(.secondary)
+                if state.effectiveDosingMode != state.dosingMode {
+                    Text("Currently running \(state.effectiveDosingMode.displayName)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Text(DosingMode.basalOnly.description)
+                Text(DosingMode.basalPulse.description)
+            }
+            Section {
+                Text("Insulin Pump").navigationLink(to: .pumpConfig, from: self)
+            }
+        }
+        .navigationTitle("Dosing extensions")
+        .onAppear {
+            configureView()
+            modeEnabled = state.hasCgmAndPump()
+        }
     }
 }
 

@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Corrects reminder labels and calculation display, adds a standard setup recovery option, and improves accepted-entry highlighting."
+    "whats_new": "Improves reminder continuity and acknowledgement handling, and brings custom settings together under Extensions."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "修正提醒名称及计算结果显示，增加标准设置恢复入口，改进已采纳记录的加粗标记。"
+    "whats_new": "改进提醒持续性与确认后的再次提醒，将自定义设置集中到扩展入口。"
   }
 }

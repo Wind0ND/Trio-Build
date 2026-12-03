@@ -2,6 +2,8 @@
 
 用户明确要求（2026-11-30）：自有功能独立维护；同步上游不能覆盖或悄悄改变自有功能。保留真实 upstream 合并历史，不把定制分支整体替换为官方目录，也不另抄一套官方治疗配置实现。
 
+2026-12-04补充：已有及新增定制功能统一登记于 `HiroExtensions/FEATURES.md`，扩展菜单/搜索由 `HiroExtensions/FeatureCatalog.swift` 维护；所有者仍为各独立模块，宿主只保留必要接入。新增实际低血糖持续响铃及共享15分钟暂停规则由 `HiroExtensions/LowGlucoseAlarmPolicy.swift` 独立维护。同步前后须核对扩展路由、工程成员及相应回归，不通过复制上游功能或搬走原生日常设备操作来伪造独立。
+
 当前官方同步点：nightscout/Trio dev `4df4e806bda36f76cc9c6ea716506e4864d4a72f`（1.0.2.100）；同步前 hiro42：`56425e0df065fbaa3fb2734644276766234b0375`。
 
 自有模块以 `HiroExtensions`、`HiroBranding`、`HiroLoggingKit`、`OttaiKit`、`AiDEXKit`、`SiBionicsKit`、`CGMSetupKit`、`BackgroundKeepAliveKit`、`PrivacyKit` 及移宇 `MedtrumKit` 定制代码为独立维护对象。上游合并阶段保留既有目录；之后用户另行要求 AiDEX X 正式直连，新增原生协议/连接归 AiDEXKit，宿主适配位于 `Trio/Sources/APS/CGM/AiDEX`，在设备目录与统一诊断处接入。个人传感器序列号不得写死。其他既有模块不因 AiDEX 接入改写，日志策略单独维护。

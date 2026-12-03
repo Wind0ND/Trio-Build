@@ -42,6 +42,8 @@ enum Screen: Identifiable, Hashable {
     case algorithmSettings
     case featureSettings
     case hiroExtensions
+    case hiroLowGlucoseAlarms
+    case hiroDosingExtensions
     case privacySettings
     case backgroundProtection
     case alertJournal
@@ -169,6 +171,10 @@ extension Screen {
             FeatureSettingsView(resolver: resolver, state: Settings.StateModel())
         case .hiroExtensions:
             HiroExtensionsSettingsView(resolver: resolver, state: Settings.StateModel())
+        case .hiroLowGlucoseAlarms:
+            HiroLowGlucoseAlarmSettingsView(resolver: resolver)
+        case .hiroDosingExtensions:
+            HiroDosingExtensionsView(resolver: resolver, state: Settings.StateModel())
         case .privacySettings:
             PrivacySettingsView()
         case .backgroundProtection:

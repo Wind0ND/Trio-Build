@@ -1855,6 +1855,8 @@
 			"buildActionMask" = "2147483647";
 			"files" = (
 				"AA9300000000000000000011",
+				"AA2612040000000000020002",
+				"AA2612040000000000020001",
 				"AA2311230000000000000021",
 				"AA2611260000000000000051",
 				"AA2611270000000000000053",
@@ -1891,6 +1893,7 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"AA2612040000000000030002",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
 		};
@@ -2795,9 +2798,35 @@
 			"path" = "OttaiKitUI.framework";
 			"sourceTree" = "BUILT_PRODUCTS_DIR";
 		};
+		"AA2612040000000000010001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "FeatureCatalog.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612040000000000020001" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612040000000000010001";
+		};
+		"AA2612040000000000010002" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "LowGlucoseAlarmPolicy.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612040000000000020002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612040000000000010002";
+		};
+		"AA2612040000000000030002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612040000000000010002";
+		};
 		"AA9300000000000000000030" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"AA2612040000000000010002",
+				"AA2612040000000000010001",
 				"AA9300000000000000000001",
 				"AA2311230000000000000022",
 				"AA2611260000000000000052",

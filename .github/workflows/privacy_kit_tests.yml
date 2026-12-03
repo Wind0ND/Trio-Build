@@ -5,7 +5,7 @@ on:
       scope:
         type: choice
         default: presentation
-        options: [presentation, aidex, ottai, sibionics, cgm, pulse-history]
+        options: [presentation, aidex, ottai, sibionics, cgm, pulse-history, alerts]
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,11 @@ jobs:
       - uses: actions/checkout@v5
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Test independent low glucose alarm extension
+        if: inputs.scope == 'alerts'
+        run: |
+          python3 scripts/check_extension_boundaries.py
+          python3 HiroExtensionsTests/run.py
       - name: Test independent presentation policy
         if: inputs.scope == 'presentation'
         run: |

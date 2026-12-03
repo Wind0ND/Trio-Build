@@ -1,5 +1,7 @@
 import Foundation
 import Testing
+import LoopKit
+import UserNotifications
 
 @testable import Trio
 
@@ -12,6 +14,41 @@ import Testing
         #expect(alarm.snoozeEnd(now.addingTimeInterval(21_600), now: now) == now.addingTimeInterval(900))
         #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.\(type.rawValue).test")
             .limitSnooze(21_600) == 900)
+    }
+
+    @Test("extension menu and search share the same custom routes") func extensionRoutes() {
+        let routes = HiroExtensionCatalog.navigationItems.map(\.view)
+        #expect(Set(routes).count == routes.count)
+        #expect(routes.contains(.hiroLowGlucoseAlarms))
+        #expect(routes.contains(.hiroDosingExtensions))
+        #expect(routes.contains(.cgm))
+        #expect(routes.contains(.deviceLifetimeExtensions))
+        #expect(SettingItems.extensionItems.map(\.id) == HiroExtensionCatalog.searchItems.map(\.id))
+    }
+
+    @Test("current-low notifications offer Stop while other critical alerts retain snooze")
+    func currentLowStopAction() {
+        let currentLow = NotificationCategoryIdentifier.alert(isCritical: true, slug: "glucose.urgentLow.test")
+        #expect(currentLow.rawValue == "Trio.alert.currentLow")
+        let actions = NotificationCategoryFactory.makeCategory(currentLow).actions
+        #expect(actions.count == 1)
+        #expect(actions.first?.title == String(localized: "Stop"))
+        #expect(actions.first?.identifier == NotificationResponseAction.snooze15.rawValue)
+        #expect(NotificationCategoryIdentifier.alert(isCritical: true, slug: "hardwareFault") == .quickSnoozeOnly)
+        #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.high.test") == .trioAlert)
+    }
+
+    @Test("a delayed low confirmation preserves occurrence and original fifteen-minute expiry")
+    func delayedLowConfirmation() throws {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let occurrence = UUID()
+        let content = UNMutableNotificationContent()
+        content.userInfo = [AlertUserInfoKey.managerIdentifier.rawValue: "Trio", AlertUserInfoKey.alertIdentifier.rawValue: "glucose.low.test",
+                            AlertUserInfoKey.occurrence.rawValue: occurrence.uuidString]
+        let response = try #require(AlertNotificationSnooze(content: content, action: .snooze6hr, at: now))
+        #expect(response.until(currentOccurrence: occurrence, isCritical: false, now: now.addingTimeInterval(600)) == now.addingTimeInterval(900))
+        #expect(response.until(currentOccurrence: UUID(), isCritical: false, now: now.addingTimeInterval(600)) == nil)
+        #expect(response.until(currentOccurrence: occurrence, isCritical: false, now: now.addingTimeInterval(900)) == nil)
     }
 
     @Test("low breaches at or below threshold 70") func lowBreach() {

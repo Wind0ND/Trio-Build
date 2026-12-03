@@ -1,0 +1,14 @@
+"""Test the actual Foundation-only extension source without an App or device."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix="hiro-extension-policy-") as directory:
+    package = Path(directory)
+    shutil.copy(root / "HiroExtensionsTests/Package.swift", package)
+    (package / "Sources").mkdir()
+    shutil.copy(root / "HiroExtensions/LowGlucoseAlarmPolicy.swift", package / "Sources")
+    shutil.copytree(root / "HiroExtensionsTests/Tests", package / "Tests")
+    raise SystemExit(subprocess.call(["swift", "test", "--package-path", str(package)]))

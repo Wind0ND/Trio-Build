@@ -327,6 +327,7 @@ jobs:
           gh run download "$REQUIRED_TEST_RUN" --repo "$GITHUB_REPOSITORY" --name hiro-app-verification --dir "$evidence"
           jq -e '.result == "Passed" and .passedTests > 36 and .failedTests == 0' "$evidence/ci-test-summary.json" > /dev/null
           grep -F 'recorded meal carbs reduce the upstream additional carb requirement' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'both current-low severities cap acknowledgement pauses at fifteen minutes' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'only a confirmed active manual bolus uses the manual bolus alert' "$evidence/xcodebuild.log" > /dev/null
           echo "Verified the focused App tests for $TESTED_SOURCE_SHA"
 

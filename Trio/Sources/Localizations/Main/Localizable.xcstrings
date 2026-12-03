@@ -1,6 +1,150 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Low glucose alarms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low glucose alarms"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低血糖闹钟"
+          }
+        }
+      }
+    },
+    "Dosing extensions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosing extensions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输注扩展"
+          }
+        }
+      }
+    },
+    "CGM extensions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CGM extensions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CGM扩展"
+          }
+        }
+      }
+    },
+    "Low and urgent-low alarms keep sounding until you stop them or the reading recovers.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low and urgent-low alarms keep sounding until you stop them or the reading recovers."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低血糖和严重低血糖闹钟持续响铃，直到你手动停止或读数恢复。"
+          }
+        }
+      }
+    },
+    "Stopping either alarm pauses both for 15 minutes. A change in severity does not interrupt this pause. Fresh readings still low after the pause trigger another alarm.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping either alarm pauses both for 15 minutes. A change in severity does not interrupt this pause. Fresh readings still low after the pause trigger another alarm."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动停止任一种闹钟后，两种警报共同暂停15分钟，期间严重程度变化不会打断暂停。暂停结束后，新的有效读数仍然偏低才会再次报警。"
+          }
+        }
+      }
+    },
+    "Other alarms retain their own settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other alarms retain their own settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他警报沿用各自的设置。"
+          }
+        }
+      }
+    },
+    "Accepted readings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accepted readings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已采纳读数"
+          }
+        }
+      }
+    },
+    "Reference lines": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference lines"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参考线"
+          }
+        }
+      }
+    },
+    "15 minutes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "15 minutes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "15分钟"
+          }
+        }
+      }
+    },
     "Activate using standard lifetime" : {
       "localizations" : {
         "en" : {

@@ -2,6 +2,8 @@
 
 Small host adapters for independent PrivacyKit and BackgroundKeepAliveKit features. The upstream Trio source only wires routes, accepted storage, original alarm events and the existing recovery pipeline.
 
+All custom feature owners and necessary host hooks are listed in [FEATURES.md](FEATURES.md). The Extensions menu and Settings search use the same `FeatureCatalog.swift`. Current-low ringing and the persisted shared acknowledgement window are owned by `LowGlucoseAlarmPolicy.swift`; upstream alert services call it rather than owning a second copy of the rules.
+
 - `ExtensionsSettingsView`: Settings → Trio Configuration → Extensions, after Services. Original feature/settings keys are preserved. CGM pairing/direct/probe routes remain at their original locations.
 - `AlertJournalStore` / `AlertJournalView`: original issue/acknowledgement/resolution records retained for24hours, newest first, protected by the existing viewing lock and app lifecycle shield. This store is not an active-alert replay queue and is excluded from default diagnostics/backups. Scheduling or issuing does not prove audio was heard. The new journal starts recording after this update; removed historical events cannot be reconstructed.
 
