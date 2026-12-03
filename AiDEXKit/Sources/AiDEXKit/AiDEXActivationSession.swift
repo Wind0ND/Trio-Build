@@ -3,6 +3,11 @@ import Foundation
 /// Activation is a separate, explicitly requested operation. An existing sensor
 /// clock always wins, and an attempted write is never repeated on reconnect.
 public struct AiDEXActivationSession: Equatable, Sendable {
+    public static func canUseStandardLifetime(activateNewSensor: Bool, hasClock: Bool,
+                                             hasActivationAttempt: Bool, preparationMayHaveWritten: Bool,
+                                             stage: AiDEXLifetimeExperimentStatus.Stage) -> Bool {
+        false // RED scaffold: no recovery entry existed before this change.
+    }
     public enum Action: Equatable, Sendable {
         case attach(Date)
         case activate(Date)

@@ -6,10 +6,15 @@ public struct AiDEXRecentReadings: Sendable {
         public let date: Date
         public let glucoseMgdL: Double
         public let rateMgdLPerMinute: Double?
+        public var wasAccepted: Bool? = nil
         public var id: Date { date }
     }
     public private(set) var samples: [Sample] = []
     public init() {}
+
+    public mutating func markAccepted(dates: Set<Date>) -> Bool {
+        false // RED scaffold: accepted host samples were not recorded.
+    }
 
     public mutating func append(date: Date, glucoseMgdL: Double) {
         guard glucoseMgdL.isFinite, (20...500).contains(glucoseMgdL),
