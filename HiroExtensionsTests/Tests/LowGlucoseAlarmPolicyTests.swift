@@ -105,4 +105,47 @@ import Testing
         #expect(!HiroLowGlucoseAlarmPolicy.acceptsStop(occurrence: current.uuidString, current: nil))
         #expect(!HiroLowGlucoseAlarmPolicy.acceptsStop(occurrence: "invalid", current: current))
     }
+
+    @Test("opening or dismissing a low notification is not a Stop") func explicitStopOnly() {
+        let token = UUID().uuidString
+        for kind in ["glucose.low.a", "glucose.urgentLow.a"] {
+            #expect(!HiroLowGlucoseAlarmPolicy.acceptsNotificationResponse(managerIdentifier: "Trio", alertIdentifier: kind,
+                explicitAction: false, occurrence: token))
+            #expect(!HiroLowGlucoseAlarmPolicy.acceptsNotificationResponse(managerIdentifier: "Trio", alertIdentifier: kind,
+                explicitAction: true, occurrence: nil))
+            #expect(HiroLowGlucoseAlarmPolicy.acceptsNotificationResponse(managerIdentifier: "Trio", alertIdentifier: kind,
+                explicitAction: true, occurrence: token))
+        }
+        #expect(HiroLowGlucoseAlarmPolicy.acceptsNotificationResponse(managerIdentifier: "Trio", alertIdentifier: "glucose.high.a",
+            explicitAction: false, occurrence: nil))
+    }
+
+    private func audio(_ kind: String) -> HiroLowGlucoseAudioRecovery.Occurrence {
+        .init(managerIdentifier: "Trio", alertIdentifier: kind, token: UUID())
+    }
+
+    @Test("a bounded device alert resumes the interrupted low without dropping either") func interruptedLowAudio() {
+        var playback = HiroLowGlucoseAudioRecovery()
+        let low = audio("glucose.low.a")
+        let device = audio("hardwareFault")
+        playback.willPlay(low)
+        playback.willPlay(device)
+        #expect(playback.current == device)
+        #expect(playback.finished() == low)
+        #expect(playback.finished() == nil)
+    }
+
+    @Test("the latest low replaces old interruption state and ordinary audio cannot revive it") func latestLowAudio() {
+        var playback = HiroLowGlucoseAudioRecovery()
+        let low = audio("glucose.low.a")
+        let urgent = audio("glucose.urgentLow.b")
+        playback.willPlay(low)
+        playback.willPlay(audio("hardwareFault"))
+        playback.willPlay(urgent)
+        #expect(playback.finished() == nil)
+        playback.willPlay(urgent)
+        playback.willPlay(audio("hardwareFault"))
+        playback.willPlay(audio("reservoirEmpty"))
+        #expect(playback.finished() == urgent)
+    }
 }
