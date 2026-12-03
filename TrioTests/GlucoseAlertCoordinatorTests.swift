@@ -4,6 +4,16 @@ import Testing
 @testable import Trio
 
 @Suite("Trio Alerts: GlucoseAlertCoordinator breach/retract") struct GlucoseAlertCoordinatorTests {
+    @Test("both current-low severities cap acknowledgement pauses at fifteen minutes", arguments: [GlucoseAlertType.low, .urgentLow])
+    func currentLowPauseLimit(type: GlucoseAlertType) {
+        let now = Date(timeIntervalSince1970: 100_000)
+        var alarm = GlucoseAlert(type: type)
+        alarm.overridesSilenceAndDND = false
+        #expect(alarm.snoozeEnd(now.addingTimeInterval(21_600), now: now) == now.addingTimeInterval(900))
+        #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.\(type.rawValue).test")
+            .limitSnooze(21_600) == 900)
+    }
+
     @Test("low breaches at or below threshold 70") func lowBreach() {
         #expect(GlucoseAlertCoordinator.breached(type: .low, latestMgDL: 70, thresholdMgDL: 70))
         #expect(!GlucoseAlertCoordinator.breached(type: .low, latestMgDL: 71, thresholdMgDL: 70))
