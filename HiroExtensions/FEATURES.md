@@ -6,7 +6,7 @@
 
 | 定制功能 | 独立所有者 | 扩展入口 | 宿主必要接入 |
 | --- | --- | --- | --- |
-| 本次低血糖持续闹钟、两级共享15分钟暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 低血糖闹钟 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作 |
+| 低血糖持续闹钟、两级共享15分钟暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 血糖闹钟 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作；高血糖沿用已有设置 |
 | 隐私展示、查看锁、波形/参考线/配色 | PrivacyKit/Sources/PrivacyAppKit、PrivacyKit/Sources/PrivacyKit | 隐私保护 | 主页面、通知、实时活动和Widget读取独立偏好/渲染组件 |
 | 后台保护、数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | 生命周期、CGM接收和通知回执 |
 | 24小时警报记录、occurrence与通知导航 | PrivacyKit/Sources/PrivacyKit/AlertJournal*、HiroExtensions/AlertJournal*、AlertHistoryNavigation.swift、NotificationResponseHandoff.swift | 警报记录 | 发出/触发/停止/撤销/确认时保留原始证据 |
@@ -16,12 +16,13 @@
 | 脉冲历史来源及颜色 | MedtrumLifecycleKit/MedtrumBasalPulseHistory.swift | 输注扩展；历史为结果显示 | 泵事件存储、历史视图；不推测旧数据来源 |
 | 欧态接入、连接恢复、激活及历史 | OttaiKit | CGM扩展 | CGM目录及原生PluginSource/FetchGlucoseManager |
 | 微泰AiDEX X直连、标准激活恢复、分钟历史/采纳标记 | AiDEXKit、Trio/Sources/APS/CGM/AiDEX | CGM扩展 | 设备目录、CGM源和真实入库后的采纳反馈 |
-| 硅基各型号接入及GS1软件期限 | HiroSibionicsKit | CGM扩展 / 使用期限扩展 | CGM目录、已有读取/激活流程；保留MIT来源 |
-| 欧态/微泰激活时寿命设置 | OttaiKit、AiDEXKit、HiroExtensions/ExtensionsSettingsView.swift | 使用期限扩展 | 新激活入口；不把参数回读当实际延期验收 |
+| 硅基各型号接入及GS1软件期限 | HiroSibionicsKit | CGM扩展 / 期限扩展 | CGM目录、已有读取/激活流程；保留MIT来源 |
+| 欧态/微泰激活时寿命设置 | OttaiKit、AiDEXKit、HiroExtensions/ExtensionsSettingsView.swift | 期限扩展 | 新激活入口；不把参数回读当实际延期验收 |
 | 包装码扫描与输入 | CGMSetupKit | CGM扩展中的设备添加流程 | 各驱动设置页调用独立输入组件 |
 | 品牌资源、图标及中文适配 | HiroBranding、独立资源、scripts/apply_zh_hans.py | 应用图标；中文随系统 | 资源/本地化接入，不向上游分散写死个人数据 |
-| 正常日志合并、诊断事件导出 | HiroLoggingKit、独立诊断事件存储 | 导出诊断 | 原始设备证据与错误仍保留；不改变业务执行 |
-| 餐食草稿预测及碳水提示兼容修复 | 原Treatments/算法接入点，行为回归由GlucoseAlertCoordinatorTests保护 | 低血糖闹钟可进入原血糖警报设置 | 修复上游流程，不另造碳水算法或增加无意义开关 |
+| 正常日志合并、诊断与可选日志单ZIP导出 | HiroLoggingKit、HiroExtensions/LogArchive.swift、LogExportSettingsView.swift、独立诊断事件存储 | 导出诊断 | LogExport沿用原收集/脱敏；所有选中内容使用同一时间窗口；错误仍保留 |
+| 餐食草稿预测及碳水提示兼容修复 | 原Treatments/算法接入点，行为回归由GlucoseAlertCoordinatorTests保护 | 血糖闹钟可进入原血糖警报设置 | 修复上游流程，不另造碳水算法或增加无意义开关 |
+| 餐时提醒仅到点闹钟，不提前占用灵动岛 | MealTimeReminderService的必要上游适配 | 原治疗页“提醒我用餐” | 使用固定时间AlarmKit闹钟而非倒计时器；保留原授权、隐私、取消和提醒内容 |
 
 ## 同步上游时
 

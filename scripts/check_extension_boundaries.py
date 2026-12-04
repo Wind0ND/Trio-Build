@@ -23,7 +23,8 @@ def explicit_sources(target_name):
 
 
 sources = explicit_sources("Trio")
-for name in ["FeatureCatalog.swift", "LowGlucoseAlarmPolicy.swift", "ExtensionsSettingsView.swift"]:
+for name in ["FeatureCatalog.swift", "LowGlucoseAlarmPolicy.swift", "ExtensionsSettingsView.swift",
+             "LogArchive.swift", "LogExportSettingsView.swift"]:
     assert sources.count(name) == 1, (name, "must be compiled once by the App")
     assert (root / "HiroExtensions" / name).is_file()
 assert explicit_sources("Trio Watch App").count("LowGlucoseAlarmPolicy.swift") == 1

@@ -12,12 +12,13 @@
 
 ## Work and checks
 
-- [ ] RED: add Foundation archive API scaffold and real ZIP tests (multiple entries, contents and failure cleanup); run actual native assertions before implementation. Reuse existing extension-policy harness.
-- [ ] Implement HiroLogArchive.makeFile(write:) and discard; have LogExport delegate packing, retaining single-kind compatibility. Add makeFile([Kind], window:) and writeLogs([Kind], window:into:) with deduplication, shared-window validation and real underlying writers.
-- [ ] Add actual App regressions to LogExportTests: combined selected files, exact custom window, deselected content, deduplication, empty/zero window rejection and retained redaction. Include this existing test file in the current focused hiro membership and execution, preserving all existing tests and gates.
-- [ ] Fix PrivacySettingsView initial/on-appear/on-dismiss method from the saved vault, without writing an unconfirmed draft. Translate numeric PIN wording and visible English on affected extension/lock pages. Rename visible titles and search to Glucose alarms / Lifetime extensions; keep route IDs and preference keys.
-- [ ] Add HiroLogExportSettingsView selection/range/share/error lifecycle, wire Extensions, register actual App source membership, update ownership docs. Verify strings, PBX, boundary checks, metadata and exact changed scope.
+- [x] RED: add Foundation archive API scaffold and real ZIP tests (multiple entries, contents and failure cleanup); run actual native assertions before implementation. Reuse existing extension-policy harness.
+- [x] Implement HiroLogArchive.makeFile(write:) and discard; have LogExport delegate packing, retaining single-kind compatibility. Add makeFile([Kind], window:) and writeLogs([Kind], window:into:) with deduplication, shared-window validation and real underlying writers.
+- [x] Add actual App regressions to LogExportTests: combined selected files, exact custom window, deselected content, deduplication, empty/zero window rejection and retained redaction. Include this existing test file in the current focused hiro membership and execution, preserving all existing tests and gates.
+- [x] Fix PrivacySettingsView initial/on-appear/on-dismiss method from the saved vault, without writing an unconfirmed draft. Translate numeric PIN wording and visible English on affected extension/lock pages. Rename visible titles and search to Glucose alarms / Lifetime extensions; keep route IDs and preference keys.
+- [x] Add HiroLogExportSettingsView selection/range/share/error lifecycle, wire Extensions, register actual App source membership, update ownership docs. Verify strings, PBX, boundary checks, metadata and exact changed scope.
 - [ ] Actual native GREEN and focused Xcode build/test with positive count; one final review and material fixes. No unrelated native/algorithm suite repetition.
+- [x] User-added scope: meal reminder must not occupy Dynamic Island while waiting. Replace its timer/countdown presentation with an alert-only fixed-date alarm, following existing CriticalAlertAlarmScheduler. Preserve time, sound, cancellation/privacy and pre-iOS26 fallback. Include the existing meal scheduling/privacy cases and their real SpyAlertManager source; actual waiting UI remains a phone check.
 - [ ] Build53 from exact verified source, check actual executable versions, upload once, inspect receipt/buildUploads and read back VALID / Trio Internal / neutral bilingual notes. Update project delivery records. Phone verification follows publication.
 
 ## Review focus
@@ -34,3 +35,7 @@
 - Root cause: PrivacySettingsView stored its draft as @State .pin, while the saved PrivacyVault.method was never loaded into that draft. The selected credential itself is intact.
 - Ruling: keep work in the existing clean checkout/new release branch — these are scoped settings/export changes, no risky refactor needing a new worktree.
 - Ruling: do not add tests that mirror a SwiftUI State initializer or Chinese text. Use real archive/content/window regressions plus actual iOS compilation; settings display is a phone check.
+- Native RED run47249257643/job144760450297 built15tests,14passed/1failed with2issues,exit1: real assertion found a folder rather than a ZIP; attempted data read then confirmed it was a directory. No RED artifact was released. Native GREEN run47249756117 sourcebcb2cfce7 pending.
+- User added meal reminder scope during implementation. The owning service uses AlarmConfiguration.timer plus Countdown presentation. Apple's schedule documentation and the existing critical-alert caller confirm an alert-only fixed schedule retains the due alarm without pre-alert countdown UI. No new setting or extra alarm path is needed.
+
+- Native first GREEN run47249756117/job144762172435 failed15tests/1issue,exit1 solely because the test concatenated ZIP entries in an assumed order. Actual ZIP creation/decompression succeeded and contents were reversed. Corrected the test to unzip each named entry and compare its exact contents independently; no production bypass or weakened content assertion. Final native run will verify corrected tests and all final boundary inputs.

@@ -27,11 +27,13 @@ struct HiroExtensionsSettingsView: BaseView {
                 Text("Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder. Other alerts remain enabled.")
             }
             Section {
-                LogShareRow(
-                    title: "Export Diagnostics",
-                    footnote: "Includes app version and feature events for scanning, pairing and background monitoring.",
-                    kinds: [.diagnostics], logExport: state.logExport
-                )
+                NavigationLink {
+                    HiroLogExportSettingsView(logExport: state.logExport)
+                } label: {
+                    Text("Export Diagnostics")
+                }
+            } footer: {
+                Text("Export diagnostics and selected logs together in one ZIP.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -46,7 +48,7 @@ struct HiroLowGlucoseAlarmSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
+            Section("Low glucose alarms") {
                 Text("With sound and silent-mode override enabled, low and urgent-low alarms keep sounding until you stop them or the reading recovers.")
                 Text("Stopping either alarm pauses both for 15 minutes. A change in severity does not interrupt this pause. Fresh readings still low after the pause trigger another alarm.")
             }
@@ -59,7 +61,7 @@ struct HiroLowGlucoseAlarmSettingsView: View {
                 Text("Other alarms retain their own settings.").font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Low glucose alarms")
+        .navigationTitle("Glucose alarms")
     }
 }
 
@@ -151,7 +153,7 @@ struct HiroDeviceLifetimeView: BaseView {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Device Lifetime Extensions")
+        .navigationTitle("Lifetime extensions")
         .onAppear { configureView() }
     }
 }

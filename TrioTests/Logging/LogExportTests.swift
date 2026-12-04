@@ -103,6 +103,85 @@ import Testing
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "= ")) }
     }
 
+    @Test("one combined ZIP contains diagnostics and Trio logs") func combinedZip() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let window = DateInterval(start: Date().addingTimeInterval(-3600), end: Date())
+        let url = try await fixture.export.makeFile([.diagnostics, .all], window: window)
+        defer { LogExport.discard(url) }
+        #expect(url.lastPathComponent.hasPrefix("Trio Support Logs "))
+        let data = try Data(contentsOf: url)
+        #expect(Array(data.prefix(4)) == [0x50, 0x4B, 0x03, 0x04])
+        // ZIP directory names remain uncompressed, independently of entry compression.
+        #expect(data.range(of: Data("Trio Diagnostic Events ".utf8)) != nil)
+        #expect(data.range(of: Data("Trio Logs ".utf8)) != nil)
+        #expect(data.range(of: Data("Trio Pump Logs ".utf8)) == nil)
+        #expect(data.range(of: Data("Trio CGM Logs ".utf8)) == nil)
+    }
+
+    @Test("selected log files are unique and retain source filtering and redaction") func selectedFiles() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let files = try await fixture.export.writeLogs([.pump, .cgm, .pump, .diagnostics],
+            window: DateInterval(start: Date().addingTimeInterval(-3600), end: Date()),
+            into: fixture.directory.appendingPathComponent("selected"))
+        #expect(files.count == 3)
+        #expect(files[0].lastPathComponent.hasPrefix("Trio Pump Logs "))
+        #expect(files[1].lastPathComponent.hasPrefix("Trio CGM Logs "))
+        #expect(files[2].lastPathComponent.hasPrefix("Trio Diagnostic Events "))
+        let pump = try String(contentsOf: files[0], encoding: .utf8)
+        let cgm = try String(contentsOf: files[1], encoding: .utf8)
+        #expect(pump.contains("connected to <device-1>"))
+        #expect(!pump.contains("SYN-PUMP-0042") && !pump.contains("glucose 123"))
+        #expect(cgm.contains("glucose 123") && !cgm.contains("connected to"))
+    }
+
+    @Test("all selected writers use the exact custom window") func customWindow() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = DeviceLogStore(storageURL: directory.appendingPathComponent("logs/DeviceLog.sqlite"),
+            isProtectedDataAvailable: { true })
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        let window = DateInterval(start: now.addingTimeInterval(-90), end: now.addingTimeInterval(-30))
+        let sink = InMemoryLogSink()
+        sink.accept(Self.record("before-window", level: .info, at: now.addingTimeInterval(-120)))
+        sink.accept(Self.record("inside-window", level: .info, at: now.addingTimeInterval(-60)))
+        sink.accept(Self.record("after-window", level: .info, at: now))
+        let windows = OSAllocatedUnfairLock(initialState: [DateInterval]())
+        let export = LogExport(appLog: sink, deviceLogStore: store, pump: nil, cgm: nil,
+            diagnosticEvents: { interval in
+                windows.withLock { $0.append(interval) }
+                return []
+            })
+        let files = try await export.writeLogs([.all, .diagnostics], window: window,
+            into: directory.appendingPathComponent("output"))
+        let text = try String(contentsOf: files[0], encoding: .utf8)
+        #expect(text.contains("inside-window"))
+        #expect(!text.contains("before-window") && !text.contains("after-window"))
+        let formatter = LogFileWriter.timestampFormatter(milliseconds: false)
+        #expect(text.contains("Window start: \(formatter.string(from: window.start))"))
+        #expect(text.contains("Window end: \(formatter.string(from: window.end))"))
+        #expect(windows.withLock { $0 } == [window])
+        let diagnostic = try String(contentsOf: files[1], encoding: .utf8)
+        let header = try #require(diagnostic.components(separatedBy: "\n== Diagnostic Events ==").first)
+        let decoded = try #require(JSONSerialization.jsonObject(with: Data(header.utf8)) as? [String: Any])
+        let iso = ISO8601DateFormatter()
+        #expect(decoded["windowStart"] as? String == iso.string(from: window.start))
+        #expect(decoded["windowEnd"] as? String == iso.string(from: window.end))
+    }
+
+    @Test("empty selections and zero length windows are rejected") func invalidSelection() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let now = Date()
+        await #expect(throws: LogExport.SelectionError.self) {
+            _ = try await fixture.export.makeFile([], window: DateInterval(start: now, duration: 60))
+        }
+        await #expect(throws: LogExport.SelectionError.self) {
+            _ = try await fixture.export.makeFile([.all], window: DateInterval(start: now, duration: 0))
+        }
+    }
+
     @Test("Lines from all sources merge into one time-sorted list across slices") func mergesSources() async throws {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let window = DateInterval(start: start, duration: 18 * 60 * 60)

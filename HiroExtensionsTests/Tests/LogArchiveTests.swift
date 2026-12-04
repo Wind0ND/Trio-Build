@@ -15,16 +15,18 @@ import Testing
         #expect(archive.lastPathComponent == "Trio Support Logs fixture.zip")
         let bytes = try Data(contentsOf: archive, options: .mappedIfSafe)
         try #require(Array(bytes.prefix(4)) == [0x50, 0x4B, 0x03, 0x04])
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = ["-p", archive.path, "*/diagnostics.txt", "*/pump.txt"]
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-        #expect(String(decoding: data, as: UTF8.self) == "diagnostic fixturepump fixture")
+        for (name, expected) in [("diagnostics.txt", "diagnostic fixture"), ("pump.txt", "pump fixture")] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            process.arguments = ["-p", archive.path, "*/\(name)"]
+            let output = Pipe()
+            process.standardOutput = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            #expect(String(decoding: data, as: UTF8.self) == expected)
+        }
     }
 
     @Test("writer failure removes its partial export and propagates the error") func failedWriter() async throws {

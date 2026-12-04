@@ -13,7 +13,7 @@ public struct PrivacySettingsView: View {
     @AppStorage(PrivacyPreference.paletteKey) private var palette = PrivacyPalettePreset.quiet.rawValue
     @AppStorage(PrivacyPreference.meterStyleKey) private var meterStyle = PrivacyMeterStyle.history.rawValue
     @State private var showSetup = false
-    @State private var method: PrivacyLockMethod = .pin
+    @State private var method = PrivacyVault.method
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var coverSelectionGeneration = UUID()
     @State private var loadingCover = false
@@ -119,11 +119,14 @@ public struct PrivacySettingsView: View {
         }
         .navigationTitle(privacyText("Privacy Protection"))
         .onAppear {
+            method = lock.method
             if PrivacyMeterStyle(rawValue: meterStyle) == nil {
                 meterStyle = PrivacyMeterStyle.history.rawValue
             }
         }
-        .sheet(isPresented: $showSetup) { PrivacyLockSetup(method: method, controller: lock) }
+        .sheet(isPresented: $showSetup, onDismiss: { method = lock.method }) {
+            PrivacyLockSetup(method: method, controller: lock)
+        }
         .task(id: selectedPhoto) { await loadCover() }
     }
 

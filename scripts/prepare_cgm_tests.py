@@ -7,7 +7,9 @@ import re
 TEST_EXCEPTIONS = '3E1D5E0630B38478009336E6'
 FILES = ['DeviceCatalogTests.swift', 'AiDEXCGMIntegrationTests.swift', 'OttaiKitTests.swift']
 HIRO_FILES = ['GlucoseAlertCoordinatorTests.swift', 'TrioAlertCategoryTests.swift',
-              'OpenAPSSwiftTests/BasalOnlyDosingModeTests.swift']
+              'OpenAPSSwiftTests/BasalOnlyDosingModeTests.swift', 'Logging/LogExportTests.swift',
+              'HiroMealReminderSchedulingTests.swift', 'HiroMealReminderPrivacyTests.swift',
+              'NotLoopingMonitorTests.swift']
 
 
 def prepare(project, include_alerts=False):

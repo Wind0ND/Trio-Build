@@ -7,14 +7,14 @@ enum HiroExtensionCatalog {
                     searchContents: ["Color palette", "Waveform style", "PIN", "Viewing lock", "Reference lines"], path: ["Extensions"]),
         SettingItem(title: "Background protection", view: .backgroundProtection,
                     searchContents: ["Automatic protection", "Periodic audio (experimental)", "Continuous audio fallback"], path: ["Extensions"]),
-        SettingItem(title: "Low glucose alarms", view: .hiroLowGlucoseAlarms,
+        SettingItem(title: "Glucose alarms", view: .hiroLowGlucoseAlarms,
                     searchContents: ["Stop", "15 minutes", "Urgent Low Glucose"], path: ["Extensions"]),
         SettingItem(title: "Alert History", view: .alertJournal, path: ["Extensions"]),
         SettingItem(title: "Dosing extensions", view: .hiroDosingExtensions,
                     searchContents: ["Basal-only Closed Loop", "Basal Pulse Closed Loop", "128 hours"], path: ["Extensions"]),
         SettingItem(title: "CGM extensions", view: .cgm,
                     searchContents: ["Ottai", "AiDEX X", "Sibionics", "Accepted readings"], path: ["Extensions"]),
-        SettingItem(title: "Device Lifetime Extensions", view: .deviceLifetimeExtensions, path: ["Extensions"]),
+        SettingItem(title: "Lifetime extensions", view: .deviceLifetimeExtensions, path: ["Extensions"]),
         SettingItem(title: "App Icons", view: .iconConfig, path: ["Extensions"])
     ]
 

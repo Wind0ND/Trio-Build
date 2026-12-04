@@ -7,7 +7,7 @@ import TidepoolServiceKit
 import UIKit
 
 final class LogExport: Injectable {
-    enum Kind {
+    enum Kind: Hashable {
         case all
         case pump
         case cgm
@@ -74,56 +74,59 @@ final class LogExport: Injectable {
     }
 
     func makeFile(_ kind: Kind, days: Int) async throws -> URL {
+        let now = Date()
+        let window = DateInterval(start: now.addingTimeInterval(-Double(max(days, 1)) * 24 * 60 * 60), end: now)
+        return try await makeFile([kind], window: window)
+    }
+
+    func makeFile(_ kinds: [Kind], window: DateInterval) async throws -> URL {
         let backgroundTask = await BackgroundTask(name: "Share Logs")
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let started = Date()
         do {
-            let file = try await writeLog(kind, days: days, into: directory.appendingPathComponent("log", isDirectory: true))
-            try Task.checkCancellation()
-            let written = Date()
-            let archive = try Self.zip(file, in: directory)
+            let archive = try await HiroLogArchive.makeFile { directory in
+                let files = try await self.writeLogs(kinds, window: window, into: directory)
+                return files.count == 1 ? files[0].deletingPathExtension().lastPathComponent
+                    : "Trio Support Logs \(Self.fileStamp(started))"
+            }
             let size = (try? archive.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             info(
                 .storage,
-                "Log file prepared in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, zipped in \(String(format: "%.1f", Date().timeIntervalSince(written))) s, \(size / 1024) KB"
+                "Log archive prepared in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(size / 1024) KB"
             )
             await backgroundTask.end()
             return archive
         } catch {
-            try? FileManager.default.removeItem(at: directory)
             await backgroundTask.end()
             throw error
         }
     }
 
     static func discard(_ file: URL) {
-        // Each file gets its own temporary directory
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        HiroLogArchive.discard(file)
     }
 
-    // NSFileCoordinator zips a directory for upload; the folder name becomes the zip's top level
-    private static func zip(_ file: URL, in directory: URL) throws -> URL {
-        let name = file.deletingPathExtension().lastPathComponent
-        let folder = directory.appendingPathComponent(name, isDirectory: true)
-        try FileManager.default.moveItem(at: file.deletingLastPathComponent(), to: folder)
-        let archive = directory.appendingPathComponent("\(name).zip")
-        var coordinationError: NSError?
-        var copyError: Error?
-        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &coordinationError) { zipped in
-            do {
-                try FileManager.default.copyItem(at: zipped, to: archive)
-            } catch {
-                copyError = error
-            }
+    enum SelectionError: Error { case empty, invalidWindow }
+
+    func writeLogs(_ kinds: [Kind], window: DateInterval, into directory: URL) async throws -> [URL] {
+        guard !kinds.isEmpty else { throw SelectionError.empty }
+        guard window.duration > 0, window.duration.isFinite else { throw SelectionError.invalidWindow }
+        var files: [URL] = []
+        var written: Set<Kind> = []
+        for kind in kinds where written.insert(kind).inserted {
+            try Task.checkCancellation()
+            files.append(try await writeLog(kind, window: window, into: directory))
         }
-        if let error = coordinationError ?? copyError { throw error }
-        try? FileManager.default.removeItem(at: folder)
-        return archive
+        return files
     }
 
     func writeLog(_ kind: Kind, days: Int, into directory: URL) async throws -> URL {
         let now = Date()
         let window = DateInterval(start: now.addingTimeInterval(-Double(max(days, 1)) * 24 * 60 * 60), end: now)
+        return try await writeLog(kind, window: window, includeWindow: false, into: directory)
+    }
+
+    private func writeLog(_ kind: Kind, window: DateInterval, includeWindow: Bool = true, into directory: URL) async throws -> URL {
+        let now = Date()
         // Early branch: diagnostics must not touch the app/device/algorithm
         // stores, which is what keeps health logs out of this ZIP by default.
         if kind == .diagnostics {
@@ -131,7 +134,8 @@ final class LogExport: Injectable {
         }
         let (pump, cgm) = await deviceSnapshots()
 
-        var header = LogFileHeader(kind: kind, days: days, created: now, pump: pump, cgm: cgm)
+        var header = LogFileHeader(kind: kind, days: max(1, Int(ceil(window.duration / 86_400))), created: now, pump: pump, cgm: cgm)
+        if includeWindow { header.window = window }
         if kind == .all {
             if let settingsManager {
                 header.settings = LogFileHeader.settingsLines(

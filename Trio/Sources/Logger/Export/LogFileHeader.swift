@@ -14,6 +14,7 @@ struct LogFileHeader {
     var cgm: Device?
     var settings: [String] = []
     var alerts: [AlertEntry] = []
+    var window: DateInterval? = nil
 
     private static let alertLimit = 200
 
@@ -31,9 +32,12 @@ struct LogFileHeader {
         var lines = [
             title,
             "Created: \(formatter.string(from: created))",
-            "Covers: last \(days == 1 ? "24 hours" : "\(days) days")",
+            window == nil ? "Covers: last \(days == 1 ? "24 hours" : "\(days) days")" : "Covers: selected time range",
             "Personal details such as your Nightscout address, passwords and device serial numbers have been removed."
         ]
+        if let window {
+            lines += ["Window start: \(formatter.string(from: window.start))", "Window end: \(formatter.string(from: window.end))"]
+        }
         lines += Self.section("App", Self.app())
         lines += Self.section("Phone", Self.phone())
         if kind != .cgm {

@@ -1854,6 +1854,8 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"AA2612045300000000020002",
+				"AA2612045300000000020001",
 				"AA9300000000000000000011",
 				"AA2612040000000000020002",
 				"AA2612040000000000020001",
@@ -2822,9 +2824,31 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "AA2612040000000000010002";
 		};
+		"AA2612045300000000010001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "LogArchive.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612045300000000020001" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612045300000000010001";
+		};
+		"AA2612045300000000010002" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "LogExportSettingsView.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612045300000000020002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612045300000000010002";
+		};
 		"AA9300000000000000000030" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"AA2612045300000000010002",
+				"AA2612045300000000010001",
 				"AA2612040000000000010002",
 				"AA2612040000000000010001",
 				"AA9300000000000000000001",

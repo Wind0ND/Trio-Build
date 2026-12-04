@@ -6,7 +6,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "4 位 PIN"
+            "value": "4位数字密码"
           }
         }
       }
@@ -16,7 +16,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过手机机主身份验证后，会清除应用的 PIN 或图案。您可以在隐私设置中重新设置。"
+            "value": "通过手机机主身份验证后，会清除应用的 密码或图案。您可以在隐私设置中重新设置。"
           }
         }
       }
@@ -56,7 +56,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "更改 PIN 或图案"
+            "value": "更改 密码或图案"
           }
         }
       }
@@ -198,7 +198,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请设置新的 PIN 或图案。"
+            "value": "请设置新的 密码或图案。"
           }
         }
       }
@@ -218,7 +218,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请输入 4 位 PIN。"
+            "value": "请输入 4位数字密码。"
           }
         }
       }
@@ -239,7 +239,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "忘记 PIN 或图案？"
+            "value": "忘记 密码或图案？"
           }
         }
       }
@@ -280,7 +280,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "PIN 输入"
+            "value": "密码输入"
           }
         }
       }
@@ -463,7 +463,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "PIN 或图案不正确，请重试。"
+            "value": "密码或图案不正确，请重试。"
           }
         }
       }
@@ -534,7 +534,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "离开应用后，查看锁会遮住应用内容。血糖采集、闭环和警报独立运行。忘记 PIN 或图案时，可通过 iPhone 机主身份验证重设。"
+            "value": "离开应用后，查看锁会遮住应用内容。血糖采集、闭环和警报独立运行。忘记 密码或图案时，可通过 iPhone 机主身份验证重设。"
           }
         }
       }

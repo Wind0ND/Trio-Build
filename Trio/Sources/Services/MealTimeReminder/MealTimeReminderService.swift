@@ -243,10 +243,7 @@ protocol MealTimeReminderService: AnyObject {
             let privateDisplay = PrivacyPreference.displayEnabled
             let values = HiroMealReminderPrivacy.values(carbs: NSDecimalNumber(decimal: carbs).doubleValue,
                 bolusAmount: NSDecimalNumber(decimal: bolusAmount).doubleValue, privateDisplay: privateDisplay)
-            let presentation = AlarmPresentation(
-                alert: makeAlert(),
-                countdown: AlarmPresentation.Countdown(title: privateDisplay ? LocalizedStringResource("Attention") : "Time to eat in")
-            )
+            let presentation = AlarmPresentation(alert: makeAlert())
 
             let attributes = AlarmAttributes<MealTimeReminderMetadata>(
                 presentation: presentation,
@@ -258,8 +255,9 @@ protocol MealTimeReminderService: AnyObject {
                 tintColor: MealTimeReminderStyle.tint
             )
 
-            let configuration = AlarmManager.AlarmConfiguration.timer(
-                duration: leadTime,
+            // An alert-only fixed schedule keeps the waiting timer off the Dynamic Island.
+            let configuration = AlarmManager.AlarmConfiguration<MealTimeReminderMetadata>.alarm(
+                schedule: .fixed(Date().addingTimeInterval(leadTime)),
                 attributes: attributes,
                 sound: .default
             )
