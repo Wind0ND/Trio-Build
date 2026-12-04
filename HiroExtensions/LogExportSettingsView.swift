@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HiroLogExportSettingsView: View {
     let logExport: LogExport?
+    @Environment(\.scenePhase) private var scenePhase
     private let kinds: [LogExport.Kind] = [.diagnostics, .all, .pump, .cgm]
     @State private var selected: Set<LogExport.Kind> = [.diagnostics, .all]
     @State private var days = 1
@@ -77,9 +78,22 @@ struct HiroLogExportSettingsView: View {
         .onDisappear {
             if sharedFile == nil { exportTask?.cancel() }
         }
+        .onChange(of: days) { _, value in
+            if value == 0 { refreshWindowBounds() }
+        }
+        .onChange(of: scenePhase) { _, value in
+            if value == .active, days == 0 { refreshWindowBounds() }
+        }
     }
 
     private var earliest: Date { latest.addingTimeInterval(-7 * 24 * 60 * 60) }
+
+    private func refreshWindowBounds() {
+        let previousLatest = latest
+        latest = Date()
+        start = max(start, earliest)
+        end = end == previousLatest ? latest : max(end, earliest)
+    }
 
     private func label(_ kind: LogExport.Kind) -> LocalizedStringKey {
         switch kind {
