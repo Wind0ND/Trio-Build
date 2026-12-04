@@ -1,0 +1,36 @@
+# Extension settings and bundled logs
+
+> Execute inline with executing-plans; the user specified four changes and authorized direct internal testing after minimal validation. Reuse the clean current checkout on release/hiro53-extension-export-20261204. One final scoped review, no implementation delegation.
+
+**Goal:** Correct saved pattern-lock display and missing Chinese text, export chosen diagnostics/logs in one ZIP for one time window, and shorten two extension titles.
+
+**Architecture:** Keep credentials in the existing PrivacyVault and initialize/resync the settings draft from its saved method. Keep log collection/redaction in LogExport. Own the export form and archive lifecycle under HiroExtensions; preserve existing single-log callers and filenames. Do not change alarm, dosing, sensor, or lock authentication policy.
+
+**Tech:** Existing SwiftUI, Foundation NSFileCoordinator ZIP, Swift Testing, native macOS CI and focused actual App tests.
+
+**Design / approaches:** Reuse the existing log writers and ZIP mechanism, extending them to a shared explicit DateInterval. Reimplementing log stores or a second compression library would duplicate maintained behavior. The new form defaults to diagnostics plus Trio logs, also offers pump and CGM files, and supports 24 hours / 3 days / 7 days / custom start and end within the existing seven-day export window. Empty selections and invalid windows cannot export. Every selected file uses the same window. Existing redaction remains. One ZIP is shared and discarded only after sharing closes; generation failures remain visible.
+
+## Work and checks
+
+- [ ] RED: add Foundation archive API scaffold and real ZIP tests (multiple entries, contents and failure cleanup); run actual native assertions before implementation. Reuse existing extension-policy harness.
+- [ ] Implement HiroLogArchive.makeFile(write:) and discard; have LogExport delegate packing, retaining single-kind compatibility. Add makeFile([Kind], window:) and writeLogs([Kind], window:into:) with deduplication, shared-window validation and real underlying writers.
+- [ ] Add actual App regressions to LogExportTests: combined selected files, exact custom window, deselected content, deduplication, empty/zero window rejection and retained redaction. Include this existing test file in the current focused hiro membership and execution, preserving all existing tests and gates.
+- [ ] Fix PrivacySettingsView initial/on-appear/on-dismiss method from the saved vault, without writing an unconfirmed draft. Translate numeric PIN wording and visible English on affected extension/lock pages. Rename visible titles and search to Glucose alarms / Lifetime extensions; keep route IDs and preference keys.
+- [ ] Add HiroLogExportSettingsView selection/range/share/error lifecycle, wire Extensions, register actual App source membership, update ownership docs. Verify strings, PBX, boundary checks, metadata and exact changed scope.
+- [ ] Actual native GREEN and focused Xcode build/test with positive count; one final review and material fixes. No unrelated native/algorithm suite repetition.
+- [ ] Build53 from exact verified source, check actual executable versions, upload once, inspect receipt/buildUploads and read back VALID / Trio Internal / neutral bilingual notes. Update project delivery records. Phone verification follows publication.
+
+## Review focus
+
+- Reopening or cancelling credential setup must display the saved method, without claiming a draft has been saved.
+- All archive entries use the identical start/end; diagnostics-only retains its isolation and redaction.
+- Share sheet construction follows completed file generation; cancelling/dismissing does not orphan files or start a second export.
+- Single-kind upstream callers keep names and contents; selected ZIP entries are unique and unselected sources stay out of the archive.
+- Preserve actual App/Watch source membership and existing scoped test evidence/gates; no zero-test or compiler-only success claims.
+
+## Ledger
+
+- Baseline c6dbb6360d8536ec7d39237ddd25aff0d721bfda (build52). Actual App run47236358209 passed70 tests/0fail/0skip; artifact15790639138. Archive47236504893 succeeded; Apple52 VALID/IN_BETA_TESTING and Trio Internal verified. This supersedes earlier pending-read records.
+- Root cause: PrivacySettingsView stored its draft as @State .pin, while the saved PrivacyVault.method was never loaded into that draft. The selected credential itself is intact.
+- Ruling: keep work in the existing clean checkout/new release branch — these are scoped settings/export changes, no risky refactor needing a new worktree.
+- Ruling: do not add tests that mirror a SwiftUI State initializer or Chinese text. Use real archive/content/window regressions plus actual iOS compilation; settings display is a phone check.

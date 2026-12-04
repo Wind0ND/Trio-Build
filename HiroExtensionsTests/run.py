@@ -10,5 +10,6 @@ with tempfile.TemporaryDirectory(prefix="hiro-extension-policy-") as directory:
     shutil.copy(root / "HiroExtensionsTests/Package.swift", package)
     (package / "Sources").mkdir()
     shutil.copy(root / "HiroExtensions/LowGlucoseAlarmPolicy.swift", package / "Sources")
+    shutil.copy(root / "HiroExtensions/LogArchive.swift", package / "Sources")
     shutil.copytree(root / "HiroExtensionsTests/Tests", package / "Tests")
     raise SystemExit(subprocess.call(["swift", "test", "--package-path", str(package)]))
