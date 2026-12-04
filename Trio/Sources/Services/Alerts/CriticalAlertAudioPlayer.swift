@@ -117,8 +117,8 @@ final class CriticalAlertAudioPlayer {
         let generation = playbackGeneration
         stopTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, playbackGeneration == generation else { return }
-                stop()
+                guard let self, self.playbackGeneration == generation else { return }
+                self.stop()
             }
         }
     }
