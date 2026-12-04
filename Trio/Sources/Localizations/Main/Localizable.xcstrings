@@ -49,18 +49,18 @@
         }
       }
     },
-    "Low and urgent-low alarms keep sounding until you stop them or the reading recovers.": {
+    "With sound and silent-mode override enabled, low and urgent-low alarms keep sounding until you stop them or the reading recovers.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Low and urgent-low alarms keep sounding until you stop them or the reading recovers."
+            "value": "With sound and silent-mode override enabled, low and urgent-low alarms keep sounding until you stop them or the reading recovers."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "低血糖和严重低血糖闹钟持续响铃，直到你手动停止或读数恢复。"
+            "value": "开启声音和突破静音后，低血糖和严重低血糖闹钟持续响铃，直到你手动停止或读数恢复。"
           }
         }
       }

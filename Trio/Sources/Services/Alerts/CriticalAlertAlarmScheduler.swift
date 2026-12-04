@@ -141,16 +141,12 @@ final class CriticalAlertAlarmScheduler {
             let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
                 schedule: .fixed(fireDate),
                 attributes: attributes,
-                stopIntent: StopCriticalAlertIntent(identifier: alert.identifier),
+                stopIntent: StopCriticalAlertIntent(identifier: alert.identifier,
+                    occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String),
                 sound: sound
             )
 
             let identifier = alert.identifier
-            // AlarmKit rings until stopped, so end it after the same burst the
-            // in-app player would play. Best-effort: if iOS suspends Trio, it
-            // stops on Trio's next wake (the next CGM reading at the latest).
-            let burst = alert.sound?.filename
-                .map(CriticalAlertAudioPlayer.burstDuration(forSoundNamed:)) ?? CriticalAlertAudioPlayer.minBurstDuration
             let token = UUID()
             let operation = Task {
                 // An earlier schedule can finish after cancellation. Wait for
@@ -168,7 +164,12 @@ final class CriticalAlertAlarmScheduler {
                     DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "scheduled")
                     info(.alerts, "AlarmKit alarm scheduled for \(identifier.value)")
                     onScheduled()
-                    if Self.isProtectedShortTemp(identifier) { return }
+                    // Current lows remain audible until explicit acknowledgement or recovery.
+                    if Self.isProtectedShortTemp(identifier) || HiroLowGlucoseAlarmPolicy.isCurrentLow(
+                        managerIdentifier: identifier.managerIdentifier, alertIdentifier: identifier.alertIdentifier
+                    ) { return }
+                    let burst = alert.sound?.filename
+                        .map(CriticalAlertAudioPlayer.burstDuration(forSoundNamed:)) ?? CriticalAlertAudioPlayer.minBurstDuration
                     burstStops[id] = Task {
                         do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + burst))) }
                         catch { return }
@@ -252,22 +253,22 @@ final class CriticalAlertAlarmScheduler {
     static let shared = CriticalAlertAcknowledgementBridge()
     private init() {}
 
-    private var handler: ((Alert.Identifier) async -> Void)?
-    private var pending: [Alert.Identifier] = []
+    private var handler: (@MainActor (Alert.Identifier, String?) async -> Void)?
+    private var pending: [(identifier: Alert.Identifier, occurrence: String?)] = []
 
-    func setHandler(_ handler: @escaping (Alert.Identifier) async -> Void) {
+    func setHandler(_ handler: @escaping @MainActor (Alert.Identifier, String?) async -> Void) {
         self.handler = handler
         guard !pending.isEmpty else { return }
         let queued = pending
         pending = []
-        Task { for identifier in queued { await handler(identifier) } }
+        Task { for item in queued { await handler(item.identifier, item.occurrence) } }
     }
 
-    func acknowledge(_ identifier: Alert.Identifier) async {
+    func acknowledge(_ identifier: Alert.Identifier, occurrence: String?) async {
         if let handler {
-            await handler(identifier)
+            await handler(identifier, occurrence)
         } else {
-            pending.append(identifier)
+            pending.append((identifier, occurrence))
         }
     }
 }
@@ -288,12 +289,14 @@ final class CriticalAlertAlarmScheduler {
 
         @Parameter(title: "Manager Identifier") var managerIdentifier: String
         @Parameter(title: "Alert Identifier") var alertIdentifier: String
+        @Parameter(title: "Occurrence") var occurrence: String?
 
         init() {}
 
-        init(identifier: Alert.Identifier) {
+        init(identifier: Alert.Identifier, occurrence: String? = nil) {
             managerIdentifier = identifier.managerIdentifier
             alertIdentifier = identifier.alertIdentifier
+            self.occurrence = occurrence
         }
 
         func perform() async throws -> some IntentResult {
@@ -303,7 +306,7 @@ final class CriticalAlertAlarmScheduler {
                 return .result()
             }
             await CriticalAlertAcknowledgementBridge.shared.acknowledge(
-                identifier
+                identifier, occurrence: occurrence
             )
             return .result()
         }

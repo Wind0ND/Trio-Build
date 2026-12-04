@@ -73,6 +73,7 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
             var categories = existingCategories
             categories.update(with: NotificationCategoryFactory.makeCategory(.trioAlert))
             categories.update(with: NotificationCategoryFactory.makeCategory(.quickSnoozeOnly))
+            categories.update(with: NotificationCategoryFactory.makeCategory(.currentLow))
             // UNUserNotificationCenter methods should be called on main thread
             Task { @MainActor [weak self] in
                 guard let self else { return }

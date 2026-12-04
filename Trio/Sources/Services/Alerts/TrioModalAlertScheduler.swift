@@ -210,6 +210,11 @@ struct TrioAlertBanner: View {
 
     private static let quickSnooze: TimeInterval = BaseTrioAlertManager.quickSnooze
 
+    private var isCurrentLow: Bool {
+        HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: alert.identifier.managerIdentifier,
+                                              alertIdentifier: alert.identifier.alertIdentifier)
+    }
+
     /// Critical alerts and urgent-low glucose alarms are limited to the
     /// 15-minute quick snooze — the safety floor. Other alerts get the full
     /// 15m / 1h / 3h / 6h menu.
@@ -315,7 +320,13 @@ struct TrioAlertBanner: View {
             if let onTap { onTap() } else { onSnooze(Self.quickSnooze) }
         }
         .contextMenu {
-            if isQuickSnoozeOnly {
+            if isCurrentLow {
+                Button {
+                    onSnooze(Self.quickSnooze)
+                } label: {
+                    Label(String(localized: "Stop"), systemImage: "stop.circle")
+                }
+            } else if isQuickSnoozeOnly {
                 // Critical + urgent-low: a single labeled action; no header,
                 // no other options.
                 Button {

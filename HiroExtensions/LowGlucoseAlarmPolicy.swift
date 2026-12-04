@@ -50,7 +50,7 @@ final class HiroLowGlucoseAlarmPolicy {
     }
 }
 
-/// RED scaffold of the existing single audio owner, before interruption recovery.
+/// A device alert may interrupt fallback audio without permanently silencing a low.
 struct HiroLowGlucoseAudioRecovery {
     struct Occurrence: Equatable {
         let managerIdentifier: String
@@ -59,11 +59,23 @@ struct HiroLowGlucoseAudioRecovery {
     }
 
     private(set) var current: Occurrence?
+    private var interruptedLow: Occurrence?
 
-    mutating func willPlay(_ occurrence: Occurrence) { current = occurrence }
+    mutating func willPlay(_ occurrence: Occurrence) {
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: occurrence.managerIdentifier,
+                                                 alertIdentifier: occurrence.alertIdentifier) {
+            interruptedLow = nil
+        } else if let current, HiroLowGlucoseAlarmPolicy.isCurrentLow(
+            managerIdentifier: current.managerIdentifier, alertIdentifier: current.alertIdentifier
+        ) {
+            interruptedLow = current
+        }
+        current = occurrence
+    }
 
     mutating func finished() -> Occurrence? {
         current = nil
-        return nil
+        defer { interruptedLow = nil }
+        return interruptedLow
     }
 }

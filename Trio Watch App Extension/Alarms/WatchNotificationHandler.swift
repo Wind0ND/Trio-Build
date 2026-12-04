@@ -20,6 +20,7 @@ final class WatchNotificationHandler: NSObject, UNUserNotificationCenterDelegate
             var categories = existingCategories
             categories.update(with: NotificationCategoryFactory.makeCategory(.trioAlert))
             categories.update(with: NotificationCategoryFactory.makeCategory(.quickSnoozeOnly))
+            categories.update(with: NotificationCategoryFactory.makeCategory(.currentLow))
             // UNUserNotificationCenter methods should be called on main thread
             Task { @MainActor in
                 center.setNotificationCategories(categories)

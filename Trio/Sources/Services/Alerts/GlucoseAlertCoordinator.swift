@@ -111,6 +111,12 @@ final class GlucoseAlertCoordinator: Injectable {
         let store = GlucoseAlertsStore.shared
         alertsSnapshot = store.alerts
         configurationSnapshot = store.configuration
+        let now = Date()
+        for alarm in store.alerts where alarm.type.isCurrentLow {
+            if let until = alarm.snoozedUntil {
+                HiroLowGlucoseAlarmPolicy.shared.pause(until: until, now: now)
+            }
+        }
         store.$alerts
             .sink { [weak self] new in self?.alertsSnapshot = new }
             .store(in: &subscriptions)
@@ -395,6 +401,7 @@ final class GlucoseAlertCoordinator: Injectable {
     // MARK: - Helpers
 
     private func isAlarmSnoozed(_ alarm: GlucoseAlert, at date: Date) -> Bool {
+        if alarm.type.isCurrentLow, HiroLowGlucoseAlarmPolicy.shared.isPaused(at: date) { return true }
         guard let until = alarm.snoozedUntil else { return false }
         return until > date
     }
@@ -462,7 +469,7 @@ extension GlucoseAlertCoordinator: GlucoseSnoozeObserver {
     /// alarms dismisses as one unit), and drops matching entries from
     /// `firingAlertIDs` so the next post-snooze reading evaluates fresh.
     func snoozeGlucoseType(_ type: GlucoseAlertType, until untilDate: Date) {
-        setSnooze(until: untilDate) { $0.type == type }
+        setSnooze(until: untilDate) { type.isCurrentLow ? $0.type.isCurrentLow : $0.type == type }
     }
 
     private func setSnooze(until untilDate: Date, matching: @escaping (GlucoseAlert) -> Bool) {

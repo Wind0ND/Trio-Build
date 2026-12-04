@@ -9,6 +9,8 @@ final class CriticalAlertAudioPlayer {
     private var player: AVAudioPlayer?
     private var stopTimer: Timer?
     private var vibrationTimer: Timer?
+    private var playbackGeneration = UUID()
+    var onStopped: (@MainActor () -> Void)?
 
     private let vibrationInterval: TimeInterval = 2.0
     /// System volume floor for critical alarms. The alarm has to be audible
@@ -50,14 +52,15 @@ final class CriticalAlertAudioPlayer {
             ?? Bundle.main.url(forResource: "critical", withExtension: "caf")
     }
 
-    /// Play one burst of a bundled critical alert sound (see
-    /// `burstDuration`), then stop on its own. `retractAlert` /
+    /// Play a bounded burst, or keep a confirmed current-low channel audible
+    /// until stopped. `retractAlert` /
     /// `handleAcknowledgement` in `BaseTrioAlertManager` can end it sooner.
     /// `.playback` audio session gives the app a privileged background state
     /// so the alarm plays even if the user has the screen locked.
-    func play(soundNamed soundName: String = "critical.caf") {
+    func play(soundNamed soundName: String = "critical.caf", untilStopped: Bool = false) {
         BackgroundKeepAlive.shared.yieldAudioToAlert()
         stop(releaseKeepAlive: false)
+        playbackGeneration = UUID()
 
         startVibration()
         // Bounds vibration if the audio setup below fails; re-armed to the
@@ -94,10 +97,15 @@ final class CriticalAlertAudioPlayer {
             }
             player = p
             let burst = Self.burstDuration(forSoundOfDuration: p.duration)
-            scheduleStop(after: burst)
+            if untilStopped {
+                stopTimer?.invalidate()
+                stopTimer = nil
+            } else {
+                scheduleStop(after: burst)
+            }
             info(
                 .alerts,
-                "Critical alert audio started, sound length \(String(format: "%.2f", p.duration)) s, burst \(String(format: "%.2f", burst)) s"
+                "Critical alert audio started, sound length \(String(format: "%.2f", p.duration)) s, sustained \(untilStopped), burst \(String(format: "%.2f", burst)) s"
             )
         } catch let playbackError {
             error(.alerts, "Critical alert audio playback failed", error: playbackError)
@@ -106,8 +114,12 @@ final class CriticalAlertAudioPlayer {
 
     private func scheduleStop(after interval: TimeInterval) {
         stopTimer?.invalidate()
+        let generation = playbackGeneration
         stopTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
+            Task { @MainActor in
+                guard let self, playbackGeneration == generation else { return }
+                stop()
+            }
         }
     }
 
@@ -120,11 +132,14 @@ final class CriticalAlertAudioPlayer {
 
     /// Stop playback if any. Safe to call when not playing.
     func stop() {
-        stop(releaseKeepAlive: true)
+        if stop(releaseKeepAlive: true) {
+            playbackGeneration = UUID()
+            onStopped?()
+        }
     }
 
-    private func stop(releaseKeepAlive: Bool) {
-        guard player != nil || stopTimer != nil || vibrationTimer != nil else { return }
+    @discardableResult private func stop(releaseKeepAlive: Bool) -> Bool {
+        guard player != nil || stopTimer != nil || vibrationTimer != nil else { return false }
         player?.stop()
         player = nil
         stopTimer?.invalidate()
@@ -135,6 +150,7 @@ final class CriticalAlertAudioPlayer {
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         if releaseKeepAlive { BackgroundKeepAlive.shared.alertAudioDidEnd() }
         debug(.alerts, "Critical alert audio stopped")
+        return true
     }
 }
 

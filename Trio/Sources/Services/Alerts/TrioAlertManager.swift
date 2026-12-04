@@ -71,9 +71,8 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
     /// is `@MainActor` (its `MPVolumeView` + `Timer` members require main),
     /// but `BaseTrioAlertManager.init` runs on the Swinject resolve thread.
     @MainActor private var criticalAudioPlayer: CriticalAlertAudioPlayer?
-    /// The alert `criticalAudioPlayer` is sounding for. Retracting or
-    /// acknowledging any other alert must leave the audio running.
-    @MainActor private var criticalAudioOwner: Alert.Identifier?
+    /// Owns fallback interruption recovery; unrelated acknowledgements leave playback alone.
+    @MainActor private var criticalAudioState = HiroLowGlucoseAudioRecovery()
     /// Preferred audible channel on iOS 26+. Falls back to `criticalAudioPlayer`
     /// when AlarmKit is unavailable or the user hasn't authorized it.
     @MainActor private var alarmScheduler: CriticalAlertAlarmScheduler?
@@ -133,8 +132,8 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         Task { @MainActor [weak self] in
             // Stopping an AlarmKit alarm is a dismissal like any other, so it
             // snoozes rather than silencing the alarm for the whole excursion.
-            CriticalAlertAcknowledgementBridge.shared.setHandler { identifier in
-                self?.requestSnooze(identifier: identifier, duration: BaseTrioAlertManager.quickSnooze)
+            CriticalAlertAcknowledgementBridge.shared.setHandler { identifier, occurrence in
+                self?.handleAlarmStop(identifier: identifier, occurrence: occurrence)
             }
         }
 
@@ -182,6 +181,9 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
                             .map(\.identifier)
                             .filter { !knownIDs.contains($0) }
                         for identifier in stale {
+                            // Missing UN delivery is not explicit confirmation of a sustained low alarm.
+                            if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+                                                                    alertIdentifier: identifier.alertIdentifier) { continue }
                             // The notification is gone from Notification Center —
                             // same gesture as swiping it away, so treat it as a
                             // dismissal: ack (history + device) + 15-min snooze.
@@ -217,12 +219,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
             let scheduled = alarmScheduler?.scheduleAlarm(for: alert, onScheduleFailure: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.isCurrentOccurrence(alert) else { return }
-                    self.playAudioFallback(soundNamed: soundName, for: alert.identifier)
+                    self.playAudioFallback(soundNamed: soundName, for: alert)
                 }
             }) ?? false
             guard !scheduled else { return }
             // Fallback: in-process audio. Only sounds while Trio is running.
-            playAudioFallback(soundNamed: soundName, for: alert.identifier)
+            playAudioFallback(soundNamed: soundName, for: alert)
         }
     }
 
@@ -248,16 +250,37 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         if accepted { delayedAlarmOccurrences[alert.identifier] = occurrence }
     }
 
-    @MainActor private func playAudioFallback(soundNamed soundName: String, for identifier: Alert.Identifier) {
-        if criticalAudioPlayer == nil { criticalAudioPlayer = CriticalAlertAudioPlayer() }
-        criticalAudioOwner = identifier
-        criticalAudioPlayer?.play(soundNamed: soundName)
+    @MainActor private func playAudioFallback(soundNamed soundName: String, for alert: Alert) {
+        guard let token = (alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:)) else { return }
+        if criticalAudioPlayer == nil {
+            let player = CriticalAlertAudioPlayer()
+            player.onStopped = { [weak self] in self?.resumeInterruptedLowAudio() }
+            criticalAudioPlayer = player
+        }
+        let identifier = alert.identifier
+        criticalAudioState.willPlay(.init(managerIdentifier: identifier.managerIdentifier,
+                                         alertIdentifier: identifier.alertIdentifier, token: token))
+        criticalAudioPlayer?.play(soundNamed: soundName, untilStopped: HiroLowGlucoseAlarmPolicy.isCurrentLow(
+            managerIdentifier: identifier.managerIdentifier, alertIdentifier: identifier.alertIdentifier
+        ))
     }
 
     @MainActor private func stopCriticalAudio(for identifier: Alert.Identifier) {
-        guard criticalAudioOwner == identifier else { return }
-        criticalAudioOwner = nil
+        guard let current = criticalAudioState.current,
+              current.managerIdentifier == identifier.managerIdentifier,
+              current.alertIdentifier == identifier.alertIdentifier else { return }
         criticalAudioPlayer?.stop()
+    }
+
+    @MainActor private func resumeInterruptedLowAudio() {
+        guard let interrupted = criticalAudioState.finished(),
+              !HiroLowGlucoseAlarmPolicy.shared.isPaused(at: Date()) else { return }
+        let identifier = Alert.Identifier(managerIdentifier: interrupted.managerIdentifier, alertIdentifier: interrupted.alertIdentifier)
+        guard let alert = occurrenceLock.perform({ liveAlerts[identifier] }),
+              HiroLowGlucoseAlarmPolicy.acceptsStop(
+                occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String, current: interrupted.token
+              ) else { return }
+        playCriticalAudioFallbackIfNeeded(alert)
     }
 
     // MARK: - Issue / Retract
@@ -266,6 +289,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
         let now = Date()
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: original.identifier.managerIdentifier,
+                                                 alertIdentifier: original.identifier.alertIdentifier),
+           HiroLowGlucoseAlarmPolicy.shared.isPaused(at: now) {
+            debug(.alerts, "Current-low alert suppressed by the shared acknowledgement pause")
+            return
+        }
         let alert = Self.normalizedLoopReminder(original, at: now)
         info(.alerts, "Alert \(alert.identifier.value) issued, level \(alert.interruptionLevel)")
 
@@ -425,8 +454,26 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
     // MARK: - Acknowledgement
 
     func handleAcknowledgement(identifier: Alert.Identifier) {
+        acknowledge(identifier: identifier, lowPauseUntil: nil)
+    }
+
+    private func acknowledge(identifier: Alert.Identifier, lowPauseUntil: Date?) {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+                                                 alertIdentifier: identifier.alertIdentifier),
+           let type = GlucoseAlertType(slug: identifier.alertIdentifier) {
+            let now = Date()
+            let until = lowPauseUntil ?? now.addingTimeInterval(HiroLowGlucoseAlarmPolicy.pauseDuration)
+            HiroLowGlucoseAlarmPolicy.shared.pause(until: until, now: now)
+            throttler.reset(identifier: identifier)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.broadcaster.notify(GlucoseSnoozeObserver.self, on: .main) { observer in
+                    observer.snoozeGlucoseType(type, until: until)
+                }
+            }
+        }
         HiroAlertJournal.shared.acknowledge(source: identifier.managerIdentifier, kind: identifier.alertIdentifier)
         modalScheduler.unschedule(identifier: identifier)
         userNotificationScheduler.unschedule(identifier: identifier)
@@ -442,6 +489,22 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         )
         liveAlerts.removeValue(forKey: identifier)
         acknowledgeOnDevice(identifier: identifier)
+    }
+
+    @MainActor private func handleAlarmStop(identifier: Alert.Identifier, occurrence: String?) {
+        occurrenceLock.lock()
+        defer { occurrenceLock.unlock() }
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+                                                 alertIdentifier: identifier.alertIdentifier) {
+            let live = (liveAlerts[identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String)
+                .flatMap(UUID.init(uuidString:))
+            let current = live ?? Self.latestOpenOccurrence(for: identifier, in: HiroAlertJournal.shared.recent())
+            guard HiroLowGlucoseAlarmPolicy.acceptsStop(occurrence: occurrence, current: current) else {
+                debug(.alerts, "Ignoring a Stop action for an obsolete low-glucose occurrence")
+                return
+            }
+        }
+        requestSnooze(identifier: identifier, duration: Self.quickSnooze)
     }
 
     /// Forwards the user's response to the issuing device manager — pump alerts
@@ -474,6 +537,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
     @MainActor func handleNotificationResponse(_ response: UNNotificationResponse) {
         let content = response.notification.request.content
         let userInfo = content.userInfo
+        guard HiroLowGlucoseAlarmPolicy.acceptsNotificationResponse(
+            managerIdentifier: userInfo[AlertUserInfoKey.managerIdentifier.rawValue] as? String ?? "",
+            alertIdentifier: userInfo[AlertUserInfoKey.alertIdentifier.rawValue] as? String ?? "",
+            explicitAction: NotificationResponseAction(rawValue: response.actionIdentifier) != nil,
+            occurrence: userInfo[AlertUserInfoKey.occurrence.rawValue] as? String
+        ) else { return }
         if userInfo[AlertUserInfoKey.occurrence.rawValue] != nil {
             let action = NotificationResponseAction(rawValue: response.actionIdentifier) ?? .snooze15
             guard let request = AlertNotificationSnooze(content: content, action: action, at: Date()) else { return }
@@ -495,7 +564,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         // The snooze path acknowledges too, so history and the issuing device
         // still see the user's response.
         let category = NotificationCategoryIdentifier.alert(isCritical: response.notification.request.content.interruptionLevel == .critical,
-            slug: alertId)
+            slug: alertId, managerIdentifier: managerId)
         let duration = category.limitSnooze(Self.snoozeDuration(forActionIdentifier: response.actionIdentifier))
         modalScheduler.snooze(identifier: identifier, duration: duration)
         userNotificationScheduler.unschedule(identifier: identifier)
@@ -721,6 +790,11 @@ extension BaseTrioAlertManager: TrioModalAlertResponder, TrioUserNotificationAle
     }
 
     private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date, allowGlobalFallback: Bool) {
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+                                                 alertIdentifier: identifier.alertIdentifier) {
+            acknowledge(identifier: identifier, lowPauseUntil: untilDate)
+            return
+        }
         // Dismissal is the user's response — full ack (history + device) first.
         handleAcknowledgement(identifier: identifier)
         if let glucoseType = GlucoseAlertType(slug: identifier.alertIdentifier) {

@@ -49,7 +49,7 @@ final class TrioUserNotificationAlertScheduler {
         }
         content.sound = silenced ? nil : sound(for: alert, soundURL: soundURL)
         content.categoryIdentifier = NotificationCategoryIdentifier.alert(isCritical: alert.interruptionLevel == .critical,
-            slug: alert.identifier.alertIdentifier).rawValue
+            slug: alert.identifier.alertIdentifier, managerIdentifier: alert.identifier.managerIdentifier).rawValue
 
         return UNNotificationRequest(
             identifier: alert.identifier.value,

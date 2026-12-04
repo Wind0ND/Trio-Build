@@ -140,9 +140,9 @@ import Swinject
         #expect(NotificationCategoryFactory.makeCategory(quick).actions.map(\.identifier) == ["Trio.snooze15"])
         #expect(quick.limitSnooze(6 * 3600) == 900)
         #expect(NotificationCategoryIdentifier.trioAlert.limitSnooze(6 * 3600) == 6 * 3600)
-        #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.urgentLow.uuid") == quick)
+        #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.urgentLow.uuid") == .currentLow)
         #expect(NotificationCategoryIdentifier.alert(isCritical: true, slug: "someOtherAlert") == quick)
-        #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.low.uuid") == .trioAlert)
+        #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.low.uuid") == .currentLow)
     }
 
     /// The bug this covers: tapping a High notification acknowledged it

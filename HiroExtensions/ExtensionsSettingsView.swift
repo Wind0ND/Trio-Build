@@ -47,7 +47,7 @@ struct HiroLowGlucoseAlarmSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Text("Low and urgent-low alarms keep sounding until you stop them or the reading recovers.")
+                Text("With sound and silent-mode override enabled, low and urgent-low alarms keep sounding until you stop them or the reading recovers.")
                 Text("Stopping either alarm pauses both for 15 minutes. A change in severity does not interrupt this pause. Fresh readings still low after the pause trigger another alarm.")
             }
             Section {

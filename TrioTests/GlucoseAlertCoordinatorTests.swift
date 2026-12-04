@@ -51,6 +51,26 @@ import UserNotifications
         #expect(response.until(currentOccurrence: occurrence, isCritical: false, now: now.addingTimeInterval(900)) == nil)
     }
 
+    @Test("legacy long low snoozes are capped and persisted without extending on reload")
+    func migratedLowPause() throws {
+        let name = "hiro-low-migration.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var low = GlucoseAlert(type: .low)
+        low.overridesSilenceAndDND = false
+        let now = Date()
+        low.snoozedUntil = now.addingTimeInterval(21_600)
+        defaults.set(try JSONEncoder().encode([low]), forKey: "alerts")
+        let loaded = GlucoseAlertsStore(defaults: defaults, alertsKey: "alerts", configKey: "config")
+        let deadline = try #require(loaded.alerts.first(where: { $0.id == low.id })?.snoozedUntil)
+        #expect(deadline <= Date().addingTimeInterval(900))
+        #expect(deadline > now.addingTimeInterval(890))
+        let saved = try JSONDecoder().decode([GlucoseAlert].self, from: #require(defaults.data(forKey: "alerts")))
+        #expect(saved.first(where: { $0.id == low.id })?.snoozedUntil == deadline)
+        let reloaded = GlucoseAlertsStore(defaults: defaults, alertsKey: "alerts", configKey: "config")
+        #expect(reloaded.alerts.first(where: { $0.id == low.id })?.snoozedUntil == deadline)
+    }
+
     @Test("low breaches at or below threshold 70") func lowBreach() {
         #expect(GlucoseAlertCoordinator.breached(type: .low, latestMgDL: 70, thresholdMgDL: 70))
         #expect(!GlucoseAlertCoordinator.breached(type: .low, latestMgDL: 71, thresholdMgDL: 70))

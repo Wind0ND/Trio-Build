@@ -19,6 +19,8 @@ enum GlucoseAlertType: String, Codable, CaseIterable, Identifiable {
 
     var priority: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 
+    var isCurrentLow: Bool { HiroLowGlucoseAlarmPolicy.isCurrentLowType(rawValue) }
+
     /// `true` when the alarm fires off a CGM glucose reading. `false` for
     /// `forecastedLow` (driven by the determination forecast) and
     /// `carbsRequired` (driven by the determination's `carbsReq` field).

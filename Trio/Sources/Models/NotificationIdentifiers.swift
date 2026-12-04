@@ -10,14 +10,16 @@ enum AlertUserInfoKey: String {
 enum NotificationCategoryIdentifier: String {
     case trioAlert = "Trio.alert"
     case quickSnoozeOnly = "Trio.alert.quickSnoozeOnly"
+    case currentLow = "Trio.alert.currentLow"
 
-    static func alert(isCritical: Bool, slug: String) -> Self {
-        isCritical || slug.split(separator: ".").prefix(2).elementsEqual(["glucose", "urgentLow"])
+    static func alert(isCritical: Bool, slug: String, managerIdentifier: String = "Trio") -> Self {
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: managerIdentifier, alertIdentifier: slug) { return .currentLow }
+        return isCritical || slug.split(separator: ".").prefix(2).elementsEqual(["glucose", "urgentLow"])
             ? .quickSnoozeOnly : .trioAlert
     }
 
     func limitSnooze(_ duration: TimeInterval) -> TimeInterval {
-        self == .quickSnoozeOnly ? min(duration, NotificationResponseAction.snooze15.duration) : duration
+        self != .trioAlert ? min(duration, NotificationResponseAction.snooze15.duration) : duration
     }
 }
 
@@ -76,14 +78,14 @@ struct AlertNotificationSnooze: Codable {
         managerIdentifier = manager
         alertIdentifier = slug
         occurrence = id
-        let category = NotificationCategoryIdentifier.alert(isCritical: content.interruptionLevel == .critical, slug: slug)
-        self.action = category == .quickSnoozeOnly ? .snooze15 : action
+        let category = NotificationCategoryIdentifier.alert(isCritical: content.interruptionLevel == .critical, slug: slug, managerIdentifier: manager)
+        self.action = category != .trioAlert ? .snooze15 : action
         requestedAt = date
     }
 
     func until(currentOccurrence: UUID?, isCritical: Bool, now: Date) -> Date? {
         guard currentOccurrence == occurrence, requestedAt.timeIntervalSince(now) <= 30 else { return nil }
-        let category = NotificationCategoryIdentifier.alert(isCritical: isCritical, slug: alertIdentifier)
+        let category = NotificationCategoryIdentifier.alert(isCritical: isCritical, slug: alertIdentifier, managerIdentifier: managerIdentifier)
         let deadline = min(requestedAt, now).addingTimeInterval(category.limitSnooze(action.duration))
         return deadline > now ? deadline : nil
     }
@@ -93,11 +95,11 @@ struct AlertNotificationSnooze: Codable {
 
 enum NotificationCategoryFactory {
     static func makeCategory(_ category: NotificationCategoryIdentifier) -> UNNotificationCategory {
-        let actions: [NotificationResponseAction] = category == .quickSnoozeOnly ? [.snooze15] : NotificationResponseAction.allCases
+        let actions: [NotificationResponseAction] = category != .trioAlert ? [.snooze15] : NotificationResponseAction.allCases
         let snoozeActions = actions.map { action in
             UNNotificationAction(
                 identifier: action.rawValue,
-                title: action.localizedTitle,
+                title: category == .currentLow ? String(localized: "Stop") : action.localizedTitle,
                 options: []
             )
         }
