@@ -74,8 +74,29 @@ final class TelemetryAttestor: Injectable {
         guard isSupported else { throw AttestError.unsupportedDevice }
         guard !isForbidden else { throw AttestError.forbidden }
 
-        let result = try await client(baseURL: baseURL, context: context).assertion(for: payload)
+        var renewed = false
+        let result = try await HiroAttestationRecovery.assertion(attempt: {
+            try await self.client(baseURL: baseURL, context: context).assertion(for: payload)
+        }, invalidCredential: { error in
+            guard Self.shouldRenewRegistration(error) else { return false }
+            warning(.telemetry, "App Attest credential rejected; renewing telemetry registration once", error: error)
+            return true
+        }, renew: {
+            self.invalidateRegistration()
+            try await self.registerIfNeeded(baseURL: baseURL, context: context)
+            renewed = true
+        })
+        if renewed { info(.telemetry, "Telemetry App Attest registration recovered and assertion succeeded") }
         return (result.assertion, result.keyID, result.challenge)
+    }
+
+    static func shouldRenewRegistration(_ error: Error) -> Bool {
+        guard case let AttestError.assertionFailed(underlying) = error,
+              let deviceError = underlying as? DCError else { return false }
+        switch deviceError.code {
+        case .invalidInput, .invalidKey: return true
+        default: return false
+        }
     }
 
     private func client(baseURL: URL, context: TelemetryRequestContext) -> AppAttestClient {

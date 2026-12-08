@@ -530,6 +530,21 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
             warning(.pump, "Pump delivery is uncertain")
         }
 
+        if !status.deliveryIsUncertain, !pumpManager.status.deliveryIsUncertain {
+            do {
+                if let episode = try HiroDeliveryConfirmationWindow.shared.current(),
+                   let medtrum = pumpManager as? MedtrumPumpManager, !medtrum.isInoperable,
+                   let key = HiroPumpDeliveryConfirmation.pumpKey(medtrum), episode.pump == key {
+                    let snapshot = MedtrumPumpState(rawValue: medtrum.rawState)
+                    (resolver?.resolve(TrioAlertManager.self) as? HiroDeliveryConfirmationResolving)?
+                        .resolveDeliveryConfirmation(pump: key, confirmedAt: snapshot.lastSync,
+                            deliveryIsUncertain: medtrum.status.deliveryIsUncertain)
+                }
+            } catch {
+                warning(.alerts, "Could not inspect pending delivery confirmation", error: error)
+            }
+        }
+
         // Before any of the pump-specific branches below, which return early.
         storeBatteryStatus(status)
         pumpStatusStorage.storePumpStatus(status)
@@ -625,8 +640,9 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
 
     func pumpManager(_: PumpManager, didUpdatePumpRecordsBasalProfileStartEvents _: Bool) {}
 
-    func pumpManager(_: PumpManager, didError error: PumpManagerError) {
+    func pumpManager(_ reportingPump: PumpManager, didError error: PumpManagerError) {
         dispatchPrecondition(condition: .onQueue(processQueue))
+        guard let current = pumpManager, ObjectIdentifier(current) == ObjectIdentifier(reportingPump) else { return }
         warning(.pump, "Pump error", description: error.failureReason, error: error)
         errorSubject.send(error)
     }

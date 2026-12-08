@@ -332,6 +332,8 @@ jobs:
           grep -F 'all selected writers use the exact custom window' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'Cancel invalidates an in-flight system schedule' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'only a confirmed active manual bolus uses the manual bolus alert' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'confirmation notifications use an absolute OS deadline' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'DeviceCheck error two is invalid input and can renew a telemetry assertion' "$evidence/xcodebuild.log" > /dev/null
           echo "Verified the focused App tests for $TESTED_SOURCE_SHA"
 
       - name: Fastlane upload to TestFlight

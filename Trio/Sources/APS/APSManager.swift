@@ -120,6 +120,10 @@ enum APSError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .pumpError(error):
+            if case PumpManagerError.uncertainDelivery = error,
+               let episode = try? HiroDeliveryConfirmationWindow.shared.current(), episode.deadline > Date() {
+                return String(localized: "Reconnecting and verifying pump delivery…")
+            }
             return String(localized: "Pump Error (\(error.localizedDescription)).")
         case let .invalidPumpState(message):
             return String(localized: "Invalid Pump State (\(message)).")
@@ -497,11 +501,26 @@ final class BaseAPSManager: APSManager, Injectable {
             }
             .store(in: &lifetime)
 
-        deviceDataManager.errorSubject
+        Foundation.NotificationCenter.default.publisher(for: HiroPumpDeliveryConfirmation.resolvedNotification)
             .receive(on: processQueue)
-            .map { APSError.pumpError($0) }
-            .sink { [weak self] in
-                self?.processError($0)
+            .sink { [weak self] _ in
+                guard let self, let error = self.lastError.value,
+                      TrioAlertClassifier.categorize(error: error) == .deliveryUncertain else { return }
+                do {
+                    if try HiroDeliveryConfirmationWindow.shared.current() == nil { self.lastError.send(nil) }
+                } catch {
+                    warning(.alerts, "Could not verify resolved delivery episode", error: error)
+                }
+            }
+            .store(in: &lifetime)
+
+        deviceDataManager.errorSubject
+            .map { [weak self] error in
+                (APSError.pumpError(error), Date(), self?.pumpManager.flatMap(HiroPumpDeliveryConfirmation.pumpKey))
+            }
+            .receive(on: processQueue)
+            .sink { [weak self] event in
+                self?.processError(event.0, observedAt: event.1, originPump: event.2)
             }
             .store(in: &lifetime)
 
@@ -1391,7 +1410,12 @@ final class BaseAPSManager: APSManager, Injectable {
         nextLoopUserInitiated = true
     }
 
-    private func processError(_ error: Error) {
+    private func processError(_ error: Error, observedAt: Date = Date(), originPump: String? = nil) {
+        if TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
+           let originPump, pumpManager.flatMap(HiroPumpDeliveryConfirmation.pumpKey) != originPump {
+            info(.alerts, "Ignoring detached pump delivery error")
+            return
+        }
         lastError.send(error)
         surfaceErrorIfNeeded(error)
     }
@@ -1403,7 +1427,7 @@ final class BaseAPSManager: APSManager, Injectable {
         if category.shouldFireImmediately || currentLoopUserInitiated {
             transientCategoryFirstSeen.removeValue(forKey: key)
             transientCategoryCount.removeValue(forKey: key)
-            issueAlertForError(error, category: category)
+            issueAlertForError(error, category: category, observedAt: observedAt)
             return
         }
 
@@ -1417,7 +1441,7 @@ final class BaseAPSManager: APSManager, Injectable {
         if dwellMet || countMet {
             transientCategoryFirstSeen.removeValue(forKey: key)
             transientCategoryCount.removeValue(forKey: key)
-            issueAlertForError(error, category: category)
+            issueAlertForError(error, category: category, observedAt: observedAt)
         } else {
             transientCategoryFirstSeen[key] = firstSeen
             transientCategoryCount[key] = count
@@ -1444,21 +1468,37 @@ final class BaseAPSManager: APSManager, Injectable {
         trioAlertManager?.issueAlert(alert)
     }
 
-    private func issueAlertForError(_ error: Error, category: TrioAlertCategory) {
+    private func issueAlertForError(_ error: Error, category: TrioAlertCategory, observedAt: Date) {
         let (title, body) = describeForAlert(error)
         let content = Alert.Content(
             title: title,
             body: body,
             acknowledgeActionButtonLabel: "OK"
         )
+        var metadata: Alert.Metadata?
+        if category == .deliveryUncertain, let pump = pumpManager as? MedtrumPumpManager,
+           !pump.isInoperable,
+           let key = HiroPumpDeliveryConfirmation.pumpKey(pump) {
+            metadata = [HiroDeliveryConfirmationWindow.markerKey: .init(key),
+                        HiroPumpDeliveryConfirmation.observedAtKey: .init(observedAt.timeIntervalSince1970)]
+        }
         let alert = Alert(
             identifier: Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: category.alertIdentifier),
             foregroundContent: content,
             backgroundContent: content,
             trigger: .immediate,
-            interruptionLevel: category.interruptionLevel
+            interruptionLevel: category.interruptionLevel,
+            metadata: metadata
         )
         trioAlertManager?.issueAlert(alert)
+        // Confirmation may have arrived before this queued error established its window.
+        if let pump = pumpManager as? MedtrumPumpManager, !pump.isInoperable,
+           let key = metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String,
+           HiroPumpDeliveryConfirmation.pumpKey(pump) == key {
+            let snapshot = MedtrumPumpState(rawValue: pump.rawState)
+            (trioAlertManager as? HiroDeliveryConfirmationResolving)?.resolveDeliveryConfirmation(
+                pump: key, confirmedAt: snapshot.lastSync, deliveryIsUncertain: pump.status.deliveryIsUncertain)
+        }
     }
 
     private func describeForAlert(_ error: Error) -> (title: String, body: String) {

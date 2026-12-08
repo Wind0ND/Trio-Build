@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Fixes saved unlock-method display and Chinese text, supports bundled log export, and improves scheduled reminder presentation."
+    "whats_new": "Improves connection-result verification and telemetry registration recovery while preserving existing reminder settings."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "修正解锁方式显示及中文文本，支持按内容和时间合并导出日志，并调整定时提醒的展示。"
+    "whats_new": "改进设备连接结果核实与遥测注册恢复，保留现有提醒设置。"
   }
 }

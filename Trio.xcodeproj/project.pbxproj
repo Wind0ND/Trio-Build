@@ -1854,6 +1854,9 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"AA2612095400000000020003",
+				"AA2612095400000000020002",
+				"AA2612095400000000020001",
 				"AA2612045300000000020002",
 				"AA2612045300000000020001",
 				"AA9300000000000000000011",
@@ -2844,9 +2847,42 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "AA2612045300000000010002";
 		};
+		"AA2612095400000000010001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "DeliveryConfirmationWindow.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095400000000020001" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095400000000010001";
+		};
+		"AA2612095400000000010002" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AttestationRecovery.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095400000000020002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095400000000010002";
+		};
+		"AA2612095400000000010003" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "PumpDeliveryConfirmation.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095400000000020003" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095400000000010003";
+		};
 		"AA9300000000000000000030" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"AA2612095400000000010003",
+				"AA2612095400000000010002",
+				"AA2612095400000000010001",
 				"AA2612045300000000010002",
 				"AA2612045300000000010001",
 				"AA2612040000000000010002",

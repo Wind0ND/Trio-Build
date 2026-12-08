@@ -24,6 +24,9 @@
 | 餐食草稿预测及碳水提示兼容修复 | 原Treatments/算法接入点，行为回归由GlucoseAlertCoordinatorTests保护 | 血糖闹钟可进入原血糖警报设置 | 修复上游流程，不另造碳水算法或增加无意义开关 |
 | 餐时提醒仅到点闹钟，不提前占用灵动岛 | MealTimeReminderService的必要上游适配 | 原治疗页“提醒我用餐” | 使用固定时间AlarmKit闹钟而非倒计时器；保留原授权、隐私、取消和提醒内容 |
 
+| 泵输注结果核实窗口（固定最多10秒） | HiroExtensions/DeliveryConfirmationWindow.swift、PumpDeliveryConfirmation.swift | 自动核实，无新增开关 | APS不确定错误、警报持久化与当前泵已完成的同步确认；不重发指令，不延后硬件故障 |
+| 遥测App Attest失效凭据单次恢复 | HiroExtensions/AttestationRecovery.swift、TelemetryAttestor | 原遥测设置 | 仅TelemetryAttest命名空间；保留403拒绝及原失败退避 |
+
 ## 同步上游时
 
 1. 保留以上模块及原持久化键；自有实现继续在所属目录维护。

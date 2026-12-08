@@ -53,7 +53,7 @@ protocol TrioAlertManager: AnyObject {
     func soundURL(for alert: Alert) -> URL?
 }
 
-final class BaseTrioAlertManager: TrioAlertManager, Injectable {
+final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConfirmationResolving {
     private struct WeakRef {
         weak var ref: AnyObject?
     }
@@ -295,7 +295,21 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
             debug(.alerts, "Current-low alert suppressed by the shared acknowledgement pause")
             return
         }
-        let alert = Self.normalizedLoopReminder(original, at: now)
+        var alert = Self.normalizedLoopReminder(original, at: now)
+        if alert.identifier == HiroPumpDeliveryConfirmation.identifier,
+           let pump = alert.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String {
+            do {
+                let observedAt = (alert.metadata?[HiroPumpDeliveryConfirmation.observedAtKey]?.wrapped as? Double)
+                    .map(Date.init(timeIntervalSince1970:)) ?? now
+                let episode = try HiroDeliveryConfirmationWindow.shared.begin(pump: pump, now: min(observedAt, now))
+                // Duplicates keep the original OS request and its deadline.
+                if liveAlerts[alert.identifier]?.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String == pump { return }
+                alert = HiroPumpDeliveryConfirmation.replacingTrigger(alert, deadline: episode.deadline, now: now)
+                info(.alerts, "Delivery result unconfirmed; fixed confirmation deadline \(episode.deadline)")
+            } catch {
+                warning(.alerts, "Delivery confirmation window unavailable; alerting immediately", error: error)
+            }
+        }
         info(.alerts, "Alert \(alert.identifier.value) issued, level \(alert.interruptionLevel)")
 
         let fireDate: Date
@@ -358,6 +372,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         modalScheduler.schedule(effective)
         let soundURL = soundLoader.url(for: effective)
         let criticalTone = effective.interruptionLevel == .critical && effective.sound?.filename != nil
+        var handleFailure: (() -> Void)?
+        if tracked.identifier == HiroPumpDeliveryConfirmation.identifier,
+           tracked.metadata?[HiroDeliveryConfirmationWindow.markerKey] != nil {
+            handleFailure = { [weak self] in self?.confirmationSchedulingFailed(tracked) }
+        }
         switch effective.trigger {
         case .immediate:
             userNotificationScheduler.schedule(effective, soundURL: soundURL, silenced: criticalTone && alarmKitAvailable)
@@ -366,11 +385,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         case .delayed where criticalTone:
             // Arm an audible OS notification first. Only a successful AlarmKit
             // submission can take over its sound, and both target the same date.
-            userNotificationScheduler.schedule(tracked, soundURL: soundURL) { [weak self] revision in
+            userNotificationScheduler.schedule(tracked, soundURL: soundURL, onFailure: handleFailure) { [weak self] revision in
                 Task { @MainActor in self?.armDelayedAlarm(tracked, fireDate: fireDate, occurrence: occurrence.uuidString, revision: revision) }
             }
         default:
-            userNotificationScheduler.schedule(effective, soundURL: soundURL)
+            userNotificationScheduler.schedule(effective, soundURL: soundURL, onFailure: handleFailure)
         }
     }
 
@@ -399,6 +418,35 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         )
     }
 
+    private func confirmationSchedulingFailed(_ original: Alert) {
+        occurrenceLock.lock(); defer { occurrenceLock.unlock() }
+        guard original.identifier == HiroPumpDeliveryConfirmation.identifier, isCurrentOccurrence(original),
+              let pump = original.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String else { return }
+        do { try HiroDeliveryConfirmationWindow.shared.endWaiting(pump: pump, now: Date()) }
+        catch { warning(.alerts, "Could not persist immediate delivery alert deadline", error: error) }
+        let immediate = HiroPumpDeliveryConfirmation.replacingTrigger(original, deadline: Date(), now: Date())
+        liveAlerts[immediate.identifier] = immediate
+        modalScheduler.unschedule(identifier: immediate.identifier)
+        modalScheduler.schedule(immediate)
+        userNotificationScheduler.schedule(immediate, soundURL: soundLoader.url(for: immediate),
+            silenced: immediate.interruptionLevel == .critical && alarmKitAvailable)
+        warning(.alerts, "OS confirmation notification failed; delivery uncertainty alerting immediately")
+        playCriticalAudioFallbackIfNeeded(immediate)
+    }
+
+    func resolveDeliveryConfirmation(pump: String, confirmedAt: Date, deliveryIsUncertain: Bool) {
+        occurrenceLock.lock(); defer { occurrenceLock.unlock() }
+        do {
+            guard try HiroDeliveryConfirmationWindow.shared.resolve(pump: pump, confirmedAt: confirmedAt,
+                deliveryIsUncertain: deliveryIsUncertain) else { return }
+            info(.alerts, "Fresh pump delivery confirmation received; retracting uncertainty alert")
+            retractAlert(identifier: HiroPumpDeliveryConfirmation.identifier)
+            Foundation.NotificationCenter.default.post(name: HiroPumpDeliveryConfirmation.resolvedNotification, object: nil)
+        } catch {
+            warning(.alerts, "Could not resolve persisted delivery confirmation window", error: error)
+        }
+    }
+
     func retractAlert(identifier: Alert.Identifier) {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
@@ -408,9 +456,13 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
         userNotificationScheduler.unschedule(identifier: identifier)
         throttler.reset(identifier: identifier)
         Task { @MainActor in
-            stopCriticalAudio(for: identifier)
-            delayedAlarmOccurrences.removeValue(forKey: identifier)
-            alarmScheduler?.cancelAlarm(for: identifier)
+            self.occurrenceLock.perform {
+                // A late retraction must not stop a replacement occurrence.
+                guard self.liveAlerts[identifier] == nil else { return }
+                self.stopCriticalAudio(for: identifier)
+                self.delayedAlarmOccurrences.removeValue(forKey: identifier)
+                self.alarmScheduler?.cancelAlarm(for: identifier)
+            }
         }
         alertHistoryStorage.removeAlert(managerIdentifier: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
     }
@@ -441,8 +493,19 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable {
             ) {
             case let .replay(alert):
                 debug(.alerts, "Alert \(alert.identifier.value) replayed after launch")
-                liveAlerts[alert.identifier] = alert
-                modalScheduler.schedule(alert)
+                var replay = alert
+                if alert.identifier == HiroPumpDeliveryConfirmation.identifier {
+                    do {
+                        if let episode = try HiroDeliveryConfirmationWindow.shared.current() {
+                            replay = HiroPumpDeliveryConfirmation.replacingTrigger(alert, deadline: episode.deadline, now: now)
+                        }
+                    } catch {
+                        warning(.alerts, "Could not restore delivery confirmation deadline; showing immediately", error: error)
+                        replay = HiroPumpDeliveryConfirmation.replacingTrigger(alert, deadline: now, now: now)
+                    }
+                }
+                liveAlerts[replay.identifier] = replay
+                modalScheduler.schedule(replay)
             case .acknowledgeSilently:
                 alertHistoryStorage.acknowledgeAlert(entry.issuedDate, nil)
             case .skip:

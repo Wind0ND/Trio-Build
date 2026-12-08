@@ -9,7 +9,8 @@ FILES = ['DeviceCatalogTests.swift', 'AiDEXCGMIntegrationTests.swift', 'OttaiKit
 HIRO_FILES = ['GlucoseAlertCoordinatorTests.swift', 'TrioAlertCategoryTests.swift',
               'OpenAPSSwiftTests/BasalOnlyDosingModeTests.swift', 'Logging/LogExportTests.swift',
               'HiroMealReminderSchedulingTests.swift', 'HiroMealReminderPrivacyTests.swift',
-              'NotLoopingMonitorTests.swift']
+              'NotLoopingMonitorTests.swift', 'HiroDeliveryConfirmationTests.swift',
+              'HiroTelemetryRecoveryTests.swift', 'TelemetrySendGateTests.swift']
 
 
 def prepare(project, include_alerts=False):

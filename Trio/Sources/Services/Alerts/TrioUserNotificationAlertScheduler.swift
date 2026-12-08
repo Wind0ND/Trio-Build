@@ -10,20 +10,23 @@ final class TrioUserNotificationAlertScheduler {
     weak var responder: TrioUserNotificationAlertResponder?
 
     private let notificationCenter: UNUserNotificationCenter
+    private let confirmationWindow: HiroDeliveryConfirmationWindow
 
-    init(notificationCenter: UNUserNotificationCenter) {
+    init(notificationCenter: UNUserNotificationCenter, confirmationWindow: HiroDeliveryConfirmationWindow = .shared) {
         self.notificationCenter = notificationCenter
+        self.confirmationWindow = confirmationWindow
     }
 
     /// `silenced` posts the notification without any sound. Used when another
     /// channel (AlarmKit) is already sounding this alert, so the two don't
     /// overlap into one very loud alarm.
-    func schedule(_ alert: Alert, soundURL: URL?, silenced: Bool = false, completion: ((UInt64) -> Void)? = nil) {
+    func schedule(_ alert: Alert, soundURL: URL?, silenced: Bool = false, onFailure: (() -> Void)? = nil, completion: ((UInt64) -> Void)? = nil) {
         let request = makeRequest(alert: alert, soundURL: soundURL, silenced: silenced)
         PrivacyNotificationLifecycle.schedule(request, center: notificationCenter) { error, revision in
             if let error = error {
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "plan", outcome: "failed")
                 warning(.alerts, "Scheduling alert notification \(alert.identifier.value) failed", error: error)
+                if let onFailure { onFailure(); return }
             }
             completion?(revision)
         }
@@ -51,10 +54,23 @@ final class TrioUserNotificationAlertScheduler {
         content.categoryIdentifier = NotificationCategoryIdentifier.alert(isCritical: alert.interruptionLevel == .critical,
             slug: alert.identifier.alertIdentifier, managerIdentifier: alert.identifier.managerIdentifier).rawValue
 
+        var trigger = alert.trigger.unTrigger
+        if case .delayed = alert.trigger,
+           alert.identifier == HiroPumpDeliveryConfirmation.identifier,
+           let pump = alert.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String,
+           let episode = try? confirmationWindow.current(), episode.pump == pump {
+            if episode.deadline > Date() {
+                var components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: episode.deadline)
+                components.timeZone = .current
+                trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            } else {
+                trigger = nil
+            }
+        }
         return UNNotificationRequest(
             identifier: alert.identifier.value,
             content: content,
-            trigger: alert.trigger.unTrigger
+            trigger: trigger
         )
     }
 

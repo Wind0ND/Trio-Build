@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Reconnecting and verifying pump delivery…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecting and verifying pump delivery…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新连接并核实泵输注结果…"
+          }
+        }
+      }
+    },
     "Glucose Logs": {
       "localizations": {
         "en": {
