@@ -24,6 +24,26 @@ import UserNotifications
         if case .immediate = expired.trigger {} else { Issue.record("Expired confirmation must alert immediately") }
     }
 
+    @Test("confirmation preceding queued error processing still resolves its original window") func earlyConfirmation() throws {
+        let suite = "delivery-order.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let policy = HiroDeliveryConfirmationWindow(defaults: defaults)
+        let observed = Date(timeIntervalSince1970: 100_000)
+        let confirmed = observed.addingTimeInterval(4)
+        // The first status callback runs before the queued error creates its episode.
+        #expect(try !policy.resolve(pump: "fixture", confirmedAt: confirmed, deliveryIsUncertain: false))
+        let episode = try policy.begin(pump: "fixture", now: observed)
+        let delayed = HiroPumpDeliveryConfirmation.replacingTrigger(alert(), deadline: episode.deadline,
+            now: observed.addingTimeInterval(6))
+        if case let .delayed(interval) = delayed.trigger { #expect(interval == 4) }
+        else { Issue.record("Queue delay must count against the original deadline") }
+        #expect(try !policy.resolve(pump: "other", confirmedAt: confirmed, deliveryIsUncertain: false))
+        #expect(try !policy.resolve(pump: "fixture", confirmedAt: observed.addingTimeInterval(-1), deliveryIsUncertain: false))
+        #expect(try policy.resolve(pump: "fixture", confirmedAt: confirmed, deliveryIsUncertain: false))
+        #expect(try policy.current() == nil)
+    }
+
     @Test("confirmation notifications use an absolute OS deadline") func absoluteNotification() throws {
         let suite = "delivery-notification.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

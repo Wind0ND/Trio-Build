@@ -1417,10 +1417,10 @@ final class BaseAPSManager: APSManager, Injectable {
             return
         }
         lastError.send(error)
-        surfaceErrorIfNeeded(error)
+        surfaceErrorIfNeeded(error, observedAt: observedAt)
     }
 
-    private func surfaceErrorIfNeeded(_ error: Error) {
+    private func surfaceErrorIfNeeded(_ error: Error, observedAt: Date) {
         let category = TrioAlertClassifier.categorize(error: error)
         let key = String(describing: category)
 
