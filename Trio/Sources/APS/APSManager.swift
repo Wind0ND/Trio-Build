@@ -505,7 +505,9 @@ final class BaseAPSManager: APSManager, Injectable {
             .receive(on: processQueue)
             .sink { [weak self] _ in
                 guard let self, let error = self.lastError.value,
-                      TrioAlertClassifier.categorize(error: error) == .deliveryUncertain else { return }
+                      TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
+                      let pump = self.pumpManager as? MedtrumPumpManager,
+                      !pump.isInoperable, !pump.status.deliveryIsUncertain else { return }
                 do {
                     if try HiroDeliveryConfirmationWindow.shared.current() == nil { self.lastError.send(nil) }
                 } catch {
@@ -1415,6 +1417,17 @@ final class BaseAPSManager: APSManager, Injectable {
            let originPump, pumpManager.flatMap(HiroPumpDeliveryConfirmation.pumpKey) != originPump {
             info(.alerts, "Ignoring detached pump delivery error")
             return
+        }
+        if TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
+           let pump = pumpManager as? MedtrumPumpManager, !pump.isInoperable,
+           let key = HiroPumpDeliveryConfirmation.pumpKey(pump) {
+            let snapshot = MedtrumPumpState(rawValue: pump.rawState)
+            if snapshot.lastSync >= observedAt, !pump.status.deliveryIsUncertain {
+                info(.alerts, "Queued delivery error already resolved by fresh current-pump confirmation")
+                (trioAlertManager as? HiroDeliveryConfirmationResolving)?.resolveDeliveryConfirmation(
+                    pump: key, confirmedAt: snapshot.lastSync, deliveryIsUncertain: false)
+                return
+            }
         }
         lastError.send(error)
         surfaceErrorIfNeeded(error, observedAt: observedAt)
