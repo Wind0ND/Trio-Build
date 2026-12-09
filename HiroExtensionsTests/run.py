@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="hiro-extension-policy-") as directory:
     shutil.copy(root / "HiroExtensions/LogArchive.swift", package / "Sources")
     shutil.copy(root / "HiroExtensions/DeliveryConfirmationWindow.swift", package / "Sources")
     shutil.copy(root / "HiroExtensions/AttestationRecovery.swift", package / "Sources")
-    for name in ["GlucoseRatePolicy.swift", "AlarmHandoff.swift", "CompactChartPolicy.swift"]:
+    for name in ["GlucoseRatePolicy.swift", "AlarmHandoff.swift", "CompactChartPolicy.swift", "AlarmControlsPolicy.swift"]:
         shutil.copy(root / "HiroExtensions" / name, package / "Sources")
     shutil.copytree(root / "HiroExtensionsTests/Tests", package / "Tests")
     raise SystemExit(subprocess.call(["swift", "test", "--package-path", str(package)]))
