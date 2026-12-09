@@ -15,11 +15,11 @@ struct HiroAlarmControlsSettingsView: View {
             Section {
                 NavigationLink("Glucose alarms") { HiroLowGlucoseAlarmSettingsView(resolver: resolver) }
             }
-            Section("Alarm timing") {
+            Section {
                 ForEach(HiroAlarmControls.Family.allCases, id: \.self) { family in
                     NavigationLink { HiroAlarmTimingEditor(family: family) } label: { Text(LocalizedStringKey(family.title)) }
                 }
-            } footer: {
+            } header: { Text("Alarm timing") } footer: {
                 Text("Use original timing preserves existing behavior. Duration controls AlarmKit and in-app audio alarms; ordinary notification sound length is controlled by iOS. Reminders require a fresh reading or status that still meets the condition.")
             }
         }.navigationTitle("Alarm settings")
@@ -39,7 +39,7 @@ private struct HiroAlarmTimingEditor: View {
     }
     var body: some View {
         Form {
-            Section("Ringing duration") {
+            Section {
                 Picker("Ringing duration", selection: $ringMode) {
                     Text("Use original timing").tag(0)
                     Text("Timed").tag(1)
@@ -50,17 +50,17 @@ private struct HiroAlarmTimingEditor: View {
                         Text(String(format: String(localized: "%d seconds"), Int(seconds)))
                     }
                 }
-            } footer: {
+            } header: { Text("Ringing duration") } footer: {
                 Text("Ending a timed ring does not acknowledge an alert or confirm that a device problem has recovered.")
             }
-            Section("Remind again after stopping") {
+            Section {
                 Toggle("Use original timing", isOn: Binding(get: { repeatMinutes == 0 }, set: { repeatMinutes = $0 ? 0 : 15 }))
                 if repeatMinutes > 0 {
                     Stepper(value: $repeatMinutes, in: 1 ... 360, step: 1) {
                         Text(String(format: String(localized: "%d minutes"), Int(repeatMinutes)))
                     }
                 }
-            } footer: {
+            } header: { Text("Remind again after stopping") } footer: {
                 Text("Low and urgent-low alarms share the pause started by Stop. A severity change does not bypass it. Device protection and initial warning deadlines remain unchanged. Meal reminders repeat only when a custom interval is selected, until you cancel the reminder.")
             }
         }.navigationTitle(LocalizedStringKey(family.title))

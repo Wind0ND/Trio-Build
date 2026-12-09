@@ -5,7 +5,7 @@ enum HiroMealAlarmActions {
     static let key = "hiro.mealAlarm.stop.v1"
     static func stopped(id: UUID, at date: Date = Date()) {
         UserDefaults.standard.set(["id": id.uuidString, "at": date], forKey: key)
-        NotificationCenter.default.post(name: changed, object: nil)
+        Foundation.NotificationCenter.default.post(name: changed, object: nil)
     }
     static func take(for id: UUID, now: Date = Date()) -> Date? {
         guard let saved = UserDefaults.standard.dictionary(forKey: key), saved["id"] as? String == id.uuidString,
