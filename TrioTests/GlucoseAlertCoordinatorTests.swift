@@ -26,14 +26,18 @@ import UserNotifications
         #expect(SettingItems.extensionItems.map(\.id) == HiroExtensionCatalog.searchItems.map(\.id))
     }
 
-    @Test("current-low notifications offer Stop while other critical alerts retain snooze")
+    @Test("all notification categories offer configured Stop while legacy fixed actions remain compatible")
     func currentLowStopAction() {
         let currentLow = NotificationCategoryIdentifier.alert(isCritical: true, slug: "glucose.urgentLow.test")
         #expect(currentLow.rawValue == "Trio.alert.currentLow")
-        let actions = NotificationCategoryFactory.makeCategory(currentLow).actions
-        #expect(actions.count == 1)
-        #expect(actions.first?.title == String(localized: "Stop"))
-        #expect(actions.first?.identifier == NotificationResponseAction.snooze15.rawValue)
+        for category in [currentLow, .quickSnoozeOnly, .trioAlert] {
+            let actions = NotificationCategoryFactory.makeCategory(category).actions
+            #expect(actions.count == 1)
+            #expect(actions.first?.title == String(localized: "Stop"))
+            #expect(actions.first?.identifier == NotificationResponseAction.configuredStop.rawValue)
+        }
+        #expect(NotificationResponseAction(rawValue: "Trio.snooze15") == .snooze15)
+        #expect(NotificationResponseAction.snooze15.duration == 900)
         #expect(NotificationCategoryIdentifier.alert(isCritical: true, slug: "hardwareFault") == .quickSnoozeOnly)
         #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.high.test") == .trioAlert)
     }
