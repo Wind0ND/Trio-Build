@@ -8,12 +8,15 @@ struct HiroAlertJournalView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [JournalAlert] = []
     @State private var unavailable = false
+    @State private var showUnverified = false
+    @ObservedObject private var destination = HiroAlertHistoryNavigation.shared
 
     var body: some View {
         Group {
             if viewingLock.isLocked || scenePhase != .active {
                 Color.clear
             } else {
+                ScrollViewReader { proxy in
                 List {
                     Section {
                         HStack {
@@ -32,20 +35,37 @@ struct HiroAlertJournalView: View {
                         if !rows.contains(where: isUpcoming) { Text("No upcoming plans").foregroundStyle(.secondary) }
                     }
                     Section {
-                        DisclosureGroup("Cancelled or unverified records") {
+                        DisclosureGroup("Cancelled or unverified records", isExpanded: $showUnverified) {
                             ForEach(rows.filter { $0.triggeredAt == nil && !isUpcoming($0) }) { row in journalRow(row) }
                         }
                     }
                 }
+                .onAppear { scrollToFocus(proxy) }
+                .onChange(of: rows) { _, _ in scrollToFocus(proxy) }
+                .onChange(of: destination.focusedOccurrence) { _, _ in scrollToFocus(proxy) }
+                }
             }
         }
         .navigationTitle("Alert History")
+        .toolbar {
+            if !viewingLock.isLocked && scenePhase == .active {
+                Menu {
+                    Button("Cancel meal reminder") { TrioApp.resolver.resolve(MealTimeReminderService.self)?.cancelPendingReminders() }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
         .onAppear { reload() }
         .onReceive(Foundation.NotificationCenter.default.publisher(for: HiroAlertJournal.changed)) { _ in reload() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { reload() } else { rows = [] } }
         .onChange(of: viewingLock.isLocked) { _, _ in reload() }
     }
 
+    private func scrollToFocus(_ proxy: ScrollViewProxy) {
+        guard !viewingLock.isLocked, scenePhase == .active, let id = destination.focusedOccurrence,
+              rows.contains(where: { $0.id == id }) else { return }
+        if rows.contains(where: { $0.id == id && $0.triggeredAt == nil && !isUpcoming($0) }) { showUnverified = true }
+        DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+    }
     private func reload() {
         rows = viewingLock.isLocked || scenePhase != .active ? [] : HiroAlertJournal.shared.recent()
         unavailable = HiroAlertJournal.shared.unavailable
@@ -76,6 +96,8 @@ struct HiroAlertJournalView: View {
                 Text(status(row)).font(.caption).foregroundStyle(.secondary)
             }
         }
+        .id(row.id)
+        .listRowBackground(row.id == destination.focusedOccurrence ? Color.accentColor.opacity(0.12) : Color.clear)
     }
 }
 

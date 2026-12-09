@@ -5,6 +5,39 @@
 	};
 	"objectVersion" = "70";
 	"objects" = {
+		"AA5600000000000000000005" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmControlsIntegration.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA5600000000000000000006" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA5600000000000000000005";
+		};
+
+		"AA5600000000000000000003" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmControlsSettingsView.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA5600000000000000000004" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA5600000000000000000003";
+		};
+
+		"AA5600000000000000000001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmControlsPolicy.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA5600000000000000000002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA5600000000000000000001";
+		};
+
 		"03B15F4B3077CD4B00DFEBE4" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "03B15F4A3077CD4B00DFEBE4";
@@ -1854,6 +1887,9 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"AA5600000000000000000006",
+				"AA5600000000000000000004",
+				"AA5600000000000000000002",
 				"AA2612095500000000020008",
 				"AA2612095500000000020007",
 				"AA2612095500000000020006",
@@ -2968,6 +3004,9 @@
 		"AA9300000000000000000030" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"AA5600000000000000000005",
+				"AA5600000000000000000003",
+				"AA5600000000000000000001",
 				"AA2612095500000000010008",
 				"AA2612095500000000010007",
 				"AA2612095500000000010006",

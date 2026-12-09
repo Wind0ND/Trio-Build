@@ -208,7 +208,8 @@ struct TrioAlertBanner: View {
     @State private var presentedAt = Date()
     @State private var dragOffset: CGSize = .zero
 
-    private static let quickSnooze: TimeInterval = BaseTrioAlertManager.quickSnooze
+    private var quickSnooze: TimeInterval { HiroAlarmControls.shared.repeatInterval(
+        manager: alert.identifier.managerIdentifier, identifier: alert.identifier.alertIdentifier, fallback: BaseTrioAlertManager.quickSnooze) }
 
     private var isCurrentLow: Bool {
         HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: alert.identifier.managerIdentifier,
@@ -278,7 +279,7 @@ struct TrioAlertBanner: View {
             Menu {
                 ForEach(snoozeOptions, id: \.self) { action in
                     Button {
-                        onSnooze(action.duration)
+                        onSnooze(action == .configuredStop ? quickSnooze : action.duration)
                     } label: {
                         Label(action.localizedTitle, systemImage: "moon.zzz")
                     }
@@ -308,7 +309,7 @@ struct TrioAlertBanner: View {
                 }
                 .onEnded { value in
                     if value.translation.height < -50 {
-                        onSnooze(Self.quickSnooze)
+                        onSnooze(quickSnooze)
                     } else {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                             dragOffset = .zero
@@ -317,12 +318,12 @@ struct TrioAlertBanner: View {
                 }
         )
         .onTapGesture {
-            if let onTap { onTap() } else { onSnooze(Self.quickSnooze) }
+            HiroAlertHistoryNavigation.shared.request(occurrence: (alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:)))
         }
         .contextMenu {
             if isCurrentLow {
                 Button {
-                    onSnooze(Self.quickSnooze)
+                    onSnooze(quickSnooze)
                 } label: {
                     Label(String(localized: "Stop"), systemImage: "stop.circle")
                 }
@@ -330,7 +331,7 @@ struct TrioAlertBanner: View {
                 // Critical + urgent-low: a single labeled action; no header,
                 // no other options.
                 Button {
-                    onSnooze(Self.quickSnooze)
+                    onSnooze(quickSnooze)
                 } label: {
                     Label(String(localized: "Snooze (15 min)"), systemImage: "moon.zzz")
                 }
@@ -338,7 +339,7 @@ struct TrioAlertBanner: View {
                 Section(String(localized: "Snooze")) {
                     ForEach(snoozeOptions, id: \.self) { action in
                         Button {
-                            onSnooze(action.duration)
+                            onSnooze(action == .configuredStop ? quickSnooze : action.duration)
                         } label: {
                             Label(action.localizedTitle, systemImage: "moon.zzz")
                         }
@@ -349,7 +350,7 @@ struct TrioAlertBanner: View {
     }
 
     private var snoozeOptions: [NotificationResponseAction] {
-        isQuickSnoozeOnly ? [.snooze15] : NotificationResponseAction.allCases
+        [.configuredStop]
     }
 
     private func relativeTimestamp(now: Date) -> String {
@@ -369,13 +370,14 @@ struct TrioAlertBanner: View {
 struct TrioAlertModifier: ViewModifier {
     @ObservedObject var scheduler: TrioModalAlertScheduler
     @State private var isExpanded = false
+    @AppStorage(HiroAlarmControls.bannersKey) private var showBanners = false
 
     private static let maxStackedVisible = 3
 
     func body(content: Content) -> some View {
         ZStack(alignment: .top) {
             content
-            if !scheduler.active.isEmpty {
+            if showBanners && !scheduler.active.isEmpty {
                 bannerStack
                     .padding(.horizontal, 16)
                     .padding(.top, 8)

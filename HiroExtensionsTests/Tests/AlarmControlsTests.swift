@@ -63,5 +63,15 @@ import Testing
             #expect(!controls.repeatDue(manager:"hiro.rate",identifier:"glucose.rapidRise.primary",last:now,now:now.addingTimeInterval(299)))
             #expect(controls.repeatDue(manager:"hiro.rate",identifier:"glucose.rapidRise.primary",last:now,now:now.addingTimeInterval(300)))
         }
+    }    @Test("custom long low pause remains shared and durable without changing default limits") func sharedLow() throws {
+        try fixture { controls,defaults in
+            let now = Date(timeIntervalSince1970: 100000)
+            defaults.set(45.0, forKey: HiroAlarmControls.key(.low, "repeatMinutes"))
+            let low = HiroLowGlucoseAlarmPolicy(defaults: defaults)
+            low.pause(until: now.addingTimeInterval(2700), now: now, limit: controls.sharedLowPauseLimit)
+            #expect(HiroLowGlucoseAlarmPolicy(defaults: defaults).isPaused(at: now.addingTimeInterval(2699)))
+            #expect(!low.isPaused(at: now.addingTimeInterval(2700)))
+        }
     }
+
 }

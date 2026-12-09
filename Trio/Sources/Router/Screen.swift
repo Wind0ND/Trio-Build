@@ -172,7 +172,7 @@ extension Screen {
         case .hiroExtensions:
             HiroExtensionsSettingsView(resolver: resolver, state: Settings.StateModel())
         case .hiroLowGlucoseAlarms:
-            HiroLowGlucoseAlarmSettingsView(resolver: resolver)
+            HiroAlarmControlsSettingsView(resolver: resolver)
         case .hiroDosingExtensions:
             HiroDosingExtensionsView(resolver: resolver, state: Settings.StateModel())
         case .privacySettings:

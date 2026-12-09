@@ -45,14 +45,21 @@ final class CriticalAlertAlarmScheduler {
                 textColor: .white, systemImageName: "stop.circle")
             let presentation = AlarmPresentation(alert: AlarmPresentation.Alert(
                 title: LocalizedStringResource(stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title),
-                stopButton: stopButton))
+                stopButton: stopButton, secondaryButton: Self.viewButton, secondaryButtonBehavior: .custom))
             let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: .red)
             let config = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(schedule: .fixed(deadline),
                 attributes: attributes, stopIntent: StopCriticalAlertIntent(identifier: alert.identifier),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: Self.alarmID(for: alert.identifier).uuidString),
                 sound: .named(alert.sound?.filename ?? "honk.caf"))
             do {
                 _ = try await AlarmManager.shared.schedule(id: Self.alarmID(for: alert.identifier), configuration: config)
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "scheduled")
+                let id = Self.alarmID(for: alert.identifier)
+                HiroAlertJournal.shared.issue(JournalAlert(id: id, source: alert.identifier.managerIdentifier,
+                    kind: alert.identifier.alertIdentifier, title: alert.backgroundContent.title,
+                    body: alert.backgroundContent.body, issuedAt: Date(), scheduledFor: deadline))
+                HiroAlertJournal.shared.systemScheduled(id: id)
+                armBurstStop(alert, fireDate: deadline)
                 return true
             } catch {
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "failed")
@@ -141,7 +148,7 @@ final class CriticalAlertAlarmScheduler {
             let presentation = AlarmPresentation(
                 alert: AlarmPresentation.Alert(
                     title: LocalizedStringResource(stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title),
-                    stopButton: stopButton
+                    stopButton: stopButton, secondaryButton: Self.viewButton, secondaryButtonBehavior: .custom
                 )
             )
             let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: TrioPrivacyAlert.kind(alert, enabled: true)?.color.swiftUIColor ?? .red)
@@ -158,6 +165,7 @@ final class CriticalAlertAlarmScheduler {
                 attributes: attributes,
                 stopIntent: StopCriticalAlertIntent(identifier: alert.identifier,
                     occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String),
                 sound: sound
             )
 
@@ -179,18 +187,7 @@ final class CriticalAlertAlarmScheduler {
                     DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "scheduled")
                     info(.alerts, "AlarmKit alarm scheduled for \(identifier.value)")
                     onScheduled()
-                    // Current lows remain audible until explicit acknowledgement or recovery.
-                    if Self.isProtectedShortTemp(identifier) || HiroLowGlucoseAlarmPolicy.isCurrentLow(
-                        managerIdentifier: identifier.managerIdentifier, alertIdentifier: identifier.alertIdentifier
-                    ) { return }
-                    let burst = alert.sound?.filename
-                        .map(CriticalAlertAudioPlayer.burstDuration(forSoundNamed:)) ?? CriticalAlertAudioPlayer.minBurstDuration
-                    burstStops[id] = Task {
-                        do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + burst))) }
-                        catch { return }
-                        stopIfAlerting(id: id, identifier: identifier)
-                        burstStops[id] = nil
-                    }
+                    armBurstStop(alert, fireDate: fireDate)
                 } catch let scheduleError {
                     guard !Task.isCancelled else { return }
                     DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "failed")
@@ -207,6 +204,30 @@ final class CriticalAlertAlarmScheduler {
         #else
             return false
         #endif
+    }
+
+    #if canImport(AlarmKit)
+        @available(iOS 26, *) private static var viewButton: AlarmButton {
+            AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "View")), textColor: .white, systemImageName: "list.bullet")
+        }
+    #endif
+
+    @available(iOS 26, *) private func armBurstStop(_ alert: Alert, fireDate: Date) {
+        let identifier = alert.identifier
+        let sustained = Self.isProtectedShortTemp(identifier) || HiroLowGlucoseAlarmPolicy.isCurrentLow(
+            managerIdentifier: identifier.managerIdentifier, alertIdentifier: identifier.alertIdentifier)
+        let inherited: TimeInterval? = sustained ? nil : alert.sound?.filename
+            .map(CriticalAlertAudioPlayer.burstDuration(forSoundNamed:)) ?? CriticalAlertAudioPlayer.minBurstDuration
+        guard let duration = HiroAlarmControls.shared.ringDuration(manager: identifier.managerIdentifier,
+            identifier: identifier.alertIdentifier, fallback: inherited) else { return }
+        let id = Self.alarmID(for: identifier)
+        burstStops.removeValue(forKey: id)?.cancel()
+        burstStops[id] = Task {
+            do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + duration))) }
+            catch { return }
+            stopIfAlerting(id: id, identifier: identifier)
+            burstStops[id] = nil
+        }
     }
 
     @available(iOS 26, *) private func stopIfAlerting(id: UUID, identifier: Alert.Identifier) {
@@ -244,7 +265,8 @@ final class CriticalAlertAlarmScheduler {
                 } else {
                     try AlarmManager.shared.cancel(id: id)
                 }
-                debug(.alerts, "AlarmKit alarm cancelled for \(identifier.value)")
+                HiroAlertJournal.shared.resolve(id: id)
+            debug(.alerts, "AlarmKit alarm cancelled for \(identifier.value)")
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "cancelled")
                 return true
             } catch let cancelError {
@@ -318,6 +340,9 @@ final class CriticalAlertAlarmScheduler {
             let identifier = Alert.Identifier(managerIdentifier: managerIdentifier, alertIdentifier: alertIdentifier)
             if CriticalAlertAlarmScheduler.isProtectedShortTemp(identifier),
                await HiroBasalPulseAlarms.shared.stopped(identifier) {
+                let id = CriticalAlertAlarmScheduler.alarmID(for: identifier)
+                HiroAlertJournal.shared.triggered(id: id)
+                HiroAlertJournal.shared.acknowledge(id: id)
                 return .result()
             }
             HiroSystemAlarmObservation.stopped(identifier: identifier, occurrence: occurrence)

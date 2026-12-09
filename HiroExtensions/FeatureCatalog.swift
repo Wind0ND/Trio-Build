@@ -7,7 +7,7 @@ enum HiroExtensionCatalog {
                     searchContents: ["Color palette", "Waveform style", "PIN", "Viewing lock", "Reference lines"], path: ["Extensions"]),
         SettingItem(title: "Background protection", view: .backgroundProtection,
                     searchContents: ["Automatic protection", "Periodic audio (experimental)", "Continuous audio fallback"], path: ["Extensions"]),
-        SettingItem(title: "Glucose alarms", view: .hiroLowGlucoseAlarms,
+        SettingItem(title: "Alarm settings", view: .hiroLowGlucoseAlarms,
                     searchContents: ["Stop", "15 minutes", "Urgent Low Glucose", "Glucose Rising Fast", "Glucose Falling Fast", "Rise threshold", "Fall threshold"], path: ["Extensions"]),
         SettingItem(title: "Alert History", view: .alertJournal, path: ["Extensions"]),
         SettingItem(title: "Dosing extensions", view: .hiroDosingExtensions,

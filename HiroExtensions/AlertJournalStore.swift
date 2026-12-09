@@ -79,6 +79,8 @@ final class HiroAlertJournal: @unchecked Sendable {
             if before != $0.entries { self.recordDiagnostic(feature: "alerts", stage: "cancel", outcome: "cancelled") }
         }
     }
+    func acknowledge(id: UUID) { let now = Date(); update { $0.acknowledge(id: id, at: now) } }
+    func resolve(id: UUID) { let now = Date(); update { $0.resolve(id: id, at: now) } }
     func dataInterruption(deadline: Date?, deliveredAt: Date? = nil) {
         guard let deadline else { resolve(source: "hiro", kind: "data-interrupted"); return }
         let now = Date()

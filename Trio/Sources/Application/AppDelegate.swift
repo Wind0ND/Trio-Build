@@ -44,7 +44,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject, UNUserNoti
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         HiroAlertJournal.shared.observedNotification(notification)
-        completionHandler([.banner, .badge, .sound, .list])
+        completionHandler(HiroAlarmControls.shared.foregroundBanners ? [.banner, .badge, .sound, .list] : [.badge, .sound, .list])
     }
 
     /// Foreground-transition entry point for telemetry cadence. Re-evaluates

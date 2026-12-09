@@ -8,11 +8,10 @@ struct HiroRecentAlertRow: View {
     @ObservedObject private var viewingLock = PrivacyLockController.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var latest: JournalAlert?
-    @State private var showHistory = false
     private var revealsDetails: Bool { scenePhase == .active && !viewingLock.isLocked }
 
     var body: some View {
-        Button { showHistory = true } label: {
+        Button { HiroAlertHistoryNavigation.shared.request(occurrence: latest?.id) } label: {
             HStack(spacing: 7) {
                 Image(systemName: "bell.fill").foregroundStyle(tint)
                 if revealsDetails, let latest {
@@ -33,7 +32,6 @@ struct HiroRecentAlertRow: View {
         .onReceive(Foundation.NotificationCenter.default.publisher(for: HiroAlertJournal.changed)) { _ in reload() }
         .onChange(of: scenePhase) { _, _ in reload() }
         .onChange(of: viewingLock.isLocked) { _, _ in reload() }
-        .sheet(isPresented: $showHistory) { NavigationStack { HiroAlertJournalView() } }
     }
     private var tint: Color {
         guard revealsDetails, let latest else { return .secondary }

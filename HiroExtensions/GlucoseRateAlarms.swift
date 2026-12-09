@@ -23,7 +23,9 @@ enum HiroRapidGlucosePreferences {
     }
     static func pause(_ identifier: Alert.Identifier, now: Date, defaults: UserDefaults = .standard) {
         guard let direction = direction(identifier) else { return }
-        defaults.set(now.addingTimeInterval(15 * 60), forKey: pauseKey(direction))
+        let interval = HiroAlarmControls(defaults: defaults).repeatInterval(manager: identifier.managerIdentifier,
+            identifier: identifier.alertIdentifier, fallback: 15 * 60)
+        defaults.set(now.addingTimeInterval(interval), forKey: pauseKey(direction))
     }
 }
 
@@ -40,6 +42,7 @@ final class HiroRapidGlucoseAlarms {
     private let retract: (Alert.Identifier) -> Void
     private var policy = HiroGlucoseRatePolicy()
     private var firing = Set<HiroGlucoseRatePolicy.Direction>()
+    private var lastFired: [HiroGlucoseRatePolicy.Direction: Date] = [:]
     private var observer: NSObjectProtocol?
 
     init(defaults: UserDefaults = .standard, issue: @escaping (Alert) -> Void,
@@ -82,8 +85,11 @@ final class HiroRapidGlucoseAlarms {
                 if firing.remove(direction) != nil { retract(identifier) }
                 continue
             }
-            guard !firing.contains(direction), let signal = update.signal else { continue }
+            guard !firing.contains(direction) || HiroAlarmControls(defaults: defaults).repeatDue(
+                manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, last: lastFired[direction], now: now),
+                let signal = update.signal else { continue }
             firing.insert(direction)
+            lastFired[direction] = now
             let title = direction == .rise ? String(localized: "Glucose Rising Fast") : String(localized: "Glucose Falling Fast")
             let rate = units == .mmolL ? signal.rateMgDLPerMinute / 18 : signal.rateMgDLPerMinute
             let unit = units == .mmolL ? String(localized: "mmol/L/min") : String(localized: "mg/dL/min")

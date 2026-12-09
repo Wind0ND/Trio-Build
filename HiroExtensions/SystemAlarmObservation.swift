@@ -18,7 +18,7 @@ enum HiroSystemAlarmObservation {
         for row in rows {
             let identifier = Alert.Identifier(managerIdentifier: row.source, alertIdentifier: row.kind)
             guard seen.insert(identifier.value).inserted,
-                  alertingIDs.contains(CriticalAlertAlarmScheduler.alarmID(for: identifier)),
+                  alertingIDs.contains(row.source == "Trio.mealTimeReminder" ? row.id : CriticalAlertAlarmScheduler.alarmID(for: identifier)),
                   row.triggeredAt == nil, row.acknowledgedAt == nil, row.resolvedAt == nil, row.cancelledAt == nil else { continue }
             HiroAlertJournal.shared.triggered(id: row.id, at: now)
         }

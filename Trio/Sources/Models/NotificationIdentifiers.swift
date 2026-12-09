@@ -24,6 +24,7 @@ enum NotificationCategoryIdentifier: String {
 }
 
 enum NotificationResponseAction: String, CaseIterable, Codable {
+    case configuredStop = "hiro.alarm.stop"
     case snooze15 = "Trio.snooze15"
     case snooze1hr = "Trio.snooze1hr"
     case snooze3hr = "Trio.snooze3hr"
@@ -35,7 +36,7 @@ enum NotificationResponseAction: String, CaseIterable, Codable {
 
     var minutes: Int {
         switch self {
-        case .snooze15:
+        case .configuredStop, .snooze15:
             return 15
         case .snooze1hr:
             return 60
@@ -48,6 +49,7 @@ enum NotificationResponseAction: String, CaseIterable, Codable {
 
     var localizedTitle: String {
         switch self {
+        case .configuredStop: return String(localized: "Stop")
         case .snooze15:
             return String(localized: "Snooze 15 min", comment: "Snooze glucose alerts for 15 minutes")
         case .snooze1hr:
@@ -79,14 +81,23 @@ struct AlertNotificationSnooze: Codable {
         alertIdentifier = slug
         occurrence = id
         let category = NotificationCategoryIdentifier.alert(isCritical: content.interruptionLevel == .critical, slug: slug, managerIdentifier: manager)
-        self.action = category != .trioAlert ? .snooze15 : action
+        self.action = action == .configuredStop ? action : (category != .trioAlert ? .snooze15 : action)
         requestedAt = date
     }
 
     func until(currentOccurrence: UUID?, isCritical: Bool, now: Date) -> Date? {
         guard currentOccurrence == occurrence, requestedAt.timeIntervalSince(now) <= 30 else { return nil }
         let category = NotificationCategoryIdentifier.alert(isCritical: isCritical, slug: alertIdentifier, managerIdentifier: managerIdentifier)
-        let deadline = min(requestedAt, now).addingTimeInterval(category.limitSnooze(action.duration))
+        let duration: TimeInterval
+        if action == .configuredStop {
+            #if os(watchOS)
+                duration = action.duration // The phone resolves the actual saved profile after decoding.
+            #else
+                duration = HiroAlarmControls.shared.repeatInterval(manager: managerIdentifier,
+                    identifier: alertIdentifier, fallback: action.duration)
+            #endif
+        } else { duration = category.limitSnooze(action.duration) }
+        let deadline = min(requestedAt, now).addingTimeInterval(duration)
         return deadline > now ? deadline : nil
     }
 }
@@ -95,7 +106,7 @@ struct AlertNotificationSnooze: Codable {
 
 enum NotificationCategoryFactory {
     static func makeCategory(_ category: NotificationCategoryIdentifier) -> UNNotificationCategory {
-        let actions: [NotificationResponseAction] = category != .trioAlert ? [.snooze15] : NotificationResponseAction.allCases
+        let actions: [NotificationResponseAction] = [.configuredStop]
         let snoozeActions = actions.map { action in
             UNNotificationAction(
                 identifier: action.rawValue,

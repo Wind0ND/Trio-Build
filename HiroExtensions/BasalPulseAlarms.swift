@@ -145,6 +145,10 @@ import UIKit
         return nil
     }
 
+    private var reminderInterval: TimeInterval {
+        HiroAlarmControls.shared.repeatInterval(manager: "Medtrum", identifier: "com.nightscout.medtrumkit.short-temp-cancel", fallback: 60)
+    }
+
     private func ensureGuards(_ command: UUID, firstDeadline: Date) async -> Bool {
         guard !saved.ownership.isResolved(command), !busy.contains(command), scheduler.isAuthorizedAndAvailable else { return false }
         busy.insert(command)
@@ -160,7 +164,7 @@ import UIKit
             }
         }
         if future.count < 2 {
-            let backupAt = max(boundary, future.map(\.deadline).max() ?? boundary).addingTimeInterval(60)
+            let backupAt = max(boundary, future.map(\.deadline).max() ?? boundary).addingTimeInterval(reminderInterval)
             guard await schedule(command, at: backupAt) != nil else { return false }
         }
         // Retain the newest sounding ticket and future guards; a long incident must not exhaust the OS quota.
@@ -231,9 +235,9 @@ import UIKit
         }
         guard let command = owner else { return false }
         guard !saved.ownership.isResolved(command) else { return true }
-        saved.ownership.recordStop(command, until: Date().addingTimeInterval(60))
+        saved.ownership.recordStop(command, until: Date().addingTimeInterval(reminderInterval))
         persist()
-        _ = await ensureGuards(command, firstDeadline: Date().addingTimeInterval(60))
+        _ = await ensureGuards(command, firstDeadline: Date().addingTimeInterval(reminderInterval))
         return true
     }
 }

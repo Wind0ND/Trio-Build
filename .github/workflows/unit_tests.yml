@@ -301,7 +301,7 @@ jobs:
             if [[ "${{ inputs.scope }}" == hiro ]]; then
               selection+=(-only-testing:TrioTests/GlucoseAlertCoordinatorTests -only-testing:TrioTests/CGMOwnershipSuppressionScopeTests -only-testing:TrioTests/TrioAlertCategoryTests -only-testing:TrioTests/BasalOnlyDosingModeTests)
               selection+=(-only-testing:TrioTests/LogExportTests -only-testing:TrioTests/HiroMealReminderSchedulingTests -only-testing:TrioTests/HiroMealReminderPrivacyTests)
-              selection+=(-only-testing:TrioTests/HiroDeliveryConfirmationTests -only-testing:TrioTests/HiroTelemetryRecoveryTests -only-testing:TrioTests/TelemetrySendGateTests -only-testing:TrioTests/HiroRapidGlucoseTests)
+              selection+=(-only-testing:TrioTests/HiroDeliveryConfirmationTests -only-testing:TrioTests/HiroTelemetryRecoveryTests -only-testing:TrioTests/TelemetrySendGateTests -only-testing:TrioTests/HiroRapidGlucoseTests -only-testing:TrioTests/HiroAlarmControlsTests)
             fi
           fi
           xcodebuild test-without-building "${selection[@]}" \

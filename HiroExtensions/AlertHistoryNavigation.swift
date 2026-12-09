@@ -1,10 +1,12 @@
 import Foundation
+import Combine
 import UserNotifications
 
 /// Retains a notification destination until the main UI has installed its router.
-@MainActor final class HiroAlertHistoryNavigation {
+@MainActor final class HiroAlertHistoryNavigation: ObservableObject {
     static let shared = HiroAlertHistoryNavigation()
     static let earlyResponses = HiroNotificationResponseHandoff<UNNotificationResponse>()
+    @Published private(set) var focusedOccurrence: UUID?
     private var pending = false
     private var owner: UUID?
     private var handler: (() -> Void)?
@@ -21,7 +23,8 @@ import UserNotifications
         return !manager.isEmpty && !alert.isEmpty
     }
 
-    func request() {
+    func request(occurrence: UUID? = nil) {
+        focusedOccurrence = occurrence
         pending = true
         scheduleFlush()
     }

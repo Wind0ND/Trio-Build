@@ -46,7 +46,9 @@ struct GlucoseAlert: Identifiable, Codable, Equatable {
     var shortSnoozeOnly: Bool { type.isCurrentLow || overridesSilenceAndDND }
 
     func snoozeEnd(_ requested: Date, now: Date) -> Date {
-        shortSnoozeOnly ? min(requested, now.addingTimeInterval(BaseTrioAlertManager.quickSnooze)) : requested
+        let family = type.isCurrentLow ? HiroAlarmControls.shared.sharedLowPauseLimit :
+            HiroAlarmControls.shared.repeatInterval(manager: "Trio", identifier: "glucose." + type.rawValue + ".primary", fallback: BaseTrioAlertManager.quickSnooze)
+        return shortSnoozeOnly ? min(requested, now.addingTimeInterval(family)) : requested
     }
 
     // MARK: - Codable

@@ -34,8 +34,8 @@ final class HiroLowGlucoseAlarmPolicy {
         return explicitAction && occurrence.flatMap(UUID.init(uuidString:)) != nil
     }
 
-    func pause(until requested: Date, now: Date) {
-        let deadline = min(requested, now.addingTimeInterval(Self.pauseDuration))
+    func pause(until requested: Date, now: Date, limit: TimeInterval = pauseDuration) {
+        let deadline = min(requested, now.addingTimeInterval(limit))
         guard deadline > now else { return }
         lock.lock()
         defer { lock.unlock() }

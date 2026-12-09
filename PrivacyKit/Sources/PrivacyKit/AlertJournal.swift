@@ -71,6 +71,16 @@ public struct AlertJournal: Codable, Sendable {
             }
         }
     }
+    public mutating func acknowledge(id: UUID, at date: Date) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].issuedAt <= date,
+              entries[index].resolvedAt == nil else { return }
+        entries[index].acknowledgedAt = date
+    }
+    public mutating func resolve(id: UUID, at date: Date) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].issuedAt <= date else { return }
+        entries[index].resolvedAt = date
+        if entries[index].triggeredAt == nil { entries[index].cancelledAt = date }
+    }
     public mutating func prune(now: Date) { entries = recent(now: now) }
     public func recent(now: Date) -> [JournalAlert] {
         let cutoff = now.addingTimeInterval(-86_400)

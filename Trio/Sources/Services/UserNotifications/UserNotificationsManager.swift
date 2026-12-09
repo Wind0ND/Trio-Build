@@ -227,7 +227,7 @@ extension BaseUserNotificationsManager: UNUserNotificationCenterDelegate {
             completionHandler([.badge, .sound, .list])
             return
         }
-        completionHandler([.banner, .badge, .sound, .list])
+        completionHandler(HiroAlarmControls.shared.foregroundBanners ? [.banner, .badge, .sound, .list] : [.badge, .sound, .list])
     }
 
     /// UNUserNotificationCenterDelegate method called when user interacts with a notification.
@@ -244,12 +244,14 @@ extension BaseUserNotificationsManager: UNUserNotificationCenterDelegate {
             let userInfo = response.notification.request.content.userInfo
             if HiroAlertHistoryNavigation.shouldOpenHistory(actionIdentifier: response.actionIdentifier,
                 requestIdentifier: response.notification.request.identifier, userInfo: userInfo) {
-                HiroAlertHistoryNavigation.shared.request()
+                HiroAlertHistoryNavigation.shared.request(occurrence: (userInfo[AlertUserInfoKey.occurrence.rawValue] as? String).flatMap(UUID.init(uuidString:)))
             }
             if userInfo[AlertUserInfoKey.managerIdentifier.rawValue] is String {
                 trioAlertManager.handleNotificationResponse(response)
             } else if let quickAction = NotificationResponseAction(rawValue: response.actionIdentifier) {
-                await applySnooze(for: quickAction.duration)
+                let duration = quickAction == .configuredStop ? HiroAlarmControls.shared.repeatInterval(
+                    manager: "hiro", identifier: response.notification.request.identifier, fallback: quickAction.duration) : quickAction.duration
+                await applySnooze(for: duration)
             }
         }
     }
