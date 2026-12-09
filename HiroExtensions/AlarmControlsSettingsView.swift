@@ -72,7 +72,7 @@ extension HiroAlarmControls.Family {
         switch self {
         case .urgentLow: return "Urgent Low Glucose"
         case .low: return "Low Glucose"
-        case .forecastLow: return "Forecasted Low Glucose"
+        case .forecastLow: return "Low Glucose Soon"
         case .high: return "High Glucose"
         case .carbs: return "Carbs Required"
         case .rapidRise: return "Glucose Rising Fast"
