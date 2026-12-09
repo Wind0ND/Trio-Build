@@ -75,4 +75,27 @@ import Testing
         }
     }
 
+    @Test("a sustained ring never restarts itself before Stop and the repeat clock starts at Stop") func stopClock() throws {
+        try fixture { controls,defaults in
+            let now = Date(timeIntervalSince1970: 100000)
+            defaults.set(5.0, forKey: HiroAlarmControls.key(.rapidRise, "repeatMinutes"))
+            defaults.set(2, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
+            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
+            controls.pause(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", now: now.addingTimeInterval(200))
+            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(499)))
+            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(500)))
+        }
+    }
+    @Test("a long timed ring completes before the configured repeat interval begins") func longTimedRing() throws {
+        try fixture { controls,defaults in
+            let now = Date(timeIntervalSince1970: 100000)
+            defaults.set(5.0, forKey: HiroAlarmControls.key(.rapidRise, "repeatMinutes"))
+            defaults.set(1, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
+            defaults.set(600.0, forKey: HiroAlarmControls.key(.rapidRise, "seconds"))
+            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
+            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(899)))
+            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(900)))
+        }
+    }
+
 }
