@@ -10,10 +10,10 @@ User authorized implementation and existing internal TestFlight publication on20
 
 ## Implementation / checks
 
-- [ ] Native RED for persisted delivery window, duplicate/restart deadline, fresh resolution and one-shot attestation recovery. Use real Foundation production scaffolds; never release RED.
-- [ ] Implement policies and App hooks; preserve exact occurrence and cancellation serialization. Add fresh-state/marker integration and typed DeviceCheck classification regressions to focused App tests.
-- [ ] Verify actual scheduling failure/restart replay behavior, source membership, localization and neutral notes. Run changed native checks and focused actual Xcode tests with positive counts; no unrelated full suites.
-- [ ] One final scoped review, fix material findings, build/upload once from the verified source, version-check actual executable bundles, inspect upload receipts and AppleVALID/existingTrioInternal readback.
+- [x] Native RED for persisted delivery window, duplicate/restart deadline, fresh resolution and one-shot attestation recovery. Use real Foundation production scaffolds; never release RED.
+- [x] Implement policies and App hooks; preserve exact occurrence and cancellation serialization. Add fresh-state/marker integration and typed DeviceCheck classification regressions to focused App tests.
+- [x] Verify actual scheduling failure/restart replay behavior, source membership, localization and neutral notes. Run changed native checks and focused actual Xcode tests with positive counts; no unrelated full suites.
+- [x] One final scoped review, fix material findings, build/upload once from the verified source, version-check actual executable bundles, inspect upload receipts and AppleVALID/existingTrioInternal readback.
 
 ## Evidence / rulings
 
@@ -21,3 +21,12 @@ User authorized implementation and existing internal TestFlight publication on20
 - Current device alarm producer is APSManager; its delayed critical flow already prearms UN and AlarmKit. Current-pump status callback rejects detached-pump updates. Reuse these contracts, no driver limit/algorithm changes.
 - Current assertion catch only wraps and returns errors; typed invalid-key recovery will live only in TelemetryAttestor, preserving shared AppAttestClient consumers and403.
 - Minimal native policy plus focused App integration are this release's checks. Phone behavior remains next acceptance stage; full unrelated regression deferred by user preference.
+
+## Completion evidence
+
+- Released application source562876843e2868122de86d3f87645856cae1b780; subsequent plan-only commit does not change deployed code.
+- Native RED48185844758:21 tests/7 expected issues; final native48188333382:21 passed. All native/boundary owning inputs unchanged fromd47f10f1f through released source, verified by stage script.
+- One scoped final review completed; fixed queued-error observation time, detached/inoperable guards, pre/post-issue fresh reconciliation and UI clear guard. Superseded App runs48188328191/48188432751 canceled, not counted as passes.
+- Actual App48188491824:110 passed/0failed/0skipped,13suites,22.177sec; artifact16233940204. Actual Mac PBX compiles all three new sources once; changed/legacy regression labels verified.
+- Signed archive/upload48188586270 success. Actual IPA43 executable bundles verified; receipt2026-12-09T00:41:37Z. Apple54 id84dbede4-b65f-4fb3-858e-23f49f51aa4c VALID/IN_BETA_TESTING, original Trio Internal group, autoNotify and en-US/zh-Hans notes readback verified. Nonblocking SDK90725 future requirement recorded.
+- Phone acceptance pending. User deferred unrelated full suites until stage close; no full-suite claim.
