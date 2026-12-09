@@ -237,6 +237,7 @@ final class CriticalAlertAlarmScheduler {
             else { return }
             do {
                 try AlarmManager.shared.stop(id: id)
+                HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: Date())
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "stopped")
             } catch {
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "failed")

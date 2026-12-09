@@ -70,7 +70,7 @@ final class HiroAlarmControls {
         let deadline = until ?? now.addingTimeInterval(interval)
         guard deadline > now else { return }
         lock.lock(); defer { lock.unlock() }
-        var pauses = (defaults.dictionary(forKey: pausesKey) as? [String: Date] ?? [:]).filter { $0.value > now }
+        var pauses = (defaults.dictionary(forKey: pausesKey) as? [String: Date] ?? [:]).filter { $0.value > now.addingTimeInterval(-86_400) }
         let id = scope(manager, identifier)
         pauses[id] = max(pauses[id] ?? now, deadline)
         defaults.set(pauses, forKey: pausesKey)
@@ -84,6 +84,17 @@ final class HiroAlarmControls {
     func repeatDue(manager: String, identifier: String, last: Date?, now: Date) -> Bool {
         guard let interval = customRepeat(manager: manager, identifier: identifier), let last,
               pauseUntil(manager: manager, identifier: identifier, now: now) == nil else { return false }
-        return now.timeIntervalSince(last) >= interval
+        // An actual manual/timed stop is authoritative, including an early Stop of a long ring.
+        lock.lock()
+        let deadline = (defaults.dictionary(forKey: pausesKey) as? [String: Date])?[scope(manager, identifier)]
+        lock.unlock()
+        if let deadline, deadline > last { return now >= deadline }
+        let family = Self.family(manager: manager, identifier: identifier)
+        let mode = RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit
+        if mode == .untilStopped { return false }
+        if mode == .inherit, (manager == "Trio" && (family == .low || family == .urgentLow)) ||
+            (manager == "Medtrum" && identifier.hasPrefix("com.nightscout.medtrumkit.short-temp-cancel")) { return false }
+        let duration = mode == .timed ? ringDuration(manager: manager, identifier: identifier, fallback: 6) ?? 6 : 0
+        return now.timeIntervalSince(last) >= duration + interval
     }
 }

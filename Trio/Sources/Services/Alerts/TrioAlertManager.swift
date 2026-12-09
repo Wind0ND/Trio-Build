@@ -295,6 +295,9 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         ) ? nil : CriticalAlertAudioPlayer.burstDuration(forSoundNamed: soundName)
         let duration = HiroAlarmControls.shared.ringDuration(manager: identifier.managerIdentifier,
             identifier: identifier.alertIdentifier, fallback: inherited)
+        criticalAudioPlayer?.onTimedStop = {
+            HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: Date())
+        }
         criticalAudioPlayer?.play(soundNamed: soundName, untilStopped: duration == nil, duration: duration)
     }
 
@@ -328,13 +331,15 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             debug(.alerts, "Current-low alert suppressed by the shared acknowledgement pause")
             return
         }
-        var alert = Self.normalizedLoopReminder(original, at: now)
-        if case .repeating = alert.trigger,
-           let interval = HiroAlarmControls.shared.customRepeat(manager: alert.identifier.managerIdentifier, identifier: alert.identifier.alertIdentifier) {
-            alert = Alert(identifier: alert.identifier, foregroundContent: alert.foregroundContent, backgroundContent: alert.backgroundContent,
-                trigger: .repeating(repeatInterval: interval), interruptionLevel: alert.interruptionLevel,
-                sound: alert.sound, metadata: alert.metadata, categoryIdentifier: alert.categoryIdentifier)
+        if case .immediate = original.trigger, let live = liveAlerts[original.identifier],
+           live.interruptionLevel == .critical, live.sound?.filename != nil,
+           HiroAlarmControls.shared.customRepeat(manager: original.identifier.managerIdentifier, identifier: original.identifier.alertIdentifier) != nil {
+            let raw = live.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
+            let last = HiroAlertJournal.shared.recent().first { $0.id.uuidString == raw }?.issuedAt
+            guard HiroAlarmControls.shared.repeatDue(manager: original.identifier.managerIdentifier,
+                identifier: original.identifier.alertIdentifier, last: last, now: now) else { return }
         }
+        var alert = Self.normalizedLoopReminder(original, at: now)
         if alert.identifier == HiroPumpDeliveryConfirmation.identifier,
            let pump = alert.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String {
             do {

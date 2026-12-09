@@ -11,6 +11,7 @@ final class CriticalAlertAudioPlayer {
     private var vibrationTimer: Timer?
     private var playbackGeneration = UUID()
     var onStopped: (@MainActor () -> Void)?
+    var onTimedStop: (@MainActor () -> Void)?
 
     private let vibrationInterval: TimeInterval = 2.0
     /// System volume floor for critical alarms. The alarm has to be audible
@@ -118,6 +119,7 @@ final class CriticalAlertAudioPlayer {
         stopTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.playbackGeneration == generation else { return }
+                self.onTimedStop?()
                 self.stop()
             }
         }
