@@ -1,6 +1,270 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Stopping either low alarm pauses both. A change in severity does not interrupt the pause. Fresh readings still low after the pause trigger another alarm." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止任一低值闹钟会同时暂停两类低值闹钟，严重程度变化不会打断暂停。暂停结束后，新读数仍低才会再次触发。"
+          }
+        }
+      }
+    },
+    "Low and urgent-low alarms use original sustained ringing by default. Duration and reminder intervals can be changed in Alarm settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低值和严重低值闹钟默认持续响铃。可在闹钟设置中修改时长和再次提醒间隔。"
+          }
+        }
+      }
+    },
+    "Stop Meal Reminder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止餐时提醒"
+          }
+        }
+      }
+    },
+    "View Alert History" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看警报记录"
+          }
+        }
+      }
+    },
+    "Cancel meal reminder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消当前餐时提醒"
+          }
+        }
+      }
+    },
+    "Other alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他闹钟"
+          }
+        }
+      }
+    },
+    "Data and background alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据与后台闹钟"
+          }
+        }
+      }
+    },
+    "Algorithm alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "算法闹钟"
+          }
+        }
+      }
+    },
+    "CGM alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CGM 闹钟"
+          }
+        }
+      }
+    },
+    "Pump status alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵状态闹钟"
+          }
+        }
+      }
+    },
+    "Pump delivery alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵输注闹钟"
+          }
+        }
+      }
+    },
+    "Low and urgent-low alarms share the pause started by Stop. A severity change does not bypass it. Device protection and initial warning deadlines remain unchanged. Meal reminders repeat only when a custom interval is selected, until you cancel the reminder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低值和严重低值共用“停止”后的暂停时间，严重程度变化不会绕过暂停。设备保护和首次警报期限不变。餐时提醒仅在自定义间隔后重复，直到取消提醒。"
+          }
+        }
+      }
+    },
+    "Use original timing preserves existing behavior. Duration controls AlarmKit and in-app audio alarms; ordinary notification sound length is controlled by iOS. Reminders require a fresh reading or status that still meets the condition." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沿用原设置时保持原有行为。响铃时长适用于系统闹钟和应用音频闹钟；普通通知声音的长度由 iOS 控制。再次提醒需要新的读数或状态仍满足触发条件。"
+          }
+        }
+      }
+    },
+    "%d seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d 秒"
+          }
+        }
+      }
+    },
+    "Remind again after stopping" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止后再次提醒"
+          }
+        }
+      }
+    },
+    "Ending a timed ring does not acknowledge an alert or confirm that a device problem has recovered." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时结束响铃不会确认警报，也不代表设备问题已恢复。"
+          }
+        }
+      }
+    },
+    "Until stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响到手动停止"
+          }
+        }
+      }
+    },
+    "Timed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时停止"
+          }
+        }
+      }
+    },
+    "Use original timing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沿用原设置"
+          }
+        }
+      }
+    },
+    "Ringing duration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次响铃时长"
+          }
+        }
+      }
+    },
+    "Alarm timing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各类闹钟时间"
+          }
+        }
+      }
+    },
+    "Show an extra banner at the top while Trio is open. Sound, background reminders and Alert History remain active when this is off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在应用前台额外显示顶部横幅。关闭后仍保留响铃、后台提醒和警报记录。"
+          }
+        }
+      }
+    },
+    "Foreground alert banners" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前台顶部横幅"
+          }
+        }
+      }
+    },
+    "Alarm settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闹钟设置"
+          }
+        }
+      }
+    },
     "Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes. Existing low-glucose alarm rules remain separate.": {
       "localizations": {
         "en": {

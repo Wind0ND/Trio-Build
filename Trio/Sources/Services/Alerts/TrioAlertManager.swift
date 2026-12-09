@@ -930,6 +930,9 @@ extension BaseTrioAlertManager: TrioModalAlertResponder, TrioUserNotificationAle
                 observer.snoozeGlucoseType(glucoseType, until: untilDate)
             }
         } else if custom {
+            if HiroAlarmControls.family(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) == .loop {
+                broadcaster.notify(HiroAlarmPauseObserver.self, on: .main) { $0.alarmPaused(identifier: identifier, until: untilDate) }
+            }
             // A configured pause belongs to this fault, not unrelated faults in its tier.
             return
         } else if let entry = AlertCatalogRegistry.lookup(identifier),
@@ -1081,4 +1084,9 @@ final class AlertSoundLoader {
     static func namespaced(_ managerIdentifier: String, _ filename: String) -> String {
         "\(managerIdentifier)-\(filename)"
     }
+}
+
+/// Only the condition owner can re-arm after a configured Stop; no history timer replays faults.
+protocol HiroAlarmPauseObserver {
+    func alarmPaused(identifier: Alert.Identifier, until: Date)
 }

@@ -64,9 +64,10 @@ final class NotLoopingMonitor: Injectable {
     }
 
     private static var allIDs: [Alert.Identifier] {
-        [alertID] + warningMinutes.indices.map { warningID($0 + 1) }
+        [alertID, repeatedWarningID] + warningMinutes.indices.map { warningID($0 + 1) }
     }
 
+    private static let repeatedWarningID = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.repeat")
     private var subscriptions = Set<AnyCancellable>()
 
     init(resolver: Resolver) {
@@ -84,6 +85,7 @@ final class NotLoopingMonitor: Injectable {
         subscribe(toManualBasal: deviceDataManager.manualTempBasal.receive(on: DispatchQueue.main).eraseToAnyPublisher())
         subscribe(toSuspended: deviceDataManager.suspended.receive(on: DispatchQueue.main).eraseToAnyPublisher())
         broadcaster.register(SnoozeObserver.self, observer: self)
+        broadcaster.register(HiroAlarmPauseObserver.self, observer: self)
         broadcaster.register(SettingsObserver.self, observer: self)
         if !expectsAutomaticDosing { retractAll() }
         else if manualChanged { rescheduleAlarm() }
@@ -330,6 +332,25 @@ extension NotLoopingMonitor: SettingsObserver {
             guard let previous, previous != settings.dosingMode else { return }
             if settings.dosingMode.automation == .off { retractAll() }
             else if previous.automation == .off, remindersEnabled, hasLoopAnchor { rescheduleAlarm(includeOverdue: true) }
+        }
+    }
+}
+
+extension NotLoopingMonitor: HiroAlarmPauseObserver {
+    func alarmPaused(identifier: Alert.Identifier, until: Date) {
+        alarmLock.withLock {
+            guard hasLoopAnchor, remindersEnabled, expectsAutomaticDosing, until > now() else { return }
+            let critical = identifier == Self.alertID
+            // The first two-hour escalation remains armed when a warning is stopped.
+            for id in Self.allIDs where critical || id != Self.alertID { trioAlertManager.retractAlert(identifier: id) }
+            let elapsed = max(0, Int(until.timeIntervalSince(window.anchor(lastSuccess: lastLoopDate)) / 60))
+            let content = Alert.Content(title: String(localized: "Loop Execution Overdue"),
+                body: String(format: String(localized: "Last loop was more than %d min ago"), elapsed),
+                acknowledgeActionButtonLabel: String(localized: "OK"))
+            trioAlertManager.issueAlert(Alert(identifier: critical ? Self.alertID : Self.repeatedWarningID,
+                foregroundContent: content, backgroundContent: content, trigger: .delayed(interval: until.timeIntervalSince(now())),
+                interruptionLevel: critical ? .critical : .timeSensitive, sound: .sound(name: "honk.caf"),
+                metadata: [HiroLoopReminderWindow.deadlineMetadataKey: .init(until.timeIntervalSince1970)]))
         }
     }
 }

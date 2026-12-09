@@ -32,6 +32,9 @@
 | 首页最近已触发警报及紧凑线性图表 | HiroExtensions/RecentAlertRow.swift、CompactChartPolicy.swift、CompactChartPresentation.swift | 首页；记录入口沿用警报记录 | Home仅分配空间与传参；已停止/恢复内容保留，后台/查看锁遮挡，当前窗口超高数据自动扩容 |
 | 极速警报隐私映射 | PrivacyKit/PrivacyPolicy.swift | 隐私保护 | 复用原中性文字、颜色及查看锁；不复制隐私实现 |
 
+| 各类闹钟独立响铃时长/停止后间隔、前台横幅默认关闭 | HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift | 闹钟设置 | 音频/AlarmKit/餐时原路径、当前条件所有者、通知Stop；不改普通通知系统声音长度/初次物理保护期限 |
+| 闹钟查看和通知正文统一记录、定位对应occurrence | HiroExtensions/AlertHistoryNavigation.swift、AlertJournalView.swift | 警报记录、首页最近警报 | 冷启动缓存仅含ID，不解析APS；查看不确认，Stop不导航；餐时单次ID与原始日志共用 |
+
 ## 同步上游时
 
 1. 保留以上模块及原持久化键；自有实现继续在所属目录维护。

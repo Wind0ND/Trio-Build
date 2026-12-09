@@ -321,31 +321,7 @@ struct TrioAlertBanner: View {
             HiroAlertHistoryNavigation.shared.request(occurrence: (alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:)))
         }
         .contextMenu {
-            if isCurrentLow {
-                Button {
-                    onSnooze(quickSnooze)
-                } label: {
-                    Label(String(localized: "Stop"), systemImage: "stop.circle")
-                }
-            } else if isQuickSnoozeOnly {
-                // Critical + urgent-low: a single labeled action; no header,
-                // no other options.
-                Button {
-                    onSnooze(quickSnooze)
-                } label: {
-                    Label(String(localized: "Snooze (15 min)"), systemImage: "moon.zzz")
-                }
-            } else {
-                Section(String(localized: "Snooze")) {
-                    ForEach(snoozeOptions, id: \.self) { action in
-                        Button {
-                            onSnooze(action == .configuredStop ? quickSnooze : action.duration)
-                        } label: {
-                            Label(action.localizedTitle, systemImage: "moon.zzz")
-                        }
-                    }
-                }
-            }
+            Button { onSnooze(quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }
         }
     }
 
