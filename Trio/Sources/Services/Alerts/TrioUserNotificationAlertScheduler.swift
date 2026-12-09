@@ -50,6 +50,7 @@ final class TrioUserNotificationAlertScheduler {
         if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String {
             content.userInfo[HiroAlertJournal.occurrenceKey] = occurrence
         }
+        if let plan = alert.metadata?["hiroMealPlan"]?.wrapped as? String { content.userInfo["hiroMealPlan"] = plan }
         content.sound = silenced ? nil : sound(for: alert, soundURL: soundURL)
         content.categoryIdentifier = NotificationCategoryIdentifier.alert(isCritical: alert.interruptionLevel == .critical,
             slug: alert.identifier.alertIdentifier, managerIdentifier: alert.identifier.managerIdentifier).rawValue

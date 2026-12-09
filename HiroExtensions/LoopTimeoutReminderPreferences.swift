@@ -5,9 +5,15 @@ import LoopKit
 /// Separate reminder bookkeeping; never changes APS's actual successful-loop date.
 final class HiroLoopReminderWindow {
     static let deadlineMetadataKey = "hiroLoopReminderDeadline"
+    struct RepeatPlan: Codable, Equatable {
+        let anchor: Date
+        let deadline: Date
+        let critical: Bool
+    }
     private struct State: Codable {
         var manualActive = false
         var resumeAnchor: Date?
+        var repeatPlan: RepeatPlan?
     }
 
     private let key = "hiro.loopTimeoutRecoveryWindow.v1"
@@ -15,6 +21,16 @@ final class HiroLoopReminderWindow {
     private var state = State()
     var manualActive: Bool { state.manualActive }
     var hasRecoveryWindow: Bool { state.resumeAnchor != nil }
+    var storedWarningRepeat: Bool { state.repeatPlan?.critical == false }
+    func repeatPlan(lastSuccess: Date) -> RepeatPlan? {
+        guard let plan = state.repeatPlan, plan.anchor == anchor(lastSuccess: lastSuccess) else { return nil }
+        return plan
+    }
+    func recordStop(until: Date, critical: Bool, lastSuccess: Date) {
+        state.repeatPlan = RepeatPlan(anchor: anchor(lastSuccess: lastSuccess), deadline: until, critical: critical)
+        save()
+    }
+    func clearRepeatPlan() { state.repeatPlan = nil; save() }
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults

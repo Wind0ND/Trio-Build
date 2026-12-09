@@ -1,4 +1,7 @@
 import Foundation
+import Combine
+import LoopKit
+import UserNotifications
 import PrivacyKit
 import Swinject
 import Testing
@@ -69,4 +72,82 @@ import Testing
         #expect(gate.durations[1] <= gate.durations[0])
         service.cancelPendingReminders()
     }
+    private final class MemoryHistory: AlertHistoryStorage {
+        let unacknowledgedAlertsPublisher = PassthroughSubject<Bool, Never>()
+        var acknowledgements = 0
+        func addAlert(_ alert: AlertEntry) {}
+        func acknowledgeAlert(_ issuedAt: Date, _ error: String?) {}
+        func acknowledgeAllEntries(managerIdentifier: String, alertIdentifier: String) { acknowledgements += 1 }
+        func removeAlert(identifier: String) {}
+        func removeAlert(managerIdentifier: String, identifier: String) {}
+        func unacknowledgedAlertsWithinLast24Hours() -> [AlertEntry] { [] }
+        func broadcastAlertUpdates() {}
+        func syncDate() -> Date { Date() }
+    }
+
+    @MainActor private func repeatFixture(native: Bool) async throws {
+        let key = HiroAlarmControls.key(.meal, "repeatMinutes")
+        let old = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.set(1.0, forKey: key)
+        defer {
+            if let old { UserDefaults.standard.set(old, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+            UserDefaults.standard.removeObject(forKey: HiroMealAlarmActions.key)
+        }
+        let container = Container(), spy = SpyAlertManager()
+        container.register(TrioAlertManager.self) { _ in spy }
+        var live = Set<UUID>(), schedules = 0, cancelled: [UUID] = []
+        let service = BaseMealTimeReminderService(resolver: container,
+            alarmScheduler: { _, _, _ in
+                guard native else { return nil }
+                let id = UUID(); live.insert(id); schedules += 1; return id
+            }, alarmCanceller: { cancelled.append($0); live.remove($0) }, alarmExists: { live.contains($0) }, restoreOnInit: false)
+        #expect(await service.scheduleEatReminder(after: 0.02, carbs: 45, bolusAmount: 2))
+        let oldPlan = try #require(service.pendingReminder)
+        let id = try #require(oldPlan.alarmID ?? oldPlan.fallbackPlanID)
+        try await Task.sleep(for: .milliseconds(40))
+        if native { live.remove(id) } // Real AlarmKit Stop deletes an alert-only one-shot.
+        if native { HiroMealAlarmActions.stopped(id: id) }
+        else {
+            let occurrence = UUID(), history = MemoryHistory(), cold = Container()
+            cold.register(AlertHistoryStorage.self) { _ in history }
+            cold.register(Broadcaster.self) { _ in BaseBroadcaster() }
+            let coldManager = BaseTrioAlertManager(resolver: cold) // Empty liveAlerts, as after process death.
+            let original = try #require(spy.issuedAlerts.last)
+            let alert = Alert(identifier: original.identifier, foregroundContent: original.foregroundContent,
+                backgroundContent: original.backgroundContent, trigger: original.trigger,
+                metadata: [HiroAlertJournal.occurrenceKey: .init(occurrence.uuidString), "hiroMealPlan": .init(id.uuidString)])
+            let request = TrioUserNotificationAlertScheduler(notificationCenter: .current()).makeRequest(alert: alert, soundURL: nil, silenced: false)
+            let action = try #require(AlertNotificationSnooze(content: request.content, action: .configuredStop, at: Date()))
+            let decoded = try JSONDecoder().decode(AlertNotificationSnooze.self, from: JSONEncoder().encode(action))
+            #expect(decoded.mealPlanID == id)
+            HiroAlertJournal.shared.issue(JournalAlert(id: occurrence, source: original.identifier.managerIdentifier,
+                kind: original.identifier.alertIdentifier, title: "Eat", body: "", issuedAt: Date()))
+            coldManager.handleWatchSnooze(decoded) // Phone/watch both enter the real validated response handler.
+            #expect(history.acknowledgements == 1)
+        }
+        for _ in 0 ..< 100 {
+            if service.pendingReminder?.fireDate ?? .distantPast > oldPlan.fireDate { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let next = try #require(service.pendingReminder)
+        #expect(next.fireDate > oldPlan.fireDate.addingTimeInterval(50))
+        #expect(next.carbs == 45 && next.bolusAmount == 2)
+        if native { #expect(schedules == 2 && !cancelled.contains(id)) }
+        else {
+            #expect(spy.issuedAlerts.count == 2)
+            #expect(next.fallbackPlanID != oldPlan.fallbackPlanID)
+        }
+        let newest = next.alarmID ?? next.fallbackPlanID
+        HiroMealAlarmActions.stopped(id: id)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect((service.pendingReminder?.alarmID ?? service.pendingReminder?.fallbackPlanID) == newest)
+        service.cancelPendingReminders()
+        #expect(service.pendingReminder == nil)
+    }
+    @available(iOS 26.0, *) @MainActor @Test("deleted one-shot meal alarm can repeat after system Stop without cancelling a missing ID")
+    func nativeRepeatAfterStop() async throws { try await repeatFixture(native: true) }
+
+    @available(iOS 26.0, *) @MainActor @Test("notification fallback meal Stop repeats only the exact pending plan")
+    func fallbackRepeatAfterStop() async throws { try await repeatFixture(native: false) }
+
 }

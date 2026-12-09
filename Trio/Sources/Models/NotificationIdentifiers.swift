@@ -68,6 +68,7 @@ struct AlertNotificationSnooze: Codable {
     static let messageKey = "watchAlertSnooze"
     let managerIdentifier: String
     let alertIdentifier: String
+    let mealPlanID: UUID?
     private let occurrence: UUID
     private let action: NotificationResponseAction
     private let requestedAt: Date
@@ -80,6 +81,7 @@ struct AlertNotificationSnooze: Codable {
         managerIdentifier = manager
         alertIdentifier = slug
         occurrence = id
+        mealPlanID = (content.userInfo["hiroMealPlan"] as? String).flatMap(UUID.init(uuidString:))
         let category = NotificationCategoryIdentifier.alert(isCritical: content.interruptionLevel == .critical, slug: slug, managerIdentifier: manager)
         self.action = action == .configuredStop ? action : (category != .trioAlert ? .snooze15 : action)
         requestedAt = date

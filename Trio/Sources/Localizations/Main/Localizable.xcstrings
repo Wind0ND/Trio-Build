@@ -1,6 +1,28 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes by default. Duration and reminder intervals can be changed in Alarm settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授权后使用系统闹钟提醒极速变化。停止后默认暂停同方向警报15分钟，可在闹钟设置中修改时长和再次提醒间隔。"
+          }
+        }
+      }
+    },
+    "Stop all alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止全部闹钟"
+          }
+        }
+      }
+    },
     "Stopping either low alarm pauses both. A change in severity does not interrupt the pause. Fresh readings still low after the pause trigger another alarm." : {
       "extractionState" : "manual",
       "localizations" : {

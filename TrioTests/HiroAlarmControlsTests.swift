@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import LoopKit
 import PrivacyKit
 import Testing
@@ -60,4 +61,47 @@ import UserNotifications
         HiroMealAlarmActions.stopped(id: id, at: now.addingTimeInterval(-22000))
         #expect(HiroMealAlarmActions.take(for: id, now: now) == nil)
     }
+    @Test("custom loop repeat survives foreground reconciliation and is cancelled after restart recovery") func loopRepeatOwner() throws {
+        let suite = "loop-repeat." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let anchor = Date(), deadline = anchor.addingTimeInterval(80 * 60)
+        let window = HiroLoopReminderWindow(defaults: defaults)
+        window.beginRecovery(at: anchor)
+        let spy = SpyAlertManager()
+        let monitor = NotLoopingMonitor(loopDates: Empty().eraseToAnyPublisher(), trioAlertManager: spy,
+            window: window, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
+        monitor.alarmPaused(identifier: .init(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w1"), until: deadline)
+        let repeatID = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.repeat")
+        let count = spy.issuedAlerts.count
+        monitor.reconcileReminders(pending: [repeatID.value: deadline,
+            Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive").value: anchor.addingTimeInterval(120 * 60)],
+            journal: [], expectedAnchor: anchor)
+        #expect(spy.issuedAlerts.count == count)
+        let restored = HiroLoopReminderWindow(defaults: defaults)
+        #expect(restored.repeatPlan(lastSuccess: anchor.addingTimeInterval(-3600))?.deadline == deadline)
+        let dates = PassthroughSubject<Date, Never>(), nextSpy = SpyAlertManager()
+        let next = NotLoopingMonitor(loopDates: dates.eraseToAnyPublisher(), trioAlertManager: nextSpy,
+            window: restored, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
+        dates.send(anchor.addingTimeInterval(25 * 60))
+        #expect(nextSpy.retractedIdentifiers.contains(repeatID))
+        #expect(restored.repeatPlan(lastSuccess: anchor.addingTimeInterval(25 * 60)) == nil)
+        #expect(nextSpy.issuedAlerts.count == 6)
+        _ = next
+    }
+
+    @MainActor @Test("global snooze restores the owned loop repeat and shifts a deadline inside the mute window") func loopRepeatGlobalSnooze() {
+        let anchor = Date(), window = HiroLoopReminderWindow(), spy = SpyAlertManager()
+        window.beginRecovery(at: anchor)
+        let monitor = NotLoopingMonitor(loopDates: Empty().eraseToAnyPublisher(), trioAlertManager: spy,
+            window: window, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
+        monitor.alarmPaused(identifier: .init(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w1"), until: anchor.addingTimeInterval(80 * 60))
+        let count = spy.issuedAlerts.count
+        monitor.snoozeDidChange(anchor.addingTimeInterval(30 * 60))
+        #expect(spy.issuedAlerts.count == count + 1)
+        #expect(spy.issuedAlerts.last?.identifier.alertIdentifier == "loop.notActive.repeat")
+        monitor.snoozeDidChange(anchor.addingTimeInterval(90 * 60))
+        #expect(window.repeatPlan(lastSuccess: anchor.addingTimeInterval(-3600))?.deadline == anchor.addingTimeInterval(90 * 60))
+    }
+
 }

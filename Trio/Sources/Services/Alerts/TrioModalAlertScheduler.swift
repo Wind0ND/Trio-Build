@@ -86,7 +86,9 @@ final class TrioModalAlertScheduler: ObservableObject {
         }
         let identifiers = active.map(\.identifier)
         for identifier in identifiers {
-            responder?.requestSnooze(identifier: identifier, duration: duration)
+            let configured = HiroAlarmControls.shared.repeatInterval(manager: identifier.managerIdentifier,
+                identifier: identifier.alertIdentifier, fallback: duration)
+            responder?.requestSnooze(identifier: identifier, duration: configured)
         }
         active.removeAll()
     }
@@ -398,7 +400,7 @@ struct TrioAlertModifier: ViewModifier {
                 scheduler.snoozeAll(duration: BaseTrioAlertManager.quickSnooze)
             } label: {
                 HStack(spacing: 4) {
-                    Text(String(localized: "Snooze all (15 min)"))
+                    Text(String(localized: "Stop all alarms"))
                         .font(.footnote.weight(.semibold))
                     Image(systemName: "moon.zzz.fill")
                         .font(.footnote)

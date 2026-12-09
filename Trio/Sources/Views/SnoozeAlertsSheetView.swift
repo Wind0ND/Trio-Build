@@ -40,7 +40,7 @@ struct SnoozeAlertsSheetView: View {
                 Section(footer: Text(
                     "Pick a duration to mute every Trio alarm. Critical alerts (e.g. occlusion, urgent low) still pierce the snooze."
                 )) {
-                    ForEach(NotificationResponseAction.allCases, id: \.self) { action in
+                    ForEach(NotificationResponseAction.allCases.filter { $0 != .configuredStop }, id: \.self) { action in
                         Button {
                             applySnooze(action.duration)
                         } label: {

@@ -729,7 +729,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             critical = (level ?? .critical) == .critical
         }
         guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date()) else { return }
-        requestSnooze(identifier: id, until: until, allowGlobalFallback: allowGlobalFallback)
+        requestSnooze(identifier: id, until: until, allowGlobalFallback: allowGlobalFallback, mealPlanID: request.mealPlanID)
     }
 
     static func latestOpenOccurrence(for id: Alert.Identifier, in rows: [JournalAlert]) -> UUID? {
@@ -913,12 +913,13 @@ extension BaseTrioAlertManager: TrioModalAlertResponder, TrioUserNotificationAle
         requestSnooze(identifier: identifier, until: until, allowGlobalFallback: true)
     }
 
-    private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date, allowGlobalFallback: Bool) {
+    private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date, allowGlobalFallback: Bool, mealPlanID: UUID? = nil) {
         if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
                                                  alertIdentifier: identifier.alertIdentifier) {
             acknowledge(identifier: identifier, lowPauseUntil: untilDate)
             return
         }
+        let mealPlan = mealPlanID ?? occurrenceLock.perform { (liveAlerts[identifier]?.metadata?["hiroMealPlan"]?.wrapped as? String).flatMap(UUID.init(uuidString:)) }
         let custom = HiroAlarmControls.shared.customRepeat(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) != nil
         if custom { HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier,
             identifier: identifier.alertIdentifier, now: Date(), until: untilDate) }
@@ -930,6 +931,7 @@ extension BaseTrioAlertManager: TrioModalAlertResponder, TrioUserNotificationAle
                 observer.snoozeGlucoseType(glucoseType, until: untilDate)
             }
         } else if custom {
+            if identifier == .mealTimeReminderEat, let mealPlan { HiroMealAlarmActions.stopped(id: mealPlan) }
             if HiroAlarmControls.family(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) == .loop {
                 broadcaster.notify(HiroAlarmPauseObserver.self, on: .main) { $0.alarmPaused(identifier: identifier, until: untilDate) }
             }

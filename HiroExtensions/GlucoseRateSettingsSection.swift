@@ -18,7 +18,7 @@ struct HiroGlucoseRateSettingsSection: View {
             }.disabled(!fallEnabled)
             Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Text("Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes. Existing low-glucose alarm rules remain separate.")
+            Text("Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes by default. Duration and reminder intervals can be changed in Alarm settings.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onChange(of: riseEnabled) { _, _ in changed() }
