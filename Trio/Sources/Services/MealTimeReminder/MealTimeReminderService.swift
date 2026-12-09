@@ -225,7 +225,8 @@ protocol MealTimeReminderService: AnyObject {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, self.pendingReminder == reminder else { return }
-                if HiroAlarmControls.shared.customRepeat(manager: Self.alertIdentifier.managerIdentifier,
+                // An alert-only system alarm still needs its ID after it starts ringing.
+                if reminder.alarmID == nil && HiroAlarmControls.shared.customRepeat(manager: Self.alertIdentifier.managerIdentifier,
                     identifier: Self.alertIdentifier.alertIdentifier) == nil { self.setPendingReminder(nil) }
             }
         }
@@ -276,7 +277,18 @@ protocol MealTimeReminderService: AnyObject {
               let reminder = try? JSONDecoder().decode(PendingMealTimeReminder.self, from: data)
         else { return }
 
-        guard reminder.fireDate > Date() || (HiroAlarmControls.shared.customRepeat(
+        var systemStillOwnsAlarm = false
+        #if canImport(AlarmKit)
+            if #available(iOS 26, *), let id = reminder.alarmID {
+                // A read failure does not prove that the system removed our alarm.
+                do { systemStillOwnsAlarm = try AlarmManager.shared.alarms.contains { $0.id == id } }
+                catch {
+                    systemStillOwnsAlarm = true
+                    warning(.bolus, "Could not verify the restored meal alarm", error: error)
+                }
+            }
+        #endif
+        guard reminder.fireDate > Date() || systemStillOwnsAlarm || (HiroAlarmControls.shared.customRepeat(
             manager: Self.alertIdentifier.managerIdentifier, identifier: Self.alertIdentifier.alertIdentifier) != nil &&
             Date().timeIntervalSince(reminder.fireDate) < 360 * 60) else {
             UserDefaults.standard.removeObject(forKey: Self.pendingReminderDefaultsKey)
@@ -307,6 +319,7 @@ protocol MealTimeReminderService: AnyObject {
             bolusAmount: Decimal
         ) async -> UUID? {
             let manager = AlarmManager.shared
+            let fireDate = Date().addingTimeInterval(leadTime)
 
             var authorization = manager.authorizationState
             if authorization == .notDetermined {
@@ -317,6 +330,7 @@ protocol MealTimeReminderService: AnyObject {
                 return nil
             }
 
+            guard fireDate > Date() else { return nil }
             let privateDisplay = PrivacyPreference.displayEnabled
             let values = HiroMealReminderPrivacy.values(carbs: NSDecimalNumber(decimal: carbs).doubleValue,
                 bolusAmount: NSDecimalNumber(decimal: bolusAmount).doubleValue, privateDisplay: privateDisplay)
@@ -335,7 +349,7 @@ protocol MealTimeReminderService: AnyObject {
 
             // An alert-only fixed schedule keeps the waiting timer off the Dynamic Island.
             let configuration = AlarmManager.AlarmConfiguration<MealTimeReminderMetadata>.alarm(
-                schedule: .fixed(Date().addingTimeInterval(leadTime)),
+                schedule: .fixed(fireDate),
                 attributes: attributes,
                 stopIntent: StopMealReminderIntent(id: alarmID),
                 secondaryIntent: OpenAlertHistoryIntent(occurrence: alarmID.uuidString),

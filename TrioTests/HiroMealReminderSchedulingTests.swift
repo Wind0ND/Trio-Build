@@ -150,4 +150,28 @@ import Testing
     @available(iOS 26.0, *) @MainActor @Test("notification fallback meal Stop repeats only the exact pending plan")
     func fallbackRepeatAfterStop() async throws { try await repeatFixture(native: false) }
 
+    @available(iOS 26.0, *) @MainActor @Test("one-shot meal retains cancellation ownership after firing and Stop does not repeat by default") func defaultOneShotOwnership() async throws {
+        let key = HiroAlarmControls.key(.meal, "repeatMinutes"), defaults = UserDefaults.standard
+        let old = defaults.object(forKey: key)
+        defaults.removeObject(forKey: key)
+        defer {
+            if let old { defaults.set(old, forKey: key) } else { defaults.removeObject(forKey: key) }
+            defaults.removeObject(forKey: HiroMealAlarmActions.key)
+        }
+        let container = Container(), spy = SpyAlertManager(), id = UUID()
+        var schedules = 0
+        container.register(TrioAlertManager.self) { _ in spy }
+        let service = BaseMealTimeReminderService(resolver: container,
+            alarmScheduler: { _, _, _ in schedules += 1; return id }, alarmCanceller: { _ in }, restoreOnInit: false)
+        #expect(await service.scheduleEatReminder(after: 0.02, carbs: 30, bolusAmount: 1))
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(service.pendingReminder?.alarmID == id)
+        HiroMealAlarmActions.stopped(id: id)
+        for _ in 0 ..< 100 {
+            if service.pendingReminder == nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(service.pendingReminder == nil && schedules == 1)
+    }
+
 }
