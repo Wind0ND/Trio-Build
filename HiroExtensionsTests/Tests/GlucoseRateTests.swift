@@ -19,6 +19,15 @@ import Testing
         #expect(signal.direction == .rise)
         #expect(abs(signal.rateMgDLPerMinute - 3.6) < 0.000_001)
     }
+    @Test("minute samples are never throttled by a nominal five-minute driver cadence") func nominalCadence() throws {
+        var policy = HiroGlucoseRatePolicy()
+        var signal: HiroGlucoseRatePolicy.Signal?
+        for (i,value) in [6.8,6.9,7.2,7.4].enumerated() {
+            let at = now.addingTimeInterval(Double(i)*60)
+            signal = policy.ingest(.init(date: at,mgDL: value*18),source: "a",now: at,expectedInterval: 300)?.signal
+        }
+        #expect(try #require(signal).direction == .rise)
+    }
     @Test("rapid fall uses the same actual time window") func fall() throws {
         #expect(try #require(replay([7.4, 7.3, 7.0, 6.8])).direction == .fall)
     }

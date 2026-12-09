@@ -13,7 +13,12 @@ struct HiroGlucoseRatePolicy {
 
     mutating func ingest(_ sample: Sample, source: String, now: Date, expectedInterval: TimeInterval = 60,
                          riseThreshold: Double = 3.6, fallThreshold: Double = 3.6) -> Update? {
-        let cadence = expectedInterval.isFinite && expectedInterval > 0 ? max(45, expectedInterval) : 60
+        let declaredCadence = expectedInterval.isFinite && expectedInterval > 0 ? max(45, expectedInterval) : 60
+        let observedCadence = owner == source ? zip(samples, samples.dropFirst()).map {
+            $1.date.timeIntervalSince($0.date)
+        }.min() : nil
+        // A driver's nominal five-minute cadence must never throttle real minute samples.
+        let cadence = min(declaredCadence, observedCadence ?? declaredCadence)
         let maxGap = cadence * 1.5
         guard sample.mgDL.isFinite, sample.mgDL > 0,
               sample.date <= now, now.timeIntervalSince(sample.date) <= maxGap else { return nil }
@@ -23,7 +28,7 @@ struct HiroGlucoseRatePolicy {
             guard interval > 0 else { return nil }
             if interval > maxGap { samples = [] }
             // Packet bursts and duplicate timestamps cannot create extra minute evidence.
-            else if interval < cadence * 0.5 { return nil }
+            else if interval < 30 { return nil }
         }
         samples.append(sample); samples = Array(samples.suffix(4)); lastProcessedAt = sample.date
         guard samples.count == 4 else { return Update(signal: nil) }
