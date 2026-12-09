@@ -848,8 +848,10 @@ extension Home.RootView {
     }
 
     /// Bottom-anchored fixed zone: adjustment/bolus panel above the stats banner.
-    @ViewBuilder func bottomControls() -> some View {
-        VStack(spacing: HomeLayout.bottomZonePadding) {
+    @ViewBuilder func bottomControls(recentAlertHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            HiroRecentAlertRow().frame(height: recentAlertHeight)
+            VStack(spacing: HomeLayout.bottomZonePadding) {
             Group {
                 if let progress = state.bolusProgress {
                     bolusView(progress)
@@ -863,6 +865,7 @@ extension Home.RootView {
             multiUsePanel()
                 .frame(height: HomeLayout.statsBannerHeight)
         }
-        .padding(.vertical, HomeLayout.bottomZonePadding)
+            .padding(.vertical, HomeLayout.bottomZonePadding)
+        }
     }
 }

@@ -1,6 +1,182 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes. Existing low-glucose alarm rules remain separate.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes. Existing low-glucose alarm rules remain separate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权后使用系统闹钟提醒极速变化。停止后暂停同方向警报15分钟；原有低血糖闹钟继续按其规则运行。"
+          }
+        }
+      }
+    },
+    "Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阈值单位为 mmol/L/分钟。分钟采样使用约三分钟内的四个原始读数，至少两段及整体平均速度达到阈值才报警。较慢的传感器按实际采样间隔计算；不将单点跳动、旧数据或缺失数据推算成趋势。"
+          }
+        }
+      }
+    },
+    "mg/dL/min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mg/dL/min"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mg/dL/分钟"
+          }
+        }
+      }
+    },
+    "mmol/L/min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mmol/L/min"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mmol/L/分钟"
+          }
+        }
+      }
+    },
+    "Rate %1$@ %2$@. Glucose %3$@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate %1$@ %2$@. Glucose %3$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "速度 %1$@ %2$@，血糖 %3$@。"
+          }
+        }
+      }
+    },
+    "No recent alert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recent alert"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无近期警报"
+          }
+        }
+      }
+    },
+    "Fall threshold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fall threshold"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下降速率阈值"
+          }
+        }
+      }
+    },
+    "Rise threshold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rise threshold"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上升速率阈值"
+          }
+        }
+      }
+    },
+    "Rapid glucose changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapid glucose changes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "血糖极速变化"
+          }
+        }
+      }
+    },
+    "Glucose Falling Fast": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glucose Falling Fast"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "血糖极速下降"
+          }
+        }
+      }
+    },
+    "Glucose Rising Fast": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glucose Rising Fast"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "血糖极速上升"
+          }
+        }
+      }
+    },
     "Reconnecting and verifying pump delivery…": {
       "localizations": {
         "en": {

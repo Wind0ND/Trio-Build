@@ -176,7 +176,7 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
 }
 
 public enum PrivacyGlucoseAlarm: String, CaseIterable, Sendable {
-    case urgentLow, low, forecastedLow, high, carbsRequired
+    case urgentLow, low, forecastedLow, high, carbsRequired, rapidRise, rapidFall
 
     public init?(identifier: String) {
         let parts = identifier.split(separator: ".")
@@ -187,8 +187,8 @@ public enum PrivacyGlucoseAlarm: String, CaseIterable, Sendable {
     public var color: PrivacyColor {
         switch self {
         case .urgentLow: return PrivacyColor.palette[0]
-        case .low, .forecastedLow, .carbsRequired: return PrivacyColor.palette[1]
-        case .high: return PrivacyColor.palette[5]
+        case .low, .forecastedLow, .carbsRequired, .rapidFall: return PrivacyColor.palette[1]
+        case .high, .rapidRise: return PrivacyColor.palette[5]
         }
     }
 }

@@ -49,6 +49,9 @@ final class HiroAlertJournal: @unchecked Sendable {
             }
         }
     }
+    func systemScheduled(id: UUID, at date: Date = Date()) {
+        update { $0.markSystemScheduled(id: id, at: date) }
+    }
     func triggered(id: UUID, at date: Date = Date(), delivered: Bool = false) {
         update {
             if $0.markTriggered(id: id, at: date, delivered: delivered) {

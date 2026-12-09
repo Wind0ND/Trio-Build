@@ -74,12 +74,18 @@ extension Home {
             }
         }
 
+        private func recentAlertHeight(_ geo: GeometryProxy) -> CGFloat {
+            CGFloat(HiroCompactChartPolicy.recentRowHeight(
+                availableChart: Double(geo.size.height - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - HomeLayout.bottomZoneHeight),
+                minimumChart: Double(HomeLayout.chartMinHeight)))
+        }
+
         @ViewBuilder func mainChart(geo: GeometryProxy) -> some View {
             // the chart is the only flexible zone: it takes what the fixed slots leave over
             let chartHeight = max(
                 geo.size.height - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - HomeLayout.bottomZoneHeight,
                 HomeLayout.chartMinHeight
-            )
+            ) - recentAlertHeight(geo)
             ZStack {
                 MainChartView(
                     geo: geo,
@@ -235,7 +241,7 @@ extension Home {
             .overlay(alignment: .top) { pullToRefreshIndicator }
             // safe-area anchor: the tab bar can never cover the bottom controls
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomControls()
+                bottomControls(recentAlertHeight: recentAlertHeight(geo))
             }
             .background(appState.trioBackgroundColor(for: colorScheme))
             .onReceive(

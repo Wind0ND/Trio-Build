@@ -89,6 +89,14 @@ enum PrivacyNotificationLifecycle {
         }
     }
 
+    /// Remove only the backup revision confirmed by this system alarm attempt.
+    static func removeBackup(identifier: String, revision: UInt64, center: UNUserNotificationCenter) {
+        mutations.serialized {
+            guard generations[identifier, default: 0] == revision, !cancelled.contains(identifier) else { return }
+            cancel([identifier], center: center)
+        }
+    }
+
     /// Hand sound to the confirmed AlarmKit alarm without moving the visible
     /// notification's deadline or reviving a retracted/replaced occurrence.
     static func silencePending(identifier: String, occurrence: String, revision: UInt64,

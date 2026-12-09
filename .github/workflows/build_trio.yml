@@ -334,6 +334,9 @@ jobs:
           grep -F 'only a confirmed active manual bolus uses the manual bolus alert' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'confirmation notifications use an absolute OS deadline' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'DeviceCheck error two is invalid input and can renew a telemetry assertion' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'original minute callbacks alert before selected-store cadence and acknowledge pauses only that direction' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'rate alarms hide names values and speed externally but reveal after viewing unlock' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'foreground replay never restores a banner for the same system-owned occurrence' "$evidence/xcodebuild.log" > /dev/null
           echo "Verified the focused App tests for $TESTED_SOURCE_SHA"
 
       - name: Fastlane upload to TestFlight

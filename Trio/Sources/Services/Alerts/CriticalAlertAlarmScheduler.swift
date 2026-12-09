@@ -62,6 +62,21 @@ final class CriticalAlertAlarmScheduler {
             return false
         #endif
     }
+    private var observations: Task<Void, Never>?
+    init() {
+        #if canImport(AlarmKit)
+            if #available(iOS 26, *) {
+                observations = Task {
+                    for await alarms in AlarmManager.shared.alarmUpdates {
+                        guard !Task.isCancelled else { return }
+                        HiroSystemAlarmObservation.observe(alertingIDs: Set(alarms.filter { $0.state == .alerting }.map(\.id)))
+                    }
+                }
+            }
+        #endif
+    }
+    deinit { observations?.cancel() }
+
     private var pendingSchedules: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
     private var burstStops: [UUID: Task<Void, Never>] = [:]
     /// The AlarmKit alarm ID for an alert, derived from the alert identifier so
@@ -129,7 +144,7 @@ final class CriticalAlertAlarmScheduler {
                     stopButton: stopButton
                 )
             )
-            let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: TrioPrivacyAlert.kind(alert)?.color.swiftUIColor ?? .red)
+            let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: TrioPrivacyAlert.kind(alert, enabled: true)?.color.swiftUIColor ?? .red)
 
             // Alert-only (no countdownDuration) so no Widget Extension / Live
             // Activity is required. `AlertSound.named` resolves the same way
@@ -305,6 +320,7 @@ final class CriticalAlertAlarmScheduler {
                await HiroBasalPulseAlarms.shared.stopped(identifier) {
                 return .result()
             }
+            HiroSystemAlarmObservation.stopped(identifier: identifier, occurrence: occurrence)
             await CriticalAlertAcknowledgementBridge.shared.acknowledge(
                 identifier, occurrence: occurrence
             )

@@ -273,7 +273,10 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
             sensorStateLog.startSensor(startedAt: startedAt)
             return true
         }
-        if changed { removeCalibrations() }
+        if changed {
+            removeCalibrations()
+            HiroRapidGlucoseAlarms.shared.reset()
+        }
     }
 
     static func ownsPluginCallback(
@@ -403,6 +406,12 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         if glucose.contains(where: \.isSimulated),
            let pump = deviceDataManager.pumpManager, !(pump is MockPumpManager) { return false }
         let newGlucose = overcalibrate(entries: glucose.filter { $0.sgv != nil })
+        // Alarm-only raw cadence, before persistence frequency selection and smoothing.
+        sourceChangeLock.perform {
+            guard isAuthorized() else { return }
+            HiroRapidGlucoseAlarms.shared.consume(newGlucose, source: sourceID ?? freshnessSourceID,
+                units: settingsManager.settings.units, expectedInterval: cgmManager?.expectedGlucoseSampleInterval)
+        }
         var backgroundTaskID = startBackgroundTask(withName: "Glucose Store and Heartbeat Decision")
         defer { endBackgroundTaskSafely(&backgroundTaskID, taskName: "Glucose Store and Heartbeat Decision") }
 

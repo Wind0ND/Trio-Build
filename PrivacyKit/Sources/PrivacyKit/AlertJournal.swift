@@ -14,6 +14,7 @@ public struct JournalAlert: Codable, Identifiable, Equatable, Sendable {
     public var triggeredAt: Date?
     public var cancelledAt: Date?
     public var deliveredAt: Date?
+    public var systemScheduledAt: Date?
 
     public init(id: UUID = UUID(), source: String, kind: String, title: String, body: String,
                 issuedAt: Date, scheduledFor: Date? = nil) {
@@ -38,6 +39,14 @@ public struct AlertJournal: Codable, Sendable {
         entries[index].cancelledAt = nil
         return entries[index] != entry
     }
+    /// A scheduling receipt is distinct from observed delivery.
+    public mutating func markSystemScheduled(id: UUID, at date: Date) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].issuedAt <= date,
+              entries[index].acknowledgedAt == nil, entries[index].resolvedAt == nil,
+              entries[index].cancelledAt == nil else { return }
+        entries[index].systemScheduledAt = date
+    }
+
     public func triggeredHistory(now: Date) -> [JournalAlert] {
         recent(now: now).filter { $0.triggeredAt.map { $0 <= now } == true }
     }

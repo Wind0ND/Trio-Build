@@ -20,6 +20,7 @@ jobs:
         run: |
           python3 scripts/check_extension_boundaries.py
           python3 HiroExtensionsTests/run.py
+          swift test --package-path PrivacyKit --filter PrivacyPolicyTests
       - name: Test independent presentation policy
         if: inputs.scope == 'presentation'
         run: |

@@ -1854,6 +1854,14 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"AA2612095500000000020008",
+				"AA2612095500000000020007",
+				"AA2612095500000000020006",
+				"AA2612095500000000020005",
+				"AA2612095500000000020004",
+				"AA2612095500000000020003",
+				"AA2612095500000000020002",
+				"AA2612095500000000020001",
 				"AA2612095400000000020003",
 				"AA2612095400000000020002",
 				"AA2612095400000000020001",
@@ -2877,9 +2885,97 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "AA2612095400000000010003";
 		};
+		"AA2612095500000000010001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "GlucoseRatePolicy.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020001" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010001";
+		};
+		"AA2612095500000000010002" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmHandoff.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010002";
+		};
+		"AA2612095500000000010003" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "CompactChartPolicy.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020003" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010003";
+		};
+		"AA2612095500000000010004" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "GlucoseRateAlarms.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020004" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010004";
+		};
+		"AA2612095500000000010005" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "GlucoseRateSettingsSection.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020005" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010005";
+		};
+		"AA2612095500000000010006" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "RecentAlertRow.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020006" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010006";
+		};
+		"AA2612095500000000010007" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "CompactChartPresentation.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020007" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010007";
+		};
+		"AA2612095500000000010008" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "SystemAlarmObservation.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA2612095500000000020008" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA2612095500000000010008";
+		};
 		"AA9300000000000000000030" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"AA2612095500000000010008",
+				"AA2612095500000000010007",
+				"AA2612095500000000010006",
+				"AA2612095500000000010005",
+				"AA2612095500000000010004",
+				"AA2612095500000000010003",
+				"AA2612095500000000010002",
+				"AA2612095500000000010001",
 				"AA2612095400000000010003",
 				"AA2612095400000000010002",
 				"AA2612095400000000010001",

@@ -10,7 +10,7 @@ HIRO_FILES = ['GlucoseAlertCoordinatorTests.swift', 'TrioAlertCategoryTests.swif
               'OpenAPSSwiftTests/BasalOnlyDosingModeTests.swift', 'Logging/LogExportTests.swift',
               'HiroMealReminderSchedulingTests.swift', 'HiroMealReminderPrivacyTests.swift',
               'NotLoopingMonitorTests.swift', 'HiroDeliveryConfirmationTests.swift',
-              'HiroTelemetryRecoveryTests.swift', 'TelemetrySendGateTests.swift']
+              'HiroTelemetryRecoveryTests.swift', 'TelemetrySendGateTests.swift', 'HiroRapidGlucoseTests.swift']
 
 
 def prepare(project, include_alerts=False):

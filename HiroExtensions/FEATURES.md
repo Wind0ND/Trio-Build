@@ -27,6 +27,11 @@
 | 泵输注结果核实窗口（固定最多10秒） | HiroExtensions/DeliveryConfirmationWindow.swift、PumpDeliveryConfirmation.swift | 自动核实，无新增开关 | APS不确定错误、警报持久化与当前泵已完成的同步确认；不重发指令，不延后硬件故障 |
 | 遥测App Attest失效凭据单次恢复 | HiroExtensions/AttestationRecovery.swift、TelemetryAttestor | 原遥测设置 | 仅TelemetryAttest命名空间；保留403拒绝及原失败退避 |
 
+| 分钟极速升降闹钟及独立阈值/暂停 | HiroExtensions/GlucoseRatePolicy.swift、GlucoseRateAlarms.swift、GlucoseRateSettingsSection.swift | 血糖闹钟 | FetchGlucoseManager频率过滤前的有效当前源数据；不改变持久化、闭环或给药 |
+| 闹钟接管后通知/横幅去重及前台重放保护 | HiroExtensions/AlarmHandoff.swift、SystemAlarmObservation.swift；PrivacyKit的既有日志新增可选系统安排回执 | 自动呈现 | TrioAlertManager、AlarmKit及通知generation；成功回执不同于实际触发证据 |
+| 首页最近已触发警报及紧凑线性图表 | HiroExtensions/RecentAlertRow.swift、CompactChartPolicy.swift、CompactChartPresentation.swift | 首页；记录入口沿用警报记录 | Home仅分配空间与传参；已停止/恢复内容保留，后台/查看锁遮挡，当前窗口超高数据自动扩容 |
+| 极速警报隐私映射 | PrivacyKit/PrivacyPolicy.swift | 隐私保护 | 复用原中性文字、颜色及查看锁；不复制隐私实现 |
+
 ## 同步上游时
 
 1. 保留以上模块及原持久化键；自有实现继续在所属目录维护。
