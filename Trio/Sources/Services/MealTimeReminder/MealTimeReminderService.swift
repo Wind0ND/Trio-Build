@@ -263,6 +263,8 @@ protocol MealTimeReminderService: AnyObject {
                     try AlarmManager.shared.stop(id: id)
                     HiroAlertJournal.shared.triggered(id: id)
                     if let pending = self.pendingReminder, pending.alarmID == id {
+                        // The completed timer must not cancel its own replacement schedule.
+                        self.ringTask = nil
                         await self.repeatMeal(pending, stoppedAt: Date())
                     }
                 } catch { warning(.bolus, "Timed meal alarm stop failed", error: error) }
