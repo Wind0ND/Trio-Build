@@ -24,3 +24,5 @@ New HiroExtensions/GlucoseRatePolicy.swift (pure samples/rate), GlucoseRateAlarm
 
 ## Baseline / rulings
 Clean isolated C:/Users/Administrator/.codex/worktrees/hiro55-rate-alarms/repo branch release/hiro55-rate-alarms-20261209 atadfc941c2. Deployed54 source562876843; its21native+110App/0fail/0skip proof retained, no unchanged baseline rerun. Windows has no Xcode; use existing MacCI. No implementer agents, one final reviewer per skill. Existing120/128h lifecycle, 3min minimumloop, calculation/smoothing and source validity are unchanged.
+
+Ruling: reserve32pt on compact screens (44pt on roomy ones) and share the original chart budget; keeping a10pt row would make it unreadable. The glucose pane minimum shrinks by that row only, so total dashboard height does not increase. Revised native budget expectations accordingly. RED31tests/11issues run48249061962 job148114647471 confirmed actual failures before implementation.

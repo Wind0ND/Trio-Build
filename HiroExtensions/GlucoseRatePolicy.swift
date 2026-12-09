@@ -1,12 +1,43 @@
 import Foundation
 
+/// Alarm-only stream. Never writes the selected glucose store or requests a loop.
 struct HiroGlucoseRatePolicy {
     enum Direction: String, Codable, CaseIterable { case rise, fall }
     struct Sample: Equatable { let date: Date; let mgDL: Double }
     struct Signal: Equatable { let direction: Direction; let rateMgDLPerMinute: Double; let sample: Sample }
     struct Update { let signal: Signal? }
+    private var samples: [Sample] = []
+    private var owner: String?
     private(set) var lastProcessedAt: Date?
-    mutating func reset() { lastProcessedAt = nil }
+    mutating func reset() { samples = []; owner = nil; lastProcessedAt = nil }
+
     mutating func ingest(_ sample: Sample, source: String, now: Date, expectedInterval: TimeInterval = 60,
-                         riseThreshold: Double = 3.6, fallThreshold: Double = 3.6) -> Update? { nil }
+                         riseThreshold: Double = 3.6, fallThreshold: Double = 3.6) -> Update? {
+        let cadence = expectedInterval.isFinite && expectedInterval > 0 ? max(45, expectedInterval) : 60
+        let maxGap = cadence * 1.5
+        guard sample.mgDL.isFinite, sample.mgDL > 0,
+              sample.date <= now, now.timeIntervalSince(sample.date) <= maxGap else { return nil }
+        if owner != source { reset(); owner = source }
+        if let previous = samples.last {
+            let interval = sample.date.timeIntervalSince(previous.date)
+            guard interval > 0 else { return nil }
+            if interval > maxGap { samples = [] }
+            // Packet bursts and duplicate timestamps cannot create extra minute evidence.
+            else if interval < cadence * 0.5 { return nil }
+        }
+        samples.append(sample); samples = Array(samples.suffix(4)); lastProcessedAt = sample.date
+        guard samples.count == 4 else { return Update(signal: nil) }
+        let rates = zip(samples, samples.dropFirst()).map {
+            ($1.mgDL - $0.mgDL) / ($1.date.timeIntervalSince($0.date) / 60)
+        }
+        let mean = (sample.mgDL - samples[0].mgDL) / (sample.date.timeIntervalSince(samples[0].date) / 60)
+        // Tolerance only absorbs floating point representation at an exact threshold.
+        let epsilon = 1e-9
+        let rise = riseThreshold > 0 && mean + epsilon >= riseThreshold && rates.last! > 0
+            && rates.filter { $0 + epsilon >= riseThreshold }.count >= 2
+        let fall = fallThreshold > 0 && -mean + epsilon >= fallThreshold && rates.last! < 0
+            && rates.filter { -$0 + epsilon >= fallThreshold }.count >= 2
+        let direction: Direction? = rise ? .rise : (fall ? .fall : nil)
+        return Update(signal: direction.map { Signal(direction: $0, rateMgDLPerMinute: mean, sample: sample) })
+    }
 }

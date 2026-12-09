@@ -75,7 +75,7 @@ import Testing
     }
     @Test("recent alert row fits the small screen chart budget") func rowBudget() {
         #expect(HiroCompactChartPolicy.recentRowHeight(availableChart: 400, minimumChart: 130) == 44)
-        #expect(HiroCompactChartPolicy.recentRowHeight(availableChart: 140, minimumChart: 130) == 10)
-        #expect(HiroCompactChartPolicy.recentRowHeight(availableChart: 100, minimumChart: 130) == 0)
+        #expect(HiroCompactChartPolicy.recentRowHeight(availableChart: 140, minimumChart: 130) == 32)
+        #expect(HiroCompactChartPolicy.recentRowHeight(availableChart: 100, minimumChart: 130) == 32)
     }
 }
