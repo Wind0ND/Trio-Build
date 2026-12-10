@@ -2,7 +2,7 @@
 
 用户明确要求（2026-11-30）：自有功能独立维护；同步上游不能覆盖或悄悄改变自有功能。保留真实 upstream 合并历史，不把定制分支整体替换为官方目录，也不另抄一套官方治疗配置实现。
 
-2026-12-04补充：已有及新增定制功能统一登记于 `HiroExtensions/FEATURES.md`，扩展菜单/搜索由 `HiroExtensions/FeatureCatalog.swift` 维护；所有者仍为各独立模块，宿主只保留必要接入。新增实际低血糖持续响铃及共享15分钟暂停规则由 `HiroExtensions/LowGlucoseAlarmPolicy.swift` 独立维护。同步前后须核对扩展路由、工程成员及相应回归，不通过复制上游功能或搬走原生日常设备操作来伪造独立。
+2026-12-04补充：已有及新增定制功能统一登记于 `HiroExtensions/FEATURES.md`，扩展菜单/搜索由 `HiroExtensions/FeatureCatalog.swift` 维护；所有者仍为各独立模块，宿主只保留必要接入。新增实际低血糖持续响铃及共享暂停规则（默认15分钟，56支持自定义）由 `HiroExtensions/LowGlucoseAlarmPolicy.swift` 独立维护。同步前后须核对扩展路由、工程成员及相应回归，不通过复制上游功能或搬走原生日常设备操作来伪造独立。
 
 当前官方同步点：nightscout/Trio dev `4df4e806bda36f76cc9c6ea716506e4864d4a72f`（1.0.2.100）；同步前 hiro42：`56425e0df065fbaa3fb2734644276766234b0375`。
 
@@ -21,3 +21,5 @@
 2026-12-01 CGM流程移植：微泰原生激活与附近发现继续归AiDEXKit及宿主AiDEX目录；硅基完整实现独立归HiroSibionicsKit（MIT来源JetFoxy/SibionicsKit 50ec3eaf，保留NOTICE和Vendor算法原始声明），原SiBionicsKit探测包保留，不受大小写重名影响。欧态只扩展自有激活流程，协议事实独立实现，不复制GPL参考驱动。CGM数据仍统一进入现有PluginSource/FetchGlucoseManager/GlucoseStorage；本轮不修改过滤、平滑、闭环节奏或泵保护。用户明确这轮先小验证发真机，完整回归在反馈之后，不把小验证写成完整验收。
 
 GS1软件延期选择仍由HiroSibionicsKit独立维护；旧45/46的较长会话窗口并非一个默认关闭的选项，不得将新开关描述成已验证的设备寿命写入或回读。脉冲历史来源归MedtrumLifecycleKit，宿主仅接入来源与显示元数据；旧版本未保存该来源，无法可靠追溯的旧记录保留原色，不能按短时长、速率或当前模式猜测补标。
+
+2026-12-10 BUILD56：所有闹钟时间覆盖、共享低值暂停和前台横幅显示由HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift维护。查看/通知正文统一原警报记录，Stop不导航；餐时原生与备用停止保持计划身份，闭环提醒持久计划仍由原窗口所有者维护。普通通知系统声音不受自定义时长控制。上游合并须保留新Stop与旧序列化动作兼容、隐私保护及原始首次保护截止，不把阶段流水的旧状态当当前发布状态。56源码81799cc，文档收口与应用发布分开；详见F:/Codex/projects/Trio-hiro/HANDOVER.md。

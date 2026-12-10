@@ -13,7 +13,9 @@ Contracts:
 - Notification defaulttap/Open intent navigate only. Stop keeps generation/occurrence validation and does not navigate. Navigation buffers coldstart without constructing the APS graph; record focus is optional, not a new detail page. Background/view-lock renders no original content.
 - Disabling frontend banners hides both app banners and UNforeground.banner while preserving timers, audio, OSbackup delivery, original journal and quiet acknowledgement actions.
 
-- [ ] Add minimal Foundation scaffolds and meaningful native RED for mapping, inheritance, custom ring/pause, keyed stale/expired cooldowns, shared-low custom limits and banner-only display policy.
-- [ ] Implement policy/settings, actual alarm/audio/guard/meal adapters and per-source interval hooks with defaults compatible. Add new Stop action while retaining old serialized actions, safe history/Open routing and focused row UI.
-- [ ] Actual nativeGREEN + affected privacy checks; focused actual App test/positive counts and exact real PBX/resources. One final scoped reviewer, fix substantive findings.
-- [ ] Single signed archive/upload gated on exact App source, actual executable bundle versions, receipt/AppleVALID/originalTrioInternal/notes readback. Preserve worktree and update maintenance/verification records. Phone acceptance deferred.
+- [x] Add minimal Foundation scaffolds and meaningful native RED for mapping, inheritance, custom ring/pause, keyed stale/expired cooldowns, shared-low custom limits and banner-only display policy.
+- [x] Implement policy/settings, actual alarm/audio/guard/meal adapters and per-source interval hooks with defaults compatible. Add new Stop action while retaining old serialized actions, safe history/Open routing and focused row UI.
+- [x] Actual nativeGREEN + affected privacy checks; focused actual App test/positive counts and exact real PBX/resources. One final scoped reviewer, fix substantive findings.
+- [x] Single signed archive/upload gated on exact App source, actual executable bundle versions, receipt/AppleVALID/originalTrioInternal/notes readback. Preserve worktree and update maintenance/verification records. Phone acceptance deferred.
+
+Delivered hiro 1.0.2(56): source81799cc91f953104ce2987fdfe09d34df30f3033; App48395739728 actual144/0fail/0skip, native48379081127 actual41+13 privacy passed (unchanged owning inputs), archive48396089746 success with43 executable bundles. Apple f98becb7-ed3b-42ab-85bf-406d5578ae50 VALID/IN_BETA_TESTING in original Trio Internal, notes/autoNotify read back. Phone acceptance pending. Documentation-only handoff does not change deployed source. Canonical records: F:/Codex/projects/Trio-hiro/HANDOVER.md and work/session-20261202-build56/hiro56-release-verification.json.

@@ -6,7 +6,7 @@
 
 | 定制功能 | 独立所有者 | 扩展入口 | 宿主必要接入 |
 | --- | --- | --- | --- |
-| 低血糖持续闹钟、两级共享15分钟暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 血糖闹钟 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作；高血糖沿用已有设置 |
+| 低血糖持续闹钟、两级共享暂停（默认15分钟，可配置） | HiroExtensions/LowGlucoseAlarmPolicy.swift | 血糖闹钟 / 闹钟设置 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作；高血糖沿用已有设置 |
 | 隐私展示、查看锁、波形/参考线/配色 | PrivacyKit/Sources/PrivacyAppKit、PrivacyKit/Sources/PrivacyKit | 隐私保护 | 主页面、通知、实时活动和Widget读取独立偏好/渲染组件 |
 | 后台保护、数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | 生命周期、CGM接收和通知回执 |
 | 24小时警报记录、occurrence与通知导航 | PrivacyKit/Sources/PrivacyKit/AlertJournal*、HiroExtensions/AlertJournal*、AlertHistoryNavigation.swift、NotificationResponseHandoff.swift | 警报记录 | 发出/触发/停止/撤销/确认时保留原始证据 |
