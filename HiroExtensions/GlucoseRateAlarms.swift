@@ -83,18 +83,20 @@ final class HiroRapidGlucoseAlarms {
             fallThreshold: HiroRapidGlucosePreferences.threshold(.fall, defaults: defaults) * 18,
             riseGlucoseMinimum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.rise, defaults: defaults),
             fallGlucoseMaximum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.fall, defaults: defaults)) else { return }
+        let controls = HiroAlarmControls(defaults: defaults)
         for direction in HiroGlucoseRatePolicy.Direction.allCases {
+            let identifier = HiroRapidGlucosePreferences.identifier(direction)
             let pauseDeadline = defaults.object(forKey: HiroRapidGlucosePreferences.pauseKey(direction)) as? Date ?? .distantPast
-            let paused = pauseDeadline > now
+            let paused = pauseDeadline > now || controls.pauseUntil(
+                manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: now) != nil
             let active = update.signal?.direction == direction && !paused
                 && HiroRapidGlucosePreferences.enabled(direction, defaults: defaults)
-            let identifier = HiroRapidGlucosePreferences.identifier(direction)
             if !active {
                 if firing.remove(direction) != nil { retract(identifier) }
                 continue
             }
             let stoppedSinceLastFire = lastFired[direction].map { pauseDeadline > $0 && pauseDeadline <= now } ?? false
-            guard !firing.contains(direction) || stoppedSinceLastFire || HiroAlarmControls(defaults: defaults).repeatDue(
+            guard !firing.contains(direction) || stoppedSinceLastFire || controls.repeatDue(
                 manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, last: lastFired[direction], now: now),
                 let signal = update.signal else { continue }
             firing.insert(direction)

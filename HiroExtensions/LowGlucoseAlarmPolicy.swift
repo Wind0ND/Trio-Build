@@ -1,7 +1,7 @@
 import Foundation
 
 /// Owns the shared acknowledgement window, independently of upstream alarm types.
-/// Stopping or completing a ring writes the deadline; readings never move it.
+/// Only explicit confirmation writes the deadline; readings never move it.
 final class HiroLowGlucoseAlarmPolicy {
     static let shared = HiroLowGlucoseAlarmPolicy()
     static let pauseDuration: TimeInterval = 900

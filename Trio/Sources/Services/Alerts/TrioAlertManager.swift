@@ -576,11 +576,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         acknowledge(identifier: identifier, lowPauseUntil: nil)
     }
 
-    private func acknowledge(identifier: Alert.Identifier, lowPauseUntil: Date?, alarmAlreadyStopped: Bool = false) {
+    private func acknowledge(identifier: Alert.Identifier, lowPauseUntil: Date?, bannerOccurrence: UUID? = nil) {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
-        HiroRapidGlucosePreferences.pause(identifier, now: Date())
-        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+        if bannerOccurrence == nil { HiroRapidGlucosePreferences.pause(identifier, now: Date()) }
+        if bannerOccurrence == nil, HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
                                                  alertIdentifier: identifier.alertIdentifier),
            let type = GlucoseAlertType(slug: identifier.alertIdentifier) {
             let now = Date()
@@ -595,10 +595,14 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 }
             }
         }
-        HiroAlertJournal.shared.acknowledge(source: identifier.managerIdentifier, kind: identifier.alertIdentifier)
+        if let bannerOccurrence {
+            HiroAlertJournal.shared.acknowledge(id: bannerOccurrence)
+        } else {
+            HiroAlertJournal.shared.acknowledge(source: identifier.managerIdentifier, kind: identifier.alertIdentifier)
+        }
         modalScheduler.unschedule(identifier: identifier)
         userNotificationScheduler.unschedule(identifier: identifier)
-        if !alarmAlreadyStopped {
+        if bannerOccurrence == nil {
             Task { @MainActor in
                 stopCriticalAudio(for: identifier)
                 delayedAlarmOccurrences.removeValue(forKey: identifier)
@@ -614,7 +618,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         acknowledgeOnDevice(identifier: identifier)
     }
 
-    @MainActor func stopFromHiroBanner(identifier: Alert.Identifier, occurrence: UUID) {
+    @MainActor func stopFromHiroBanner(identifier: Alert.Identifier, occurrence: UUID, issuedAt: Date?) {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
         let live = liveAlerts[identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
@@ -623,11 +627,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         guard current == occurrence else { return }
 
         let now = Date()
-        HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: now)
+        HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier,
+            now: now, preservingStopAfter: issuedAt)
         stopCriticalAudio(for: identifier)
         delayedAlarmOccurrences.removeValue(forKey: identifier)
         alarmScheduler?.cancelAlarm(for: identifier)
-        acknowledge(identifier: identifier, lowPauseUntil: nil, alarmAlreadyStopped: true)
+        acknowledge(identifier: identifier, lowPauseUntil: nil, bannerOccurrence: occurrence)
     }
 
     @MainActor private func handleAlarmStop(identifier: Alert.Identifier, occurrence: String?) {

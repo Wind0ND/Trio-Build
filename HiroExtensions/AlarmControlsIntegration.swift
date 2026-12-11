@@ -24,8 +24,8 @@ enum HiroMealAlarmActions {
 /// A tap on a live presentation acts on that occurrence only. Opening the
 /// journal from Home or the extensions menu remains a read-only operation.
 @MainActor enum HiroAlertBannerAction {
-    static func open(occurrence: UUID?) async {
-        await open(occurrence: occurrence, navigation: .shared) { await stop($0) }
+    static func open(occurrence: UUID?, presentedIdentifier: Alert.Identifier? = nil) async {
+        await open(occurrence: occurrence, navigation: .shared) { await stop($0, presentedIdentifier: presentedIdentifier) }
     }
 
     static func open(occurrence: UUID?, navigation: HiroAlertHistoryNavigation,
@@ -43,11 +43,12 @@ enum HiroMealAlarmActions {
         return record
     }
 
-    private static func stop(_ occurrence: UUID) async {
-        guard let record = activeRecord(occurrence, in: HiroAlertJournal.shared.recent()) else { return }
-        let identifier = Alert.Identifier(managerIdentifier: record.source, alertIdentifier: record.kind)
+    private static func stop(_ occurrence: UUID, presentedIdentifier: Alert.Identifier?) async {
+        let record = activeRecord(occurrence, in: HiroAlertJournal.shared.recent())
+        let recordedIdentifier = record.map { Alert.Identifier(managerIdentifier: $0.source, alertIdentifier: $0.kind) }
+        guard let identifier = recordedIdentifier ?? presentedIdentifier else { return }
         #if canImport(AlarmKit)
-        if #available(iOS 26, *), record.systemScheduledAt != nil {
+        if #available(iOS 26, *), record?.systemScheduledAt != nil {
             let directMeal = identifier == .mealTimeReminderEat
             let id = directMeal ? occurrence : CriticalAlertAlarmScheduler.alarmID(for: identifier)
             do {
@@ -71,7 +72,7 @@ enum HiroMealAlarmActions {
         }
         #endif
         let manager = TrioApp.resolver.resolve(TrioAlertManager.self) as? BaseTrioAlertManager
-        manager?.stopFromHiroBanner(identifier: identifier, occurrence: occurrence)
+        manager?.stopFromHiroBanner(identifier: identifier, occurrence: occurrence, issuedAt: record?.issuedAt)
     }
 }
 

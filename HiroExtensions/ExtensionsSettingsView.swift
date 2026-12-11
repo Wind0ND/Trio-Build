@@ -51,7 +51,7 @@ struct HiroLowGlucoseAlarmSettingsView: View {
             HiroGlucoseRateSettingsSection()
             Section("Low glucose alarms") {
                 Text("Low and urgent-low alarms ring for two minutes by default. Set ringing duration in Alarm settings.")
-                Text("Stopping either low alarm pauses both. A change in severity does not interrupt the pause. Fresh readings still low after the pause trigger another alarm.")
+                Text("A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.")
             }
             Section {
                 NavigationLink {

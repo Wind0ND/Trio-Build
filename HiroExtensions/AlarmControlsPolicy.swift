@@ -59,9 +59,10 @@ final class HiroAlarmControls {
         return .other
     }
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }
-    func ringDuration(manager: String, identifier: String) -> TimeInterval? {
+    func ringDuration(manager: String, identifier: String, retainsProtection: Bool = false) -> TimeInterval? {
         let family = Self.family(manager: manager, identifier: identifier)
         let mode = RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit
+        if retainsProtection && mode == .inherit { return nil }
         return Self.duration(mode: mode, seconds: defaults.double(forKey: Self.key(family, "seconds")))
     }
     func repeatInterval(manager: String, identifier: String, fallback: TimeInterval) -> TimeInterval {
@@ -74,17 +75,15 @@ final class HiroAlarmControls {
     private static let lock = NSLock()
     private let pausesKey = "hiro.alarmControls.pauses.v1"
     private func scope(_ manager: String, _ identifier: String) -> String { manager + "|" + identifier }
-    func pause(manager: String, identifier: String, now: Date, until: Date? = nil) {
+    func pause(manager: String, identifier: String, now: Date, until: Date? = nil,
+               preservingStopAfter issuedAt: Date? = nil) {
         guard let interval = customRepeat(manager: manager, identifier: identifier) else { return }
         let deadline = until ?? now.addingTimeInterval(interval)
         guard deadline > now else { return }
-        if manager == "Trio", [.low, .urgentLow].contains(Self.family(manager: manager, identifier: identifier)) {
-            let low = defaults === UserDefaults.standard ? HiroLowGlucoseAlarmPolicy.shared : HiroLowGlucoseAlarmPolicy(defaults: defaults)
-            low.pause(until: deadline, now: now, limit: sharedLowPauseLimit)
-        }
         Self.lock.lock(); defer { Self.lock.unlock() }
         var pauses = (defaults.dictionary(forKey: pausesKey) as? [String: Date] ?? [:]).filter { $0.value > now.addingTimeInterval(-86_400) }
         let id = scope(manager, identifier)
+        if let issuedAt, let existing = pauses[id], existing > issuedAt { return }
         pauses[id] = max(pauses[id] ?? now, deadline)
         defaults.set(pauses, forKey: pausesKey)
     }

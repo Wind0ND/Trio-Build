@@ -375,7 +375,7 @@ protocol MealTimeReminderService: AnyObject {
 
             return AlarmPresentation.Alert(title: title,
                 stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.circle"),
-                secondaryButton: AlarmButton(text: "View", textColor: .white, systemImageName: "list.bullet"),
+                secondaryButton: AlarmButton(text: "Stop and view", textColor: .white, systemImageName: "list.bullet"),
                 secondaryButtonBehavior: .custom)
         }
     #endif

@@ -208,14 +208,14 @@ final class CriticalAlertAlarmScheduler {
 
     #if canImport(AlarmKit)
         @available(iOS 26, *) private static var viewButton: AlarmButton {
-            AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "View")), textColor: .white, systemImageName: "list.bullet")
+            AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "Stop and view")), textColor: .white, systemImageName: "list.bullet")
         }
     #endif
 
     @available(iOS 26, *) private func armBurstStop(_ alert: Alert, fireDate: Date) {
         let identifier = alert.identifier
         guard let duration = HiroAlarmControls.shared.ringDuration(manager: identifier.managerIdentifier,
-            identifier: identifier.alertIdentifier) else { return }
+            identifier: identifier.alertIdentifier, retainsProtection: Self.isProtectedShortTemp(identifier)) else { return }
         let id = Self.alarmID(for: identifier)
         burstStops.removeValue(forKey: id)?.cancel()
         burstStops[id] = Task {

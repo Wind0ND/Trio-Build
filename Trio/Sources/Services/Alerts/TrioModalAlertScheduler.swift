@@ -286,7 +286,7 @@ struct TrioAlertBanner: View {
         )
         .onTapGesture {
             let occurrence = (alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:))
-            Task { await HiroAlertBannerAction.open(occurrence: occurrence) }
+            Task { await HiroAlertBannerAction.open(occurrence: occurrence, presentedIdentifier: alert.identifier) }
         }
         .contextMenu {
             Button { onSnooze(quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }

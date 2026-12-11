@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按横幅只停止这一条。使用单独的停止按钮时，低血糖和紧急低血糖共用暂停。"
+          }
+        }
+      }
+    },
+    "Stop and view": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止并查看"
+          }
+        }
+      }
+    },
     "Glucose alarm conditions": {
       "localizations": {
         "zh-Hans": {

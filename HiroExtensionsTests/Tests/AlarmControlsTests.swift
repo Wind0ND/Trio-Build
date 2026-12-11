@@ -57,14 +57,39 @@ import Testing
             #expect(controls.foregroundBanners)
         }
     }
-    @Test("a timed low alarm starts the shared 15 minute cooldown when it stops")
-    func sharedLow() {
+    @Test("viewing a completed ring keeps its original repeat deadline")
+    func stopTimeIsStable() {
+        fixture { controls, _ in
+            let issued = Date(timeIntervalSince1970: 100000)
+            let stopped = issued.addingTimeInterval(120)
+            controls.pause(manager: "Trio", identifier: "glucose.high.primary", now: stopped)
+            controls.pause(manager: "Trio", identifier: "glucose.high.primary",
+                now: issued.addingTimeInterval(900), preservingStopAfter: issued)
+            #expect(controls.repeatDue(manager: "Trio", identifier: "glucose.high.primary", last: issued,
+                now: issued.addingTimeInterval(1020)))
+        }
+    }
+
+    @Test("pending short-temp protection retains sustained defaults and respects explicit duration")
+    func protectedDuration() {
+        fixture { controls, defaults in
+            let identifier = "com.nightscout.medtrumkit.short-temp-cancel.command.ticket"
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier, retainsProtection: true) == nil)
+            defaults.set(1, forKey: HiroAlarmControls.key(.pumpDelivery, "ringMode"))
+            defaults.set(65.0, forKey: HiroAlarmControls.key(.pumpDelivery, "seconds"))
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier, retainsProtection: true) == 65)
+        }
+    }
+
+    @Test("ending a low ring leaves a fresh urgent-low available")
+    func timedLowScope() {
         fixture { controls, defaults in
             let now = Date(timeIntervalSince1970: 100000)
             controls.pause(manager: "Trio", identifier: "glucose.low.primary", now: now)
-            let low = HiroLowGlucoseAlarmPolicy(defaults: defaults)
-            #expect(low.isPaused(at: now.addingTimeInterval(899)))
-            #expect(!low.isPaused(at: now.addingTimeInterval(900)))
+            #expect(controls.pauseUntil(manager: "Trio", identifier: "glucose.low.primary", now: now) == now.addingTimeInterval(900))
+            #expect(controls.pauseUntil(manager: "Trio", identifier: "glucose.low.other", now: now) == nil)
+            #expect(controls.pauseUntil(manager: "Trio", identifier: "glucose.urgentLow.primary", now: now) == nil)
+            #expect(!HiroLowGlucoseAlarmPolicy(defaults: defaults).isPaused(at: now))
         }
     }
 
