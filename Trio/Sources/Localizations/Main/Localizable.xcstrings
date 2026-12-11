@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Glucose alarm conditions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "血糖触发条件"
+          }
+        }
+      }
+    },
+    "Trio glucose alarms": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trio 原有血糖闹钟"
+          }
+        }
+      }
+    },
+    "hiro rapid glucose alarms": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hiro 极速升降闹钟"
+          }
+        }
+      }
+    },
+    "Show all alerts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开全部警报"
+          }
+        }
+      }
+    },
     "Loop and background": {
       "localizations": {
         "zh-Hans": {

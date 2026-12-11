@@ -20,7 +20,7 @@ import UserNotifications
         #expect(stop.until(currentOccurrence: id, isCritical: true, now: now.addingTimeInterval(901)) == nil)
         #expect(NotificationCategoryFactory.makeCategory(.currentLow).actions.map(\.identifier) == [NotificationResponseAction.configuredStop.rawValue])
     }
-    @MainActor @Test("view routes to the same history without acting as Stop") func historyRoute() async {
+    @MainActor @Test("the history router opens the requested occurrence") func historyRoute() async {
         let id = UUID(), owner = UUID()
         let navigation = HiroAlertHistoryNavigation()
         var opens = 0

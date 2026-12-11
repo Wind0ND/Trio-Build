@@ -35,6 +35,28 @@ import Testing
         }
         #expect(issued.count == 2)
     }
+    @Test("current glucose limits are applied to live rapid-change alarms")
+    func glucoseLimits() {
+        let (defaults, suite) = fixtureDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(7.5, forKey: HiroRapidGlucosePreferences.glucoseLimitKey(.rise))
+        defaults.set(7.0, forKey: HiroRapidGlucosePreferences.glucoseLimitKey(.fall))
+        var issued: [Alert.Identifier] = []
+        let alarms = HiroRapidGlucoseAlarms(defaults: defaults, issue: { issued.append($0.identifier) }, retract: { _ in })
+        for (i, value) in [119, 124, 130, 135, 141].enumerated() {
+            let point = sample(value, Double(i) * 60)
+            alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
+            if i < 4 { #expect(issued.isEmpty) }
+        }
+        #expect(issued == [HiroRapidGlucosePreferences.identifier(.rise)])
+        for (i, value) in [143, 137, 131, 126, 121].enumerated() {
+            let point = sample(value, 600 + Double(i) * 60)
+            alarms.consume([point], source: "b", units: .mmolL, expectedInterval: 60, now: point.dateString)
+            if i < 4 { #expect(issued.count == 1) }
+        }
+        #expect(issued == [HiroRapidGlucosePreferences.identifier(.rise), HiroRapidGlucosePreferences.identifier(.fall)])
+    }
+
     @Test("a backfill batch cannot manufacture three minutes of live evidence") func batch() {
         let (defaults, suite) = fixtureDefaults(); defer { defaults.removePersistentDomain(forName: suite) }
         var issued = 0

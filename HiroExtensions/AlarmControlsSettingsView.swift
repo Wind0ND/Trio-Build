@@ -11,15 +11,15 @@ struct HiroAlarmControlsSettingsView: View {
                 Toggle("Foreground alert banners", isOn: $banners)
             }
             Section {
-                NavigationLink("Glucose alarms") { HiroLowGlucoseAlarmSettingsView(resolver: resolver) }
+                NavigationLink("Glucose alarm conditions") { HiroLowGlucoseAlarmSettingsView(resolver: resolver) }
+                Text("Trio glucose alarms").font(.footnote).foregroundStyle(.secondary)
                 ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+                Text("hiro rapid glucose alarms").font(.footnote).foregroundStyle(.secondary)
+                ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
             } header: {
                 Text("Glucose alarms")
             } footer: {
                 Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
-            }
-            Section("Rapid glucose changes") {
-                ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
             }
             Section("Device Alarms") {
                 ForEach(HiroAlarmControls.deviceFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }

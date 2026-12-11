@@ -337,10 +337,12 @@ jobs:
           grep -F 'original minute callbacks alert before selected-store cadence and acknowledge pauses only that direction' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'rate alarms hide names values and speed externally but reveal after viewing unlock' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'foreground replay never restores a banner for the same system-owned occurrence' "$evidence/xcodebuild.log" > /dev/null
-          grep -F 'configured Stop preserves occurrence and uses the chosen pause' "$evidence/xcodebuild.log" > /dev/null
-          grep -F 'view routes to the same history without acting as Stop' "$evidence/xcodebuild.log" > /dev/null
-          grep -F 'deleted one-shot meal alarm can repeat after system Stop without cancelling a missing ID' "$evidence/xcodebuild.log" > /dev/null
-          grep -F 'notification fallback meal Stop repeats only the exact pending plan' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'configured Stop preserves occurrence and uses the glucose pause' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'the history router opens the requested occurrence' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'opening a banner stops only its matching occurrence before routing' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'an obsolete banner cannot stop a replacement alert' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'current glucose limits are applied to live rapid-change alarms' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'a meal alarm retains its ID until stopped and ignores the legacy repeat setting' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'custom loop repeat survives foreground reconciliation and is cancelled after restart recovery' "$evidence/xcodebuild.log" > /dev/null
           echo "Verified the focused App tests for $TESTED_SOURCE_SHA"
 
