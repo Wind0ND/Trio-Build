@@ -48,6 +48,17 @@ import Testing
             #expect(restored.pauseUntil(manager:"Medtrum",identifier:"pumpError",now:now.addingTimeInterval(1201)) == nil)
         }
     }
+    @Test("every available alarm defaults to two minutes and only glucose gets the extension repeat")
+    func defaults57() {
+        fixture { controls, defaults in
+            defaults.set(15.0, forKey: HiroAlarmControls.key(.pumpState, "repeatMinutes"))
+            #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.low.primary", fallback: nil) == 120)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: "pumpError", fallback: 6) == 120)
+            #expect(controls.repeatInterval(manager: "Trio", identifier: "glucose.high.primary", fallback: 0) == 900)
+            #expect(controls.repeatInterval(manager: "Medtrum", identifier: "pumpError", fallback: 60) == 60)
+        }
+    }
+
     @Test("foreground banner preference only controls the visible surface") func banners() throws {
         try fixture { controls,defaults in
             #expect(!controls.foregroundBanners)
