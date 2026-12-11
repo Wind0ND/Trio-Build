@@ -1,6 +1,106 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Loop and background": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "闭环与后台"
+          }
+        }
+      }
+    },
+    "Default (2 minutes)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认（2 分钟）"
+          }
+        }
+      }
+    },
+    "Seconds (1–3600)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "秒数（1–3600）"
+          }
+        }
+      }
+    },
+    "If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "响铃停止后 15 分钟，若仍满足条件，血糖闹钟可再次提醒。"
+          }
+        }
+      }
+    },
+    "Ringing duration applies to AlarmKit and in-app audio. iOS controls the sound length of ordinary notifications.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时长适用于系统闹钟和应用内响铃。普通通知的声音时长由 iOS 控制。"
+          }
+        }
+      }
+    },
+    "Current glucose above (mmol/L)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前血糖高于（mmol/L）"
+          }
+        }
+      }
+    },
+    "Current glucose below (mmol/L)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前血糖低于（mmol/L）"
+          }
+        }
+      }
+    },
+    "Leave the glucose limit blank to use the rate alone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空时，仅按变化速度判断。"
+          }
+        }
+      }
+    },
+    "Low and urgent-low alarms ring for two minutes by default. Set ringing duration in Alarm settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低血糖和紧急低血糖闹钟默认响铃 2 分钟，可在闹钟设置中调整。"
+          }
+        }
+      }
+    },
+    "After ringing ends or you stop it, the same direction can alert again after 15 minutes. Set ringing duration in Alarm settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "响铃结束或手动停止后，同方向可在 15 分钟后再次提醒。可在闹钟设置中调整响铃时长。"
+          }
+        }
+      }
+    },
     "Rapid-change alarms use the system alarm when authorized. Stop pauses the same direction for 15 minutes by default. Duration and reminder intervals can be changed in Alarm settings." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -4,13 +4,13 @@ import Testing
 
 @Suite("minute rate policy") struct GlucoseRateTests {
     let now = Date(timeIntervalSince1970: 100_000)
-    func replay(_ values: [Double], interval: Double = 60) -> HiroGlucoseRatePolicy.Signal? {
+    func replay(_ values: [Double], interval: Double = 60, minimum: Double? = nil, maximum: Double? = nil) -> HiroGlucoseRatePolicy.Signal? {
         var policy = HiroGlucoseRatePolicy()
         var signal: HiroGlucoseRatePolicy.Signal?
         for (i, value) in values.enumerated() {
             let at = now.addingTimeInterval(Double(i) * interval)
             signal = policy.ingest(.init(date: at, mgDL: value * 18), source: "sensor-a", now: at,
-                                   expectedInterval: interval)?.signal
+                                   expectedInterval: interval, riseGlucoseMinimum: minimum, fallGlucoseMaximum: maximum)?.signal
         }
         return signal
     }
@@ -46,6 +46,17 @@ import Testing
         #expect(policy.ingest(.init(date: next, mgDL: 150), source: "b", now: next)?.signal == nil)
         #expect(policy.ingest(.init(date: next.addingTimeInterval(240), mgDL: 180), source: "b", now: next.addingTimeInterval(240))?.signal == nil)
     }
+    @Test("the latest glucose must cross each direction's absolute limit")
+    func absoluteLimits() {
+        let rise = [6.0, 6.4, 6.8, 7.0]
+        let fall = [7.0, 6.6, 6.2, 6.0]
+        #expect(replay(rise, minimum: 126) == nil)
+        #expect(replay(rise, minimum: 125)?.direction == .rise)
+        #expect(replay(fall, maximum: 108) == nil)
+        #expect(replay(fall, maximum: 109)?.direction == .fall)
+        #expect(replay(rise)?.direction == .rise)
+    }
+
     @Test("native slower samples use real elapsed minutes rather than invented minute points") func slowSensor() throws {
         #expect(try #require(replay([6.0, 7.0, 8.0, 9.0], interval: 300)).direction == .rise)
         #expect(replay([6.0, 6.3, 6.6, 6.9], interval: 300) == nil)

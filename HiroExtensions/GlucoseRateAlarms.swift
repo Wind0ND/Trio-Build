@@ -7,6 +7,11 @@ enum HiroRapidGlucosePreferences {
     static let changed = Notification.Name("hiro.rapidGlucose.preferences")
     static func enabledKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".enabled" }
     static func thresholdKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".threshold" }
+    static func glucoseLimitKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".glucoseLimit" }
+    static func glucoseLimitMgDL(_ direction: Direction, defaults: UserDefaults) -> Double? {
+        let mmolL = defaults.double(forKey: glucoseLimitKey(direction))
+        return mmolL > 0 && (mmolL * 18).isFinite ? mmolL * 18 : nil
+    }
     static func pauseKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".pauseUntil" }
     static func identifier(_ direction: Direction) -> Alert.Identifier {
         Alert.Identifier(managerIdentifier: "hiro.rate", alertIdentifier: "glucose.rapid" + (direction == .rise ? "Rise" : "Fall") + ".primary")
@@ -75,7 +80,9 @@ final class HiroRapidGlucoseAlarms {
         guard let update = policy.ingest(.init(date: latest.dateString, mgDL: Double(latest.glucose ?? latest.sgv!)),
             source: sessionOwner, now: now, expectedInterval: cadence,
             riseThreshold: HiroRapidGlucosePreferences.threshold(.rise, defaults: defaults) * 18,
-            fallThreshold: HiroRapidGlucosePreferences.threshold(.fall, defaults: defaults) * 18) else { return }
+            fallThreshold: HiroRapidGlucosePreferences.threshold(.fall, defaults: defaults) * 18,
+            riseGlucoseMinimum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.rise, defaults: defaults),
+            fallGlucoseMaximum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.fall, defaults: defaults)) else { return }
         for direction in HiroGlucoseRatePolicy.Direction.allCases {
             let pauseDeadline = defaults.object(forKey: HiroRapidGlucosePreferences.pauseKey(direction)) as? Date ?? .distantPast
             let paused = pauseDeadline > now

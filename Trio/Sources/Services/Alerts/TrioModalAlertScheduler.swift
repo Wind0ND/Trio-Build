@@ -195,13 +195,6 @@ final class TrioModalAlertScheduler: ObservableObject {
 
 struct TrioAlertBanner: View {
     let alert: LoopKit.Alert
-    /// Single-tap action — `nil` means tap behaves like swipe-up (fires the
-    /// 15-min snooze). The collapsed stack overrides this with "expand",
-    /// since tapping a stacked card should reveal the rest of the deck
-    /// before letting the user dismiss anything individually.
-    var onTap: (() -> Void)? = nil
-    /// Snooze path — fires from swipe-up + long-press menu + (when `onTap`
-    /// is nil) tap.
     let onSnooze: (TimeInterval) -> Void
 
     @AppStorage(PrivacyPreference.alertsKey) private var privateAlerts = false
@@ -212,19 +205,6 @@ struct TrioAlertBanner: View {
 
     private var quickSnooze: TimeInterval { HiroAlarmControls.shared.repeatInterval(
         manager: alert.identifier.managerIdentifier, identifier: alert.identifier.alertIdentifier, fallback: BaseTrioAlertManager.quickSnooze) }
-
-    private var isCurrentLow: Bool {
-        HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: alert.identifier.managerIdentifier,
-                                              alertIdentifier: alert.identifier.alertIdentifier)
-    }
-
-    /// Critical alerts and urgent-low glucose alarms are limited to the
-    /// 15-minute quick snooze — the safety floor. Other alerts get the full
-    /// 15m / 1h / 3h / 6h menu.
-    private var isQuickSnoozeOnly: Bool {
-        NotificationCategoryIdentifier.alert(isCritical: alert.interruptionLevel == .critical,
-            slug: alert.identifier.alertIdentifier) == .quickSnoozeOnly
-    }
 
     private var content: LoopKit.Alert.Content? {
         _ = privateAlerts
@@ -278,22 +258,7 @@ struct TrioAlertBanner: View {
                 }
             }
 
-            Menu {
-                ForEach(snoozeOptions, id: \.self) { action in
-                    Button {
-                        onSnooze(action == .configuredStop ? quickSnooze : action.duration)
-                    } label: {
-                        Label(action.localizedTitle, systemImage: "moon.zzz")
-                    }
-                }
-            } label: {
-                Image(systemName: "moon.zzz.fill")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(Text("Snooze"))
+
         }
         .padding(12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -320,15 +285,12 @@ struct TrioAlertBanner: View {
                 }
         )
         .onTapGesture {
-            HiroAlertHistoryNavigation.shared.request(occurrence: (alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:)))
+            let occurrence = (alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:))
+            Task { await HiroAlertBannerAction.open(occurrence: occurrence) }
         }
         .contextMenu {
             Button { onSnooze(quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }
         }
-    }
-
-    private var snoozeOptions: [NotificationResponseAction] {
-        [.configuredStop]
     }
 
     private func relativeTimestamp(now: Date) -> String {
@@ -416,26 +378,27 @@ struct TrioAlertModifier: ViewModifier {
 
     private var collapsedStack: some View {
         let visible = scheduler.active.prefix(Self.maxStackedVisible)
-        return ZStack(alignment: .top) {
-            ForEach(Array(visible.enumerated().reversed()), id: \.element.identifier) { index, alert in
-                TrioAlertBanner(
-                    alert: alert,
-                    onTap: {
-                        // Tap on the collapsed deck expands it; individual
-                        // banners then own their own tap-to-snooze.
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                            isExpanded = true
+        return VStack(spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { isExpanded = true }
+            } label: {
+                Label("Show all alerts", systemImage: "rectangle.stack")
+            }
+            .buttonStyle(.bordered)
+            ZStack(alignment: .top) {
+                ForEach(Array(visible.enumerated().reversed()), id: \.element.identifier) { index, alert in
+                    TrioAlertBanner(
+                        alert: alert,
+                        onSnooze: { duration in
+                            scheduler.snooze(identifier: alert.identifier, duration: duration)
                         }
-                    },
-                    onSnooze: { duration in
-                        scheduler.snooze(identifier: alert.identifier, duration: duration)
-                    }
-                )
-                .scaleEffect(1 - CGFloat(index) * 0.04, anchor: .top)
-                .offset(y: CGFloat(index) * 14)
-                .opacity(1 - Double(index) * 0.25)
-                .allowsHitTesting(index == 0)
-                .zIndex(Double(Self.maxStackedVisible - index))
+                    )
+                    .scaleEffect(1 - CGFloat(index) * 0.04, anchor: .top)
+                    .offset(y: CGFloat(index) * 14)
+                    .opacity(1 - Double(index) * 0.25)
+                    .allowsHitTesting(index == 0)
+                    .zIndex(Double(Self.maxStackedVisible - index))
+                }
             }
         }
     }

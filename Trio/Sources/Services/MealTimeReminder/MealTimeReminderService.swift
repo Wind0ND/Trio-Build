@@ -251,7 +251,7 @@ protocol MealTimeReminderService: AnyObject {
     @MainActor private func armRingTimeout(id: UUID, fireDate: Date) {
         ringTask?.cancel()
         guard let duration = HiroAlarmControls.shared.ringDuration(manager: Self.alertIdentifier.managerIdentifier,
-            identifier: Self.alertIdentifier.alertIdentifier, fallback: nil) else { return }
+            identifier: Self.alertIdentifier.alertIdentifier) else { return }
         ringTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + duration))) }
             catch { return }

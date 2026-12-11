@@ -1,69 +1,100 @@
 import SwiftUI
 import Swinject
 
-/// Timing overrides belong to the extension; upstream threshold/sound editors remain intact.
 struct HiroAlarmControlsSettingsView: View {
     let resolver: Resolver
     @AppStorage(HiroAlarmControls.bannersKey) private var banners = false
+
     var body: some View {
         Form {
             Section {
                 Toggle("Foreground alert banners", isOn: $banners)
-            } footer: {
-                Text("Show an extra banner at the top while Trio is open. Sound, background reminders and Alert History remain active when this is off.")
             }
             Section {
                 NavigationLink("Glucose alarms") { HiroLowGlucoseAlarmSettingsView(resolver: resolver) }
+                ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+            } header: {
+                Text("Glucose alarms")
+            } footer: {
+                Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
+            }
+            Section("Rapid glucose changes") {
+                ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+            }
+            Section("Device Alarms") {
+                ForEach(HiroAlarmControls.deviceFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+            }
+            Section("Loop and background") {
+                ForEach(HiroAlarmControls.backgroundFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+            }
+            Section("Meal-Time Reminder") {
+                HiroAlarmTimingRow(family: .meal)
             }
             Section {
-                ForEach(HiroAlarmControls.Family.allCases, id: \.self) { family in
-                    NavigationLink { HiroAlarmTimingEditor(family: family) } label: { Text(LocalizedStringKey(family.title)) }
+                DisclosureGroup("Other alarms") {
+                    HiroAlarmTimingRow(family: .other)
                 }
-            } header: { Text("Alarm timing") } footer: {
-                Text("Use original timing preserves existing behavior. Duration controls AlarmKit and in-app audio alarms; ordinary notification sound length is controlled by iOS. Reminders require a fresh reading or status that still meets the condition.")
+            } footer: {
+                Text("Ringing duration applies to AlarmKit and in-app audio. iOS controls the sound length of ordinary notifications.")
             }
-        }.navigationTitle("Alarm settings")
+        }
+        .navigationTitle("Alarm settings")
     }
 }
 
-private struct HiroAlarmTimingEditor: View {
+private struct HiroAlarmTimingRow: View {
     let family: HiroAlarmControls.Family
     @AppStorage private var ringMode: Int
     @AppStorage private var seconds: Double
-    @AppStorage private var repeatMinutes: Double
+
     init(family: HiroAlarmControls.Family) {
         self.family = family
         _ringMode = AppStorage(wrappedValue: 0, HiroAlarmControls.key(family, "ringMode"))
-        _seconds = AppStorage(wrappedValue: 6, HiroAlarmControls.key(family, "seconds"))
-        _repeatMinutes = AppStorage(wrappedValue: 0, HiroAlarmControls.key(family, "repeatMinutes"))
+        _seconds = AppStorage(wrappedValue: HiroAlarmControls.defaultRingDuration, HiroAlarmControls.key(family, "seconds"))
     }
+
     var body: some View {
-        Form {
-            Section {
-                Picker("Ringing duration", selection: $ringMode) {
-                    Text("Use original timing").tag(0)
-                    Text("Timed").tag(1)
-                    Text("Until stopped").tag(2)
-                }
-                if ringMode == 1 {
-                    Stepper(value: $seconds, in: 1 ... 3600, step: 1) {
-                        Text(String(format: String(localized: "%d seconds"), Int(seconds)))
+        NavigationLink {
+            Form {
+                Section {
+                    Picker("Ringing duration", selection: $ringMode) {
+                        Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
+                        Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
+                        Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
+                    }
+                    if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
+                        LabeledContent("Seconds (1–3600)") {
+                            TextField("Seconds (1–3600)", value: $seconds, format: .number.precision(.fractionLength(0)))
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                        }
                     }
                 }
-            } header: { Text("Ringing duration") } footer: {
-                Text("Ending a timed ring does not acknowledge an alert or confirm that a device problem has recovered.")
-            }
-            Section {
-                Toggle("Use original timing", isOn: Binding(get: { repeatMinutes == 0 }, set: { repeatMinutes = $0 ? 0 : 15 }))
-                if repeatMinutes > 0 {
-                    Stepper(value: $repeatMinutes, in: 1 ... 360, step: 1) {
-                        Text(String(format: String(localized: "%d minutes"), Int(repeatMinutes)))
+                if HiroAlarmControls.isGlucose(family) {
+                    Section {
+                        Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
                     }
                 }
-            } header: { Text("Remind again after stopping") } footer: {
-                Text("Low and urgent-low alarms share the pause started by Stop. A severity change does not bypass it. Device protection and initial warning deadlines remain unchanged. Meal reminders repeat only when a custom interval is selected, until you cancel the reminder.")
             }
-        }.navigationTitle(LocalizedStringKey(family.title))
+            .navigationTitle(LocalizedStringKey(family.title))
+        } label: {
+            LabeledContent {
+                durationLabel
+            } label: {
+                Text(LocalizedStringKey(family.title))
+            }
+        }
+    }
+
+    private var durationLabel: Text {
+        let mode = HiroAlarmControls.RingMode(rawValue: ringMode) ?? .inherit
+        guard let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds) else { return Text("Until stopped") }
+        if mode == .inherit { return Text("Default (2 minutes)") }
+        let rounded = Int(duration.rounded())
+        if rounded.isMultiple(of: 60) {
+            return Text(String(format: String(localized: "%d minutes"), rounded / 60))
+        }
+        return Text(String(format: String(localized: "%d seconds"), rounded))
     }
 }
 

@@ -244,7 +244,7 @@ extension BaseUserNotificationsManager: UNUserNotificationCenterDelegate {
             let userInfo = response.notification.request.content.userInfo
             if HiroAlertHistoryNavigation.shouldOpenHistory(actionIdentifier: response.actionIdentifier,
                 requestIdentifier: response.notification.request.identifier, userInfo: userInfo) {
-                HiroAlertHistoryNavigation.shared.request(occurrence: (userInfo[AlertUserInfoKey.occurrence.rawValue] as? String).flatMap(UUID.init(uuidString:)))
+                await HiroAlertBannerAction.open(occurrence: (userInfo[AlertUserInfoKey.occurrence.rawValue] as? String).flatMap(UUID.init(uuidString:)))
             }
             if userInfo[AlertUserInfoKey.managerIdentifier.rawValue] is String {
                 trioAlertManager.handleNotificationResponse(response)

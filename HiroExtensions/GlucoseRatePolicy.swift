@@ -12,7 +12,8 @@ struct HiroGlucoseRatePolicy {
     mutating func reset() { samples = []; owner = nil; lastProcessedAt = nil }
 
     mutating func ingest(_ sample: Sample, source: String, now: Date, expectedInterval: TimeInterval = 60,
-                         riseThreshold: Double = 3.6, fallThreshold: Double = 3.6) -> Update? {
+                         riseThreshold: Double = 3.6, fallThreshold: Double = 3.6,
+                         riseGlucoseMinimum: Double? = nil, fallGlucoseMaximum: Double? = nil) -> Update? {
         let declaredCadence = expectedInterval.isFinite && expectedInterval > 0 ? max(45, expectedInterval) : 60
         let observedCadence = owner == source ? zip(samples, samples.dropFirst()).map {
             $1.date.timeIntervalSince($0.date)
@@ -38,9 +39,9 @@ struct HiroGlucoseRatePolicy {
         let mean = (sample.mgDL - samples[0].mgDL) / (sample.date.timeIntervalSince(samples[0].date) / 60)
         // Tolerance only absorbs floating point representation at an exact threshold.
         let epsilon = 1e-9
-        let rise = riseThreshold > 0 && mean + epsilon >= riseThreshold && rates.last! > 0
+        let rise = (riseGlucoseMinimum.map { sample.mgDL > $0 } ?? true) && riseThreshold > 0 && mean + epsilon >= riseThreshold && rates.last! > 0
             && rates.filter { $0 + epsilon >= riseThreshold }.count >= 2
-        let fall = fallThreshold > 0 && -mean + epsilon >= fallThreshold && rates.last! < 0
+        let fall = (fallGlucoseMaximum.map { sample.mgDL < $0 } ?? true) && fallThreshold > 0 && -mean + epsilon >= fallThreshold && rates.last! < 0
             && rates.filter { -$0 + epsilon >= fallThreshold }.count >= 2
         let direction: Direction? = rise ? .rise : (fall ? .fall : nil)
         return Update(signal: direction.map { Signal(direction: $0, rateMgDLPerMinute: mean, sample: sample) })

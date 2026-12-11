@@ -214,12 +214,8 @@ final class CriticalAlertAlarmScheduler {
 
     @available(iOS 26, *) private func armBurstStop(_ alert: Alert, fireDate: Date) {
         let identifier = alert.identifier
-        let sustained = Self.isProtectedShortTemp(identifier) || HiroLowGlucoseAlarmPolicy.isCurrentLow(
-            managerIdentifier: identifier.managerIdentifier, alertIdentifier: identifier.alertIdentifier)
-        let inherited: TimeInterval? = sustained ? nil : alert.sound?.filename
-            .map(CriticalAlertAudioPlayer.burstDuration(forSoundNamed:)) ?? CriticalAlertAudioPlayer.minBurstDuration
         guard let duration = HiroAlarmControls.shared.ringDuration(manager: identifier.managerIdentifier,
-            identifier: identifier.alertIdentifier, fallback: inherited) else { return }
+            identifier: identifier.alertIdentifier) else { return }
         let id = Self.alarmID(for: identifier)
         burstStops.removeValue(forKey: id)?.cancel()
         burstStops[id] = Task {

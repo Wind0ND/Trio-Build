@@ -18,42 +18,33 @@ import Testing
         #expect(HiroAlarmControls.family(manager: "AiDEX",identifier: "sensorFailure") == .cgm)
         #expect(HiroAlarmControls.family(manager: "hiro",identifier: "background-keep-alive-stall") == .data)
     }
-    @Test("untouched timing preserves legacy bursts sustained alarms and pause intervals") func inherit() throws {
-        try fixture { controls,_ in
-            #expect(controls.ringDuration(manager: "Trio",identifier: "glucose.high.a",fallback: 12) == 12)
-            #expect(controls.ringDuration(manager: "Trio",identifier: "glucose.low.a",fallback: nil) == nil)
-            #expect(controls.repeatInterval(manager: "Medtrum",identifier: "pumpError",fallback: 60) == 60)
-        }
-    }
     @Test("timed and sustained overrides are isolated from another alarm family") func overrides() throws {
-        try fixture { controls,defaults in
+        fixture { controls,defaults in
             defaults.set(1,forKey:HiroAlarmControls.key(.high,"ringMode"))
             defaults.set(45.0,forKey:HiroAlarmControls.key(.high,"seconds"))
-            defaults.set(30.0,forKey:HiroAlarmControls.key(.high,"repeatMinutes"))
-            #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a",fallback:6) == 45)
-            #expect(controls.repeatInterval(manager:"Trio",identifier:"glucose.high.a",fallback:900) == 1800)
+            #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a") == 45)
             #expect(controls.repeatInterval(manager:"Trio",identifier:"glucose.low.a",fallback:900) == 900)
             defaults.set(2,forKey:HiroAlarmControls.key(.high,"ringMode"))
-            #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a",fallback:6) == nil)
+            #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a") == nil)
         }
     }
-    @Test("custom cooldowns persist and cannot suppress a different fault or expire by replay") func cooldown() throws {
-        try fixture { controls,defaults in
-            let now=Date(timeIntervalSince1970:100000)
-            defaults.set(20.0,forKey:HiroAlarmControls.key(.pumpState,"repeatMinutes"))
-            controls.pause(manager:"Medtrum",identifier:"pumpError",now:now)
-            let restored=HiroAlarmControls(defaults:defaults)
-            #expect(restored.pauseUntil(manager:"Medtrum",identifier:"pumpError",now:now) == now.addingTimeInterval(1200))
-            #expect(restored.pauseUntil(manager:"Medtrum",identifier:"occlusion",now:now) == nil)
-            #expect(restored.pauseUntil(manager:"Medtrum",identifier:"pumpError",now:now.addingTimeInterval(1201)) == nil)
+    @Test("a glucose cooldown survives restart and stays attached to its alert")
+    func cooldown() {
+        fixture { controls, defaults in
+            let stopped = Date(timeIntervalSince1970: 100000)
+            controls.pause(manager: "Trio", identifier: "glucose.high.a", now: stopped)
+            let restored = HiroAlarmControls(defaults: defaults)
+            #expect(restored.pauseUntil(manager: "Trio", identifier: "glucose.high.a", now: stopped) == stopped.addingTimeInterval(900))
+            #expect(restored.pauseUntil(manager: "Trio", identifier: "glucose.high.b", now: stopped) == nil)
+            #expect(restored.pauseUntil(manager: "Trio", identifier: "glucose.high.a", now: stopped.addingTimeInterval(900)) == nil)
         }
     }
     @Test("every available alarm defaults to two minutes and only glucose gets the extension repeat")
     func defaults57() {
         fixture { controls, defaults in
             defaults.set(15.0, forKey: HiroAlarmControls.key(.pumpState, "repeatMinutes"))
-            #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.low.primary", fallback: nil) == 120)
-            #expect(controls.ringDuration(manager: "Medtrum", identifier: "pumpError", fallback: 6) == 120)
+            #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.low.primary") == 120)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: "pumpError") == 120)
             #expect(controls.repeatInterval(manager: "Trio", identifier: "glucose.high.primary", fallback: 0) == 900)
             #expect(controls.repeatInterval(manager: "Medtrum", identifier: "pumpError", fallback: 60) == 60)
         }
@@ -66,46 +57,43 @@ import Testing
             #expect(controls.foregroundBanners)
         }
     }
-    @Test("a configured repeat requires elapsed time and fresh producer evaluation") func repeatClock() throws {
-        try fixture { controls,defaults in
-            let now=Date(timeIntervalSince1970:100000)
-            #expect(!controls.repeatDue(manager:"hiro.rate",identifier:"glucose.rapidRise.primary",last:now,now:now.addingTimeInterval(1000)))
-            defaults.set(5.0,forKey:HiroAlarmControls.key(.rapidRise,"repeatMinutes"))
-            #expect(!controls.repeatDue(manager:"hiro.rate",identifier:"glucose.rapidRise.primary",last:now,now:now.addingTimeInterval(299)))
-            #expect(controls.repeatDue(manager:"hiro.rate",identifier:"glucose.rapidRise.primary",last:now,now:now.addingTimeInterval(300)))
+    @Test("a timed low alarm starts the shared 15 minute cooldown when it stops")
+    func sharedLow() {
+        fixture { controls, defaults in
+            let now = Date(timeIntervalSince1970: 100000)
+            controls.pause(manager: "Trio", identifier: "glucose.low.primary", now: now)
+            let low = HiroLowGlucoseAlarmPolicy(defaults: defaults)
+            #expect(low.isPaused(at: now.addingTimeInterval(899)))
+            #expect(!low.isPaused(at: now.addingTimeInterval(900)))
         }
     }
-    @Test("custom long low pause remains shared and durable without changing default limits") func sharedLow() throws {
-        try fixture { controls,defaults in
-            let now = Date(timeIntervalSince1970: 100000)
-            defaults.set(45.0, forKey: HiroAlarmControls.key(.low, "repeatMinutes"))
-            let low = HiroLowGlucoseAlarmPolicy(defaults: defaults)
-            low.pause(until: now.addingTimeInterval(2700), now: now, limit: controls.sharedLowPauseLimit)
-            #expect(HiroLowGlucoseAlarmPolicy(defaults: defaults).isPaused(at: now.addingTimeInterval(2699)))
-            #expect(!low.isPaused(at: now.addingTimeInterval(2700)))
-        }
+
+    @Test("the four grouped sections and two individual entries cover each alarm once")
+    func groupMembership() {
+        let rows = HiroAlarmControls.originalGlucoseFamilies + HiroAlarmControls.rapidGlucoseFamilies +
+            HiroAlarmControls.deviceFamilies + HiroAlarmControls.backgroundFamilies + [.meal, .other]
+        #expect(rows.count == 15)
+        #expect(Set(rows) == Set(HiroAlarmControls.Family.allCases))
     }
 
     @Test("a sustained ring never restarts itself before Stop and the repeat clock starts at Stop") func stopClock() throws {
         try fixture { controls,defaults in
             let now = Date(timeIntervalSince1970: 100000)
-            defaults.set(5.0, forKey: HiroAlarmControls.key(.rapidRise, "repeatMinutes"))
             defaults.set(2, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
             #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
             controls.pause(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", now: now.addingTimeInterval(200))
-            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(499)))
-            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(500)))
+            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1099)))
+            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1100)))
         }
     }
     @Test("a long timed ring completes before the configured repeat interval begins") func longTimedRing() throws {
         try fixture { controls,defaults in
             let now = Date(timeIntervalSince1970: 100000)
-            defaults.set(5.0, forKey: HiroAlarmControls.key(.rapidRise, "repeatMinutes"))
             defaults.set(1, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
             defaults.set(600.0, forKey: HiroAlarmControls.key(.rapidRise, "seconds"))
             #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
-            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(899)))
-            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(900)))
+            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1499)))
+            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1500)))
         }
     }
 

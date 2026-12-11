@@ -27,13 +27,13 @@
 | 泵输注结果核实窗口（固定最多10秒） | HiroExtensions/DeliveryConfirmationWindow.swift、PumpDeliveryConfirmation.swift | 自动核实，无新增开关 | APS不确定错误、警报持久化与当前泵已完成的同步确认；不重发指令，不延后硬件故障 |
 | 遥测App Attest失效凭据单次恢复 | HiroExtensions/AttestationRecovery.swift、TelemetryAttestor | 原遥测设置 | 仅TelemetryAttest命名空间；保留403拒绝及原失败退避 |
 
-| 分钟极速升降闹钟及独立阈值/暂停 | HiroExtensions/GlucoseRatePolicy.swift、GlucoseRateAlarms.swift、GlucoseRateSettingsSection.swift | 血糖闹钟 | FetchGlucoseManager频率过滤前的有效当前源数据；不改变持久化、闭环或给药 |
+| 分钟极速升降闹钟、独立速度阈值和可选当前血糖门槛 | HiroExtensions/GlucoseRatePolicy.swift、GlucoseRateAlarms.swift、GlucoseRateSettingsSection.swift | 血糖闹钟 | FetchGlucoseManager频率过滤前的有效当前源数据；不改变持久化、闭环或给药 |
 | 闹钟接管后通知/横幅去重及前台重放保护 | HiroExtensions/AlarmHandoff.swift、SystemAlarmObservation.swift；PrivacyKit的既有日志新增可选系统安排回执 | 自动呈现 | TrioAlertManager、AlarmKit及通知generation；成功回执不同于实际触发证据 |
 | 首页最近已触发警报及紧凑线性图表 | HiroExtensions/RecentAlertRow.swift、CompactChartPolicy.swift、CompactChartPresentation.swift | 首页；记录入口沿用警报记录 | Home仅分配空间与传参；已停止/恢复内容保留，后台/查看锁遮挡，当前窗口超高数据自动扩容 |
 | 极速警报隐私映射 | PrivacyKit/PrivacyPolicy.swift | 隐私保护 | 复用原中性文字、颜色及查看锁；不复制隐私实现 |
 
-| 各类闹钟独立响铃时长/停止后间隔、前台横幅默认关闭 | HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift | 闹钟设置 | 音频/AlarmKit/餐时原路径、当前条件所有者、通知Stop；不改普通通知系统声音长度/初次物理保护期限 |
-| 闹钟查看和通知正文统一记录、定位对应occurrence | HiroExtensions/AlertHistoryNavigation.swift、AlertJournalView.swift | 警报记录、首页最近警报 | 冷启动缓存仅含ID，不解析APS；查看不确认，Stop不导航；餐时单次ID与原始日志共用 |
+| 闹钟分组及各项响铃时长（默认2分钟）、血糖响铃结束后15分钟复查、前台横幅开关 | HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift | 闹钟设置 | 音频/AlarmKit/餐时原路径、血糖当前条件所有者；各项原保护期限独立，普通通知声长由iOS控制 |
+| 点按闹钟横幅停止本次响铃并打开对应警报记录 | HiroExtensions/AlarmControlsIntegration.swift、AlertHistoryNavigation.swift、AlertJournalView.swift | 警报记录、首页最近警报 | 入口只传本次警报ID；旧横幅不停止新警报，普通历史入口保持只读；餐时单次ID与原始日志共用 |
 
 ## 同步上游时
 

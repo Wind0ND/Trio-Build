@@ -7,12 +7,7 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
-    @Test("configured Stop preserves occurrence and uses the chosen pause") func stopPayload() throws {
-        let key = HiroAlarmControls.key(.high, "repeatMinutes")
-        let defaults = UserDefaults.standard
-        let old = defaults.object(forKey: key)
-        defer { if let old { defaults.set(old, forKey: key) } else { defaults.removeObject(forKey: key) } }
-        defaults.set(45.0, forKey: key)
+    @Test("configured Stop preserves occurrence and uses the glucose pause") func stopPayload() throws {
         let now = Date(), id = UUID()
         let content = UNMutableNotificationContent()
         content.interruptionLevel = .critical
@@ -20,9 +15,9 @@ import UserNotifications
             AlertUserInfoKey.alertIdentifier.rawValue: "glucose.high.fixture",
             AlertUserInfoKey.occurrence.rawValue: id.uuidString]
         let stop = try #require(AlertNotificationSnooze(content: content, action: .configuredStop, at: now))
-        #expect(stop.until(currentOccurrence: id, isCritical: true, now: now) == now.addingTimeInterval(2700))
+        #expect(stop.until(currentOccurrence: id, isCritical: true, now: now) == now.addingTimeInterval(900))
         #expect(stop.until(currentOccurrence: UUID(), isCritical: true, now: now) == nil)
-        #expect(stop.until(currentOccurrence: id, isCritical: true, now: now.addingTimeInterval(2701)) == nil)
+        #expect(stop.until(currentOccurrence: id, isCritical: true, now: now.addingTimeInterval(901)) == nil)
         #expect(NotificationCategoryFactory.makeCategory(.currentLow).actions.map(\.identifier) == [NotificationResponseAction.configuredStop.rawValue])
     }
     @MainActor @Test("view routes to the same history without acting as Stop") func historyRoute() async {
@@ -40,6 +35,27 @@ import UserNotifications
             requestIdentifier: "fixture", userInfo: info))
         navigation.detach(owner: owner)
     }
+    @MainActor @Test("opening a banner stops only its matching occurrence before routing")
+    func stopAndOpenHistory() async {
+        let occurrence = UUID(), navigation = HiroAlertHistoryNavigation()
+        var stopped: [UUID] = []
+        await HiroAlertBannerAction.open(occurrence: occurrence, navigation: navigation, stop: {
+            stopped.append($0)
+            #expect(navigation.focusedOccurrence == nil)
+        })
+        #expect(stopped == [occurrence])
+        #expect(navigation.focusedOccurrence == occurrence)
+    }
+
+    @MainActor @Test("an obsolete banner cannot stop a replacement alert")
+    func activeBannerOccurrence() {
+        let now = Date()
+        let old = JournalAlert(source: "Trio", kind: "glucose.high.a", title: "Old", body: "", issuedAt: now)
+        let current = JournalAlert(source: old.source, kind: old.kind, title: "New", body: "", issuedAt: now.addingTimeInterval(1))
+        #expect(HiroAlertBannerAction.activeRecord(old.id, in: [old, current]) == nil)
+        #expect(HiroAlertBannerAction.activeRecord(current.id, in: [old, current])?.id == current.id)
+    }
+
     @Test("closing an old direct alarm occurrence leaves the replacement open") func exactJournal() {
         let now = Date()
         let old = JournalAlert(source: "Trio.mealTimeReminder", kind: "eatReminder", title: "Eat", body: "", issuedAt: now)
