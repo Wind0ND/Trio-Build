@@ -89,7 +89,8 @@ import UserNotifications
         return HiroLoopReminderWindow(defaults: defaults)
     }
 
-    @Test("a build 56 repeat survives reconciliation and ends on recovery") func loopRepeatOwner() throws {
+    // Restore the persisted build 56 plan before reconciling, then simulate another launch.
+    @Test("custom loop repeat survives foreground reconciliation and is cancelled after restart recovery") func loopRepeatOwner() throws {
         let suite = "loop-repeat." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

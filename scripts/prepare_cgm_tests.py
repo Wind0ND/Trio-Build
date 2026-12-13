@@ -18,6 +18,14 @@ def prepare(project, include_alerts=False):
     test_root = repo / 'TrioTests'
     selected = FILES + (HIRO_FILES if include_alerts else [])
     assert all((test_root / name).is_file() for name in selected)
+    if include_alerts:
+        # Catch renamed or excluded release checks before spending a build on them.
+        workflow = (repo / '.github/workflows/build_trio.yml').read_text(encoding='utf-8')
+        required = re.findall(r"grep -F '([^']+)' .*xcodebuild\.log", workflow)
+        tests = '\n'.join((test_root / name).read_text(encoding='utf-8') for name in selected)
+        missing = [title for title in required if title not in tests]
+        if missing:
+            raise SystemExit(f"Release checks missing from focused tests: {missing}")
     excluded = {p.relative_to(test_root).as_posix() for p in test_root.rglob('*') if p.is_file()} - set(selected)
     # Xcode treats this explicit folder as one copied resource, not individual files.
     excluded.add('OpenAPSSwiftTests/Parity/goldens')
