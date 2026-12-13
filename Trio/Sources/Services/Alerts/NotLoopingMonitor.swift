@@ -63,6 +63,11 @@ final class NotLoopingMonitor: Injectable {
         Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w\(step)")
     }
 
+    static var focusSteps: [(id: Alert.Identifier, minutes: Int?)] {
+        warningMinutes.enumerated().map { (warningID($0.offset + 1), Optional($0.element)) }
+            + [(alertID, Optional(criticalMinutes)), (repeatedWarningID, nil)]
+    }
+
     private static var allIDs: [Alert.Identifier] {
         [alertID] + warningMinutes.indices.map { warningID($0 + 1) }
     }

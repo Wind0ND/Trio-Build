@@ -114,6 +114,7 @@ private struct HiroAlertJournalDetail: View {
                     Section("Time") {
                         LabeledContent("Issued at", value: row.issuedAt.formatted())
                         if let date = row.scheduledFor { LabeledContent("Scheduled for", value: date.formatted()) }
+                        if let date = row.systemScheduledAt { LabeledContent("Scheduled by iOS at", value: date.formatted()) }
                         if let date = row.triggeredAt { LabeledContent("Observed at", value: date.formatted()) }
                         if let date = row.deliveredAt { LabeledContent("Delivered at", value: date.formatted()) }
                         if let date = row.acknowledgedAt { LabeledContent("Acknowledged at", value: date.formatted()) }

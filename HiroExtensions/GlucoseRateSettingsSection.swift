@@ -32,7 +32,7 @@ struct HiroGlucoseRateSettingsSection: View {
             Text("Leave the glucose limit blank to use the rate alone.")
             Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Text("Rapid-change alarms use the system alarm when authorized. After ringing ends or you stop it, the same direction can alert again after 15 minutes. Set ringing duration in Alarm settings.")
+            Text("Set Focus override and ringing duration for each direction in Alarm settings. The same direction can alert again 15 minutes after ringing stops.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onChange(of: riseEnabled) { _, _ in changed() }

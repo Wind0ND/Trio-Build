@@ -6,6 +6,9 @@
 
 | 定制功能 | 独立所有者 | 扩展入口 | 宿主必要接入 |
 | --- | --- | --- | --- |
+| 逐项覆盖专注模式 | AlarmControlsPolicy、AlarmControlsSettingsView、AlarmControlsIntegration | 扩展 → 闹钟设置 → 类别 | 血糖复用原警报的日夜配置。设备按稳定事件标识保存选择，未设置时沿用原等级和声音。 |
+| 响铃横幅 | HiroAlertBannerAction、TrioApp、CriticalAlertAlarmScheduler | 停止并查看、实时活动 | 普通打开 App 不会停止闹钟。无目标的实时活动回调仅匹配唯一正在响铃且有效的记录。 |
+| 治疗页提交与泵进度 | TreatmentsStateModel、BolusStatus | 治疗记录、首页 | 以本次指令结果结束等待。计算刷新独立运行。剂量和进度仅取当前泵状态。 |
 | 低血糖与紧急低血糖停止按钮的共享暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 血糖闹钟 / 闹钟设置 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作；高血糖沿用已有设置 |
 | 隐私展示、查看锁、波形/参考线/配色 | PrivacyKit/Sources/PrivacyAppKit、PrivacyKit/Sources/PrivacyKit | 隐私保护 | 主页面、通知、实时活动和Widget读取独立偏好/渲染组件 |
 | 后台保护、按已确认的预热窗口推迟数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | CGMWarmup 共用首页的设备时钟。只推迟中断通知与记录，保留后台恢复和真实采样时间。 |

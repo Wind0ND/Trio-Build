@@ -71,18 +71,8 @@ import OttaiKit
         showsOnlyEligibleCandidates ? eligibleCandidates : candidates
     }
 
-    var bestCandidate: OttaiSensorCandidate? { eligibleCandidates.first }
-
-    /// The candidate the user (or the NFC match) actually selected. Falling
-    /// back to `bestCandidate` keeps the ordinary auto-pick screen unchanged.
     var selectedCandidate: OttaiSensorCandidate? {
-        if let selectedMAC {
-            let target = OttaiWakeTargetMatcher.normalized(selectedMAC)
-            if let exact = candidates.first(where: { OttaiWakeTargetMatcher.normalized($0.mac) == target }) {
-                return exact
-            }
-        }
-        return bestCandidate
+        OttaiWakeTargetMatcher.match(targetMAC: selectedMAC, candidates: candidates)
     }
 
     private let cgmManager: OttaiCGMManager
@@ -189,17 +179,11 @@ import OttaiKit
                 let found = try await self.cgmManager.discoverSensorCandidates()
                 guard !Task.isCancelled else { return }
                 self.candidates = found
-                // Auto-present only a fresh (unknown-MAC) advertiser. If the
-                // only sensors heard are known/refused ones, drop to the
-                // list so the user sees the badges instead of a dead auto-pick.
-                if let best = self.bestCandidate {
-                    self.selectedMAC = best.mac
-                    self.statusText = ""
-                    self.phase = .confirming
-                } else {
-                    self.statusText = ""
-                    self.phase = .picking
-                }
+                // Proximity does not establish ownership. Ambiguous scans need an explicit choice.
+                self.statusText = ""
+                let eligible = self.eligibleCandidates
+                self.selectedMAC = eligible.count == 1 ? eligible.first?.mac : nil
+                self.phase = self.selectedMAC == nil ? .picking : .confirming
             } catch {
                 guard !Task.isCancelled else { return }
                 self.statusText = ""

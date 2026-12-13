@@ -98,7 +98,8 @@ final class HiroRapidGlucoseAlarms {
             let content = Alert.Content(title: title, body: body, acknowledgeActionButtonLabel: String(localized: "OK"))
             let tone = direction == .rise ? GlucoseAlertType.high.defaultSoundFilename : GlucoseAlertType.low.defaultSoundFilename
             issue(Alert(identifier: identifier, foregroundContent: content, backgroundContent: content,
-                trigger: .immediate, interruptionLevel: .critical, sound: .sound(name: tone)))
+                trigger: .immediate, interruptionLevel: controls.overridesFocus(direction == .rise ? .rapidRise : .rapidFall)
+                    ? .critical : .timeSensitive, sound: .sound(name: tone)))
         }
     }
 }

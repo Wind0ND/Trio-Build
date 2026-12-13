@@ -119,6 +119,30 @@ import Testing
         OttaiSensorCandidate(mac: mac, rssi: rssi)
     }
 
+    @Test("M8 package codes identify a sensor only through a complete GS1 serial")
+    func packageIdentity() {
+        let product = "0106975130610259"
+        let fields = product + "112601011727010110BATCH"
+        let example = fields + "\u{1D}21aabbccddeeff"
+        #expect(OttaiApplicatorCode.mac(fromDataMatrix: example) == "AABBCCDDEEFF")
+        #expect(OttaiApplicatorCode.mac(fromDataMatrix: "]d2" + example) == "AABBCCDDEEFF")
+        #expect(OttaiApplicatorCode.mac(fromPayload: "aa:bb:cc:dd:ee:ff") == "AABBCCDDEEFF")
+        #expect(OttaiApplicatorCode.mac(fromPayload: "6975130610259") == nil)
+        for invalid in [product, "6975130610259", fields + "21aabbccddeeff", example + "0",
+                        example + "\u{1D}21AABBCCDDEEFF", fields + "\u{1D}21AABBCCDDEEFZ",
+                        example.replacingOccurrences(of: product, with: "0100000000000000")] {
+            #expect(OttaiApplicatorCode.mac(fromDataMatrix: invalid) == nil)
+        }
+    }
+
+    @Test("A long Bluetooth advertisement cannot become a sensor address")
+    func rejectsNonAddressPayloads() {
+        #expect(OttaiBLECentral.advertisedMAC(fromManufacturerData: Data([0, 0, 1, 2, 3, 4, 5, 6])) == "010203040506")
+        for length in [0, 2, 7, 9, 27] {
+            #expect(OttaiBLECentral.advertisedMAC(fromManufacturerData: Data(repeating: 1, count: length)) == nil)
+        }
+    }
+
     @Test("A QR-selected MAC is matched case- and separator-insensitively") func matchesNormalizedTarget() {
         let candidates = [
             Self.candidate("AA:BB:CC:DD:EE:02", rssi: -70),

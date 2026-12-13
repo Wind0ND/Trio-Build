@@ -53,6 +53,10 @@ public final class BackgroundKeepAlive: ObservableObject {
     private var latestStoredSample: (() -> Date?)?
     private var sourceIdentifier: (() -> String?)?
     private var sensorWarmup: (() -> DateInterval?)?
+    /// The app owns AlarmKit. A nil date withdraws only its freshness alarm.
+    public typealias SystemReminder = @MainActor (Date?, Date?, String) async -> Bool
+    private var systemReminder: SystemReminder?
+    private var reminderOverridesFocus: () -> Bool = { false }
     private var reminderSoundEnabled: () -> Bool = { true }
     private var currentSourceID = UserDefaults.standard.string(forKey: "backgroundKeepAlive.sourceID")
     private var windows = PeriodicAudioWindows()
@@ -80,6 +84,7 @@ public final class BackgroundKeepAlive: ObservableObject {
     private var refreshTimeout: Task<Void, Never>?
     private var reminderIsPrivate: Bool?
     private var reminderAudible: Bool?
+    private var reminderUsesAlarm: Bool?
     private var reminderSnoozeUntil: Date?
     private struct ReminderPlan: Equatable {
         let deadline: Date?
@@ -87,6 +92,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         var sourceID: String? = nil
         var fireDate: Date? = nil
         var audible = true
+        var useAlarm = false
     }
     private lazy var reminderWriter = LatestAsyncWriter<ReminderPlan> { [weak self] plan in await self?.applyReminder(plan) }
 
@@ -127,7 +133,9 @@ public final class BackgroundKeepAlive: ObservableObject {
                           interruptionChanged: ((Date?) -> Void)? = nil, sourceID: (() -> String?)? = nil,
                           interruptionDelivered: ((Date, Date) -> Void)? = nil,
                           sensorWarmup: (() -> DateInterval?)? = nil,
-                          reminderSoundEnabled: @escaping () -> Bool = { true }) {
+                          reminderSoundEnabled: @escaping () -> Bool = { true },
+                          reminderOverridesFocus: @escaping () -> Bool = { false },
+                          systemReminder: SystemReminder? = nil) {
         self.hasSource = hasSource
         self.latestStoredSample = latestStoredSample
         sourceIdentifier = sourceID
@@ -137,6 +145,8 @@ public final class BackgroundKeepAlive: ObservableObject {
         self.interruptionDelivered = interruptionDelivered
         self.sensorWarmup = sensorWarmup
         self.reminderSoundEnabled = reminderSoundEnabled
+        self.reminderOverridesFocus = reminderOverridesFocus
+        self.systemReminder = systemReminder
         if sourceID == nil, let initialSample { policy.accept(initialSample, now: Date()) }
         notifications.removePendingNotificationRequests(withIdentifiers: ["background-keep-alive-expired"])
         reevaluate()
@@ -402,7 +412,12 @@ public final class BackgroundKeepAlive: ObservableObject {
         let privacyChanged = reminderIsPrivate.map { $0 != isPrivate } ?? false
         let audible = reminderSoundEnabled()
         let snoozeUntil = defaults.object(forKey: Self.globalSnoozeUntilKey) as? Date
-        if privacyChanged || reminderSnoozeUntil != snoozeUntil || reminderAudible != audible { reminderDeadline = nil }
+        let useAlarm = audible && reminderOverridesFocus()
+        let channelChanged = reminderUsesAlarm.map { $0 != useAlarm } ?? false
+        if privacyChanged || channelChanged || reminderSnoozeUntil != snoozeUntil || reminderAudible != audible {
+            reminderDeadline = nil
+        }
+        reminderUsesAlarm = useAlarm
         reminderAudible = audible
         reminderSnoozeUntil = snoozeUntil
         reminderIsPrivate = isPrivate
@@ -410,13 +425,14 @@ public final class BackgroundKeepAlive: ObservableObject {
         if !KeepAliveReminderPolicy.shouldNotify(deadline: deadline, now: now,
             acknowledged: defaults.object(forKey: Self.acknowledgedDeadlineKey) as? Date) {
             reminderDeadline = deadline
-            if privacyChanged { reminderWriter.set(.init(deadline: nil, privateTitle: privateTitle)) }
+            if privacyChanged || channelChanged { reminderWriter.set(.init(deadline: nil, privateTitle: privateTitle)) }
             return
         }
         reminderDeadline = deadline
         clearedReminder = false
         let fireDate = KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: snoozeUntil)
-        reminderWriter.set(.init(deadline: deadline, privateTitle: privateTitle, sourceID: currentSourceID, fireDate: fireDate, audible: audible),
+        reminderWriter.set(.init(deadline: deadline, privateTitle: privateTitle, sourceID: currentSourceID, fireDate: fireDate,
+                                 audible: audible, useAlarm: useAlarm),
                            force: reminderOutcome == .failed)
     }
 
@@ -433,6 +449,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         })
         if !policy.interruptionDue(at: Date()) { interruptionChanged?(nil) }
         guard let deadline = plan.deadline else {
+            _ = await systemReminder?(nil, nil, "")
             notifications.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
             return
         }
@@ -449,6 +466,7 @@ public final class BackgroundKeepAlive: ObservableObject {
               sourceIdentifier == nil || plan.sourceID == sourceIdentifier?(),
               plan.privateTitle == privateReminderTitle?(),
               plan.audible == reminderSoundEnabled(),
+              plan.useAlarm == (plan.audible && reminderOverridesFocus()),
               let current = policy.interruptionDeadline,
               KeepAliveReminderPolicy.canApply(planned: deadline, current: current, now: Date()) else { return }
 
@@ -463,7 +481,14 @@ public final class BackgroundKeepAlive: ObservableObject {
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fireDate.timeIntervalSinceNow), repeats: false)
         let request = UNNotificationRequest(identifier: Self.reminderID, content: content, trigger: trigger)
         do {
-            try await notifications.add(request)
+            // One serialized writer owns both channels. Always keep a notification
+            // fallback if permission is missing or AlarmKit rejects the schedule.
+            let scheduled = await systemReminder?(plan.useAlarm ? deadline : nil, plan.useAlarm ? fireDate : nil, content.title)
+            if plan.useAlarm, scheduled == true {
+                notifications.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
+            } else {
+                try await notifications.add(request)
+            }
             guard reminderDeadline == deadline else { return }
             defaults.set(fireDate, forKey: Self.acknowledgedDeadlineKey)
             if reminderOutcome != .scheduled { reminderOutcome = .scheduled; record(.reminder, .scheduled) }

@@ -9,6 +9,26 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         body(HiroAlarmControls(defaults: defaults), defaults)
     }
+    @Test("Focus preferences preserve the original channels and honor Off") func focus() {
+        fixture { controls, defaults in
+            #expect(controls.useSystemAlarm(.rapidRise))
+            #expect(controls.useSystemAlarm(.rapidFall))
+            #expect(controls.useSystemAlarm(.meal))
+            #expect(!controls.useSystemAlarm(.data))
+            defaults.set(false, forKey: HiroAlarmControls.focusKey(.rapidFall))
+            #expect(!controls.useSystemAlarm(.rapidFall))
+            #expect(controls.useSystemAlarm(.rapidRise))
+            defaults.set(true, forKey: HiroAlarmControls.focusKey(.data))
+            #expect(controls.useSystemAlarm(.data))
+            defaults.set(HiroAlarmControls.RingMode.off.rawValue, forKey: HiroAlarmControls.key(.data, "ringMode"))
+            #expect(!controls.useSystemAlarm(.data))
+            #expect(controls.focusOverride(event: "one") == nil)
+            defaults.set(false, forKey: HiroAlarmControls.eventKey("one"))
+            #expect(controls.focusOverride(event: "one") == false)
+            #expect(controls.focusOverride(event: "two") == nil)
+        }
+    }
+
     @Test("every alarm source has an independent extension timing family") func families() {
         #expect(HiroAlarmControls.family(manager: "Trio",identifier: "glucose.low.a") == .low)
         #expect(HiroAlarmControls.family(manager: "Trio.glucose", identifier: "glucose.fallingFast.a") == .rapidFall)

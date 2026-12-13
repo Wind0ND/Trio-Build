@@ -447,66 +447,66 @@ extension Home.RootView {
         .padding(.horizontal, 10)
     }
 
-    @ViewBuilder func bolusView(_ progress: Decimal) -> some View {
-        /// ensure that state.lastPumpBolus has a value, i.e. there is a last bolus done by the pump and not an external bolus
-        /// - TRUE:  show the pump bolus
-        /// - FALSE:  do not show a progress bar at all
-        if let bolusTotal = state.lastPumpBolus?.bolus?.amount {
-            let bolusFraction = progress * bolusTotal.decimalValue
-            let bolusString =
-                (bolusProgressFormatter.string(from: bolusFraction as NSNumber) ?? "0")
-                    + String(localized: " of ", comment: "Bolus string partial message: 'x U of y U' in home view")
-                    + bolusTotal.decimalValue.formatted(.insulin)
-                    + String(localized: " U", comment: "Insulin unit")
-            let bolusLabel = state
-                .bolusStatus == .inProgress ? String(localized: "Bolusing") : String(localized: "Initiating…")
+    @ViewBuilder func bolusView() -> some View {
+        let progress = state.bolusStatus.fraction(state.bolusProgress)
+        let bolusString: String = {
+            guard let progress, let total = state.bolusStatus.currentTotal(state.apsManager.pumpManager?.status.bolusState)
+            else { return String(localized: "Waiting for pump progress…") }
+            return (bolusProgressFormatter.string(from: (progress * total) as NSNumber) ?? "–")
+                + String(localized: " of ", comment: "Bolus string partial message: 'x U of y U' in home view")
+                + total.formatted(.insulin)
+                + String(localized: " U", comment: "Insulin unit")
+        }()
+        let bolusLabel = state
+            .bolusStatus == .inProgress ? String(localized: "Bolusing") : String(localized: "Initiating…")
 
-            HStack {
-                Image(systemName: "cross.vial.fill")
-                    .font(.system(size: 25))
-                    .accessibilityHidden(true)
+        HStack {
+            Image(systemName: "cross.vial.fill")
+                .font(.system(size: 25))
+                .accessibilityHidden(true)
 
-                Spacer()
+            Spacer()
 
-                VStack {
-                    Text(bolusLabel)
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(bolusString)
-                        .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.padding(.leading, 5)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(bolusLabel))
-                    .accessibilityValue(Text(bolusString))
+            VStack {
+                Text(bolusLabel)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(bolusString)
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.leading, 5)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(bolusLabel))
+                .accessibilityValue(Text(bolusString))
 
-                Spacer()
+            Spacer()
 
-                if state.bolusStatus == .inProgress {
-                    Button {
-                        state.showProgressView()
-                        state.cancelBolus()
-                    } label: {
-                        Image(systemName: "xmark.app")
-                            .font(.system(size: 25))
-                    }
-                    .accessibilityLabel(Text("Cancel bolus"))
-                } else if state.bolusStatus == .initiating {
-                    ProgressView()
+            if state.bolusStatus == .inProgress {
+                Button {
+                    state.showProgressView()
+                    state.cancelBolus()
+                } label: {
+                    Image(systemName: "xmark.app")
+                        .font(.system(size: 25))
                 }
+                .accessibilityLabel(Text("Cancel bolus"))
+            } else if state.bolusStatus == .initiating {
+                ProgressView()
             }
-            .padding(.horizontal, 10)
-            .padding(.trailing, 8)
-            .frame(height: HomeLayout.bottomPanelHeight)
-            .glassPanel(tint: .insulin, tintOpacity: 0.18, strokeOpacity: 0.30)
-            .overlay(alignment: .bottom) {
-                // bar hugs the panel's bottom edge (the slot no longer has outer bottom padding)
+        }
+        .padding(.horizontal, 10)
+        .padding(.trailing, 8)
+        .frame(height: HomeLayout.bottomPanelHeight)
+        .glassPanel(tint: .insulin, tintOpacity: 0.18, strokeOpacity: 0.30)
+        .overlay(alignment: .bottom) {
+            // bar hugs the panel's bottom edge (the slot no longer has outer bottom padding)
+            if let progress {
                 BolusProgressBar(progress: progress)
                     .padding(.horizontal, 18)
                     .padding(.bottom, 1)
             }
-            .padding(.horizontal, 10)
         }
+        .padding(.horizontal, 10)
     }
 
     /// In-app mirror of the meal-time reminder alarm: a live countdown until the user can eat, with the
@@ -853,14 +853,14 @@ extension Home.RootView {
             HiroRecentAlertRow().frame(height: recentAlertHeight)
             VStack(spacing: HomeLayout.bottomZonePadding) {
             Group {
-                if let progress = state.bolusProgress {
-                    bolusView(progress)
+                if state.bolusStatus.isActive {
+                    bolusView()
                 } else {
                     adjustmentView()
                 }
             }
             .frame(height: HomeLayout.bottomPanelHeight)
-            .animation(.easeInOut(duration: 0.2), value: state.bolusProgress != nil)
+            .animation(.easeInOut(duration: 0.2), value: state.bolusStatus.isActive)
 
             multiUsePanel()
                 .frame(height: HomeLayout.statsBannerHeight)

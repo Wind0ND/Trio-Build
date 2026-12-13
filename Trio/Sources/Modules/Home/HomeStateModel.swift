@@ -131,7 +131,6 @@ extension Home {
         var suspendAndResumeEvents: [PumpEventStored] = []
         var batteryFromPersistence: [OpenAPS_Battery] = []
         var bolusStatus: BolusStatus = .noBolus
-        var lastPumpBolus: PumpEventStored?
         var overrides: [OverrideStored] = []
         var overrideRunStored: [OverrideRunStored] = []
         var tempTargetStored: [TempTargetStored] = []
@@ -319,22 +318,6 @@ extension Home {
             return controller
         }()
 
-        @ObservationIgnored let lastBolusControllerDelegate = FetchedResultsControllerDelegate()
-        @ObservationIgnored private(set) lazy var lastBolusController: NSFetchedResultsController<PumpEventStored> = {
-            let request = NSFetchRequest<PumpEventStored>(entityName: "PumpEventStored")
-            request.sortDescriptors = [NSSortDescriptor(keyPath: \PumpEventStored.timestamp, ascending: false)]
-            request.predicate = .forPump(.lastPumpBolus, simulated: glucoseStorage.mockPumpConnected == true)
-            request.fetchLimit = 1
-            let controller = NSFetchedResultsController(
-                fetchRequest: request,
-                managedObjectContext: viewContext,
-                sectionNameKeyPath: nil,
-                cacheName: nil
-            )
-            controller.delegate = lastBolusControllerDelegate
-            return controller
-        }()
-
         @ObservationIgnored let overrideControllerDelegate = FetchedResultsControllerDelegate()
         @ObservationIgnored private(set) lazy var overrideController: NSFetchedResultsController<OverrideStored> = {
             let request = NSFetchRequest<OverrideStored>(entityName: "OverrideStored")
@@ -517,7 +500,6 @@ extension Home {
                 await self.setupEnactedDeterminationController()
                 await self.setupDeterminationController()
                 await self.setupInsulinController()
-                await self.setupLastBolusController()
                 await self.setupOverrideController()
                 await self.setupOverrideRunController()
                 await self.setupTempTargetController()
@@ -715,7 +697,6 @@ extension Home {
                             self.updateDeterminationsFromController()
                             self.setupEnactedDeterminationController()
                             self.setupInsulinController()
-                            self.setupLastBolusController()
                         }
                     }
                     if state == nil {

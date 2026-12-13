@@ -7,6 +7,7 @@ import Foundation
 import SwiftUI
 import Swinject
 import UserNotifications
+import WidgetKit
 
 extension Notification.Name {
     static let initializationCompleted = Notification.Name("initializationCompleted")
@@ -234,7 +235,9 @@ extension Notification.Name {
                             sourceID: { source?.freshnessSourceID },
                             interruptionDelivered: { HiroAlertJournal.shared.dataInterruption(deadline: $0, deliveredAt: $1) },
                             sensorWarmup: { source.flatMap { CGMWarmup.confirmed(for: $0) } },
-                            reminderSoundEnabled: { !HiroAlarmControls.shared.isSilent(.data) }
+                            reminderSoundEnabled: { !HiroAlarmControls.shared.isSilent(.data) },
+                            reminderOverridesFocus: { HiroAlarmControls.shared.overridesFocus(.data) },
+                            systemReminder: HiroDataAlarm.replace
                         )
                         BackgroundKeepAlive.shared.setBackground(scenePhase == .background)
                     }
@@ -420,6 +423,9 @@ extension Notification.Name {
             // extreme sizes that shatter dense layouts. Fragile screens cap tighter (see Home, Statistics).
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .privacyViewingShield()
+            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in
+                Task { @MainActor in await HiroAlertBannerAction.openRingingAlarm() }
+            }
             .onReceive(Foundation.NotificationCenter.default.publisher(for: .onboardingCompleted)) { _ in
                 Task { @MainActor in
                     self.showOnboardingCompletedSplash = true

@@ -182,7 +182,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     /// Called on an actual fire. A delayed alarm already owned by AlarmKit
     /// needs no second audible channel when its in-app timer also fires.
     private func playCriticalAudioFallbackIfNeeded(_ alert: Alert, presentationAlreadyScheduled: Bool = false) {
-        guard alert.interruptionLevel == .critical, let soundName = alert.sound?.filename else { return }
+        guard alert.hiroOverridesFocus, let soundName = alert.sound?.filename else { return }
         Task { @MainActor in
             guard self.isCurrentOccurrence(alert) else { return }
             // Provider-owned repeating plans retain their OS repeat/timer contract.
@@ -337,6 +337,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         // (Trio-internal glucose, owned by `GlucoseAlertCoordinator`) is
         // passed through with the level and sound its producer chose.
         var effective: Alert
+        var focusOverride: Bool?
         if let entry = AlertCatalogRegistry.lookup(alert.identifier) {
             // Tier comes from the catalog, never from the post-override
             // level: a Time-Sensitive alarm with "Override Silence & Focus"
@@ -355,8 +356,15 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 return
             }
             effective = Self.applyDeviceSeverityConfig(config, entry: entry, to: alert)
+            focusOverride = HiroAlarmControls.shared.focusOverride(event: AlertCatalogRegistry.focusID(for: entry))
         } else {
             effective = alert
+            let id = alert.identifier
+            let family = HiroAlarmControls.family(manager: id.managerIdentifier, identifier: id.alertIdentifier)
+            if !HiroAlarmControls.isGlucose(family), family != .meal,
+               !HiroAlarmControls.isProtectedShortTemp(manager: id.managerIdentifier, identifier: id.alertIdentifier) {
+                focusOverride = HiroAlarmControls.shared.focusOverride(event: "uncatalogued." + family.rawValue)
+            }
         }
 
         // Everything that doesn't pierce the snooze/mute window is suppressed entirely while
@@ -375,6 +383,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         var metadata = effective.metadata ?? [:]
         let occurrence = UUID()
         metadata[HiroAlertJournal.occurrenceKey] = .init(occurrence.uuidString)
+        if let focusOverride { metadata[Alert.hiroFocusKey] = .init(focusOverride) }
         // Apply after device overrides. Keep the occurrence and visual delivery, skip audible handoff.
         let silent = HiroAlarmControls.shared.isSilent(effective.identifier)
         effective = Alert(identifier: effective.identifier, foregroundContent: effective.foregroundContent,
@@ -386,7 +395,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         recordIssued(effective)
 
         let soundURL = soundLoader.url(for: effective)
-        let criticalTone = effective.interruptionLevel == .critical && effective.sound?.filename != nil
+        let criticalTone = effective.hiroUsesAlarm
         var handleFailure: (() -> Void)?
         if tracked.identifier == HiroPumpDeliveryConfirmation.identifier,
            tracked.metadata?[HiroDeliveryConfirmationWindow.markerKey] != nil {
@@ -448,7 +457,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         let immediate = HiroPumpDeliveryConfirmation.replacingTrigger(original, deadline: Date(), now: Date())
         liveAlerts[immediate.identifier] = immediate
         modalScheduler.unschedule(identifier: immediate.identifier)
-        if immediate.interruptionLevel != .critical || immediate.sound?.filename == nil {
+        if !immediate.hiroUsesAlarm {
             modalScheduler.schedule(immediate)
             userNotificationScheduler.schedule(immediate, soundURL: soundLoader.url(for: immediate))
         }

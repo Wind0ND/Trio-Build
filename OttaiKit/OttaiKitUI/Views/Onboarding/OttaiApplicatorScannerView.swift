@@ -8,9 +8,10 @@
 
 import SwiftUI
 import OttaiKit
+import Vision
 import VisionKit
 
-/// Reads the sensor MAC from the QR code on the applicator.
+/// Reads an applicator QR code or the M8 package Data Matrix.
 struct OttaiApplicatorScannerView: UIViewControllerRepresentable {
     var didScan: (_ mac: String) -> Void
 
@@ -30,7 +31,7 @@ struct OttaiApplicatorScannerView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            recognizedDataTypes: [.barcode(symbologies: [.qr, .dataMatrix])],
             qualityLevel: .balanced,
             isHighlightingEnabled: true
         )
@@ -63,12 +64,15 @@ struct OttaiApplicatorScannerView: UIViewControllerRepresentable {
         func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems _: [RecognizedItem]) {
             guard !handled else { return }
             for item in addedItems {
-                // Other QR codes in view are ignored rather than reported: the
-                // scanner keeps looking until it sees a MAC.
                 guard case let .barcode(barcode) = item,
-                      let payload = barcode.payloadStringValue,
-                      let mac = OttaiApplicatorCode.mac(fromPayload: payload)
-                else { continue }
+                      let payload = barcode.payloadStringValue else { continue }
+                let address: String?
+                switch barcode.observation.symbology {
+                case .qr: address = OttaiApplicatorCode.mac(fromPayload: payload)
+                case .dataMatrix: address = OttaiApplicatorCode.mac(fromDataMatrix: payload)
+                default: continue
+                }
+                guard let mac = address else { continue }
                 handled = true
                 scanner.stopScanning()
                 didScan(mac)

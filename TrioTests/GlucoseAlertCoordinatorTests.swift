@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Swinject
 import LoopKit
 import UserNotifications
 
@@ -152,6 +153,75 @@ import UserNotifications
         #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm) == GlucoseAlertType.carbsRequired.displayName)
         alarm.name = "Custom carbs alarm"
         #expect(GlucoseAlertCoordinator.notificationTitle(for: alarm) == alarm.name)
+    }
+
+    @MainActor @Test("the command result closes the treatment without a determination", arguments: [0, 42])
+    func finishWithoutDetermination(grams: Int) {
+        let state = Treatments.StateModel()
+        let router = BaseRouter(resolver: Container())
+        state.router = router
+        state.isActive = true
+        state.carbs = Decimal(grams)
+        state.amount = 1
+        router.mainModalScreen.send(.treatmentView)
+        #expect(state.beginSubmission())
+        #expect(!state.beginSubmission())
+        #expect(state.isSubmitting)
+        let result = BolusEnactmentResult.enacted(message: "accepted")
+        state.finishSubmission(message: Treatments.StateModel.pumpMessage(result), mealRecorded: grams > 0)
+        #expect(router.mainModalScreen.value == nil)
+        #expect(!state.isSubmitting)
+        #expect(!state.showDeterminationFailureAlert)
+        router.mainModalScreen.send(.settings)
+        state.finishSubmission()
+        #expect(router.mainModalScreen.value == .settings)
+    }
+
+    @MainActor @Test("a saved meal remains distinct from uncertainty and failed refresh")
+    func savedMealAndFailure() {
+        let state = Treatments.StateModel()
+        state.isActive = true
+        #expect(state.beginSubmission())
+        let error = NSError(domain: "fixture", code: 1)
+        let uncertain = BolusEnactmentResult.uncertainDelivery(message: "unknown", error: error)
+        state.finishSubmission(message: Treatments.StateModel.pumpMessage(uncertain), mealRecorded: true)
+        #expect(state.showDeterminationFailureAlert)
+        #expect(!state.isSubmitting)
+        #expect(!state.beginSubmission())
+        #expect(state.determinationFailureMessage.contains(String(localized: "Meal recorded.")))
+        #expect(Treatments.StateModel.pumpMessage(.failed(message: "declined", error: nil)) == "declined")
+    }
+
+    @MainActor @Test("a dismissed editor cannot dismiss a new sheet")
+    func dismissedEditor() {
+        let state = Treatments.StateModel()
+        state.isActive = true
+        #expect(state.beginSubmission())
+        state.isActive = false
+        state.finishSubmission()
+        #expect(!state.isSubmitting)
+        #expect(!state.beginSubmission())
+    }
+
+    @Test("pump state remains visible without progress and ignores a late zero")
+    func pumpStatusProgress() {
+        #expect(BolusStatus.initiating.isActive)
+        #expect(BolusStatus.inProgress.isActive)
+        #expect(BolusStatus.inProgress.fraction(nil) == nil)
+        #expect(BolusStatus.inProgress.currentTotal(nil) == nil)
+        #expect(BolusStatus.inProgress.fraction(0.4) == 0.4)
+        #expect(BolusStatus.inProgress.fraction(1.1) == nil)
+        #expect(!BolusStatus.noBolus.isActive)
+        #expect(BolusStatus.noBolus.fraction(0) == nil)
+    }
+
+    @Test("legacy rate titles localize without renaming custom alarms")
+    func localizedRateTitles() {
+        var rate = GlucoseAlert(type: .fallingFast)
+        rate.name = "Falling Fast"
+        #expect(rate.displayName == GlucoseAlertType.fallingFast.displayName)
+        rate.name = "My own name"
+        #expect(rate.displayName == rate.name)
     }
 
     @MainActor @Test("a treatment draft requires its own forecast") func mealDraftForecastSelection() {

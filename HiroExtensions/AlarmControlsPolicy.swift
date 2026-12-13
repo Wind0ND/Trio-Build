@@ -64,6 +64,27 @@ final class HiroAlarmControls {
         if ["medtrum", "omni", "dana", "minimed", "tandem", "pump", "tidepool"].contains(where: { value.contains($0) }) { return .pumpState }
         return .other
     }
+    // Only hiro-owned alarms use family preferences. Native glucose variants
+    // retain their own day/night flag, and device events inherit their tier.
+    static func focusKey(_ family: Family) -> String { key(family, "overrideFocus") }
+    static func eventKey(_ event: String) -> String { "hiro.alarmControls.event." + event + ".overrideFocus" }
+
+    static func defaultFocus(_ family: Family) -> Bool {
+        [.rapidRise, .rapidFall, .meal].contains(family)
+    }
+
+    func overridesFocus(_ family: Family) -> Bool {
+        (defaults.object(forKey: Self.focusKey(family)) as? Bool) ?? Self.defaultFocus(family)
+    }
+
+    func focusOverride(event: String) -> Bool? {
+        defaults.object(forKey: Self.eventKey(event)) as? Bool
+    }
+
+    func useSystemAlarm(_ family: Family) -> Bool {
+        overridesFocus(family) && !isSilent(family)
+    }
+
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }
     private func mode(for family: Family) -> RingMode {
         RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit

@@ -75,7 +75,9 @@ final class CriticalAlertAlarmScheduler {
                 observations = Task {
                     for await alarms in AlarmManager.shared.alarmUpdates {
                         guard !Task.isCancelled else { return }
-                        HiroSystemAlarmObservation.observe(alertingIDs: Set(alarms.filter { $0.state == .alerting }.map(\.id)))
+                        let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
+                        HiroSystemAlarmObservation.observe(alertingIDs: ids)
+                        if let id = HiroDataAlarm.currentID, ids.contains(id) { HiroDataAlarm.observed(id) }
                     }
                 }
             }
@@ -206,7 +208,7 @@ final class CriticalAlertAlarmScheduler {
     }
 
     #if canImport(AlarmKit)
-        @available(iOS 26, *) private static var viewButton: AlarmButton {
+        @available(iOS 26, *) static var viewButton: AlarmButton {
             AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "Stop and view")), textColor: .white, systemImageName: "list.bullet")
         }
     #endif
@@ -348,4 +350,98 @@ final class CriticalAlertAlarmScheduler {
             return .result()
         }
     }
+#endif
+
+/// The freshness deadline changes on every sample. Only an observed alarm
+/// belongs in history. Persist the current token for a cold-launch Stop.
+@MainActor enum HiroDataAlarm {
+    private static let key = "hiro.dataAlarm.plan"
+    private static var burst: Task<Void, Never>?
+    static var currentID: UUID? {
+        (UserDefaults.standard.dictionary(forKey: key)?["id"] as? String).flatMap(UUID.init(uuidString:))
+    }
+
+    @discardableResult static func observed(_ id: UUID, stopped: Bool = false) -> UUID? {
+        guard id == currentID, let date = UserDefaults.standard.dictionary(forKey: key)?["deadline"] as? Date else { return nil }
+        let journal = HiroAlertJournal.shared
+        journal.dataInterruption(deadline: date)
+        let row = journal.recent().first { $0.source == "hiro" && $0.kind == "data-interrupted" && $0.resolvedAt == nil }
+        if let row {
+            journal.triggered(id: row.id)
+            if stopped { journal.acknowledge(id: row.id) }
+        }
+        if stopped { clear() }
+        return row?.id
+    }
+
+    private static func clear() {
+        burst?.cancel()
+        burst = nil
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    // Called serially by BackgroundKeepAlive's reminder writer, including recovery,
+    // warmup, privacy changes, snooze and disabling monitoring.
+    static func replace(_ deadline: Date?, _ fire: Date?, _ title: String) async -> Bool {
+        #if canImport(AlarmKit)
+        guard #available(iOS 26, *) else { return false }
+        let manager = AlarmManager.shared
+        do {
+            if let id = currentID {
+                if let old = try manager.alarms.first(where: { $0.id == id }) {
+                    if old.state == .alerting { try manager.stop(id: id) }
+                    else { try manager.cancel(id: id) }
+                }
+                clear()
+            }
+            guard let deadline, let fire, manager.authorizationState == .authorized else { return false }
+            let date = max(fire, Date().addingTimeInterval(2))
+            let id = UUID()
+            let stop = AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "Stop")),
+                                   textColor: .white, systemImageName: "stop.circle")
+            let presentation = AlarmPresentation(alert: AlarmPresentation.Alert(
+                title: LocalizedStringResource(stringLiteral: title), stopButton: stop,
+                secondaryButton: CriticalAlertAlarmScheduler.viewButton, secondaryButtonBehavior: .custom))
+            let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: .red)
+            let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
+                schedule: .fixed(date), attributes: attributes, stopIntent: StopDataAlarmIntent(id: id),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: id.uuidString), sound: .default)
+            UserDefaults.standard.set(["id": id.uuidString, "deadline": deadline], forKey: key)
+            do {
+                _ = try await manager.schedule(id: id, configuration: configuration)
+            } catch {
+                clear()
+                throw error
+            }
+            if let duration = HiroAlarmControls.shared.ringDuration(manager: "hiro", identifier: "background-keep-alive-stall") {
+                burst = Task {
+                    do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow + duration))) }
+                    catch { return }
+                    guard currentID == id,
+                          (try? manager.alarms.contains { $0.id == id && $0.state == .alerting }) == true else { return }
+                    observed(id)
+                    try? manager.stop(id: id)
+                }
+            }
+            return true
+        } catch {
+            warning(.alerts, "Could not update the data interruption alarm", error: error)
+        }
+        #endif
+        return false
+    }
+}
+
+#if canImport(AlarmKit)
+@available(iOS 26, *) struct StopDataAlarmIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Stop Trio Alarm"
+    static var isDiscoverable: Bool = false
+    @Parameter(title: "Alarm") var alarm: String
+    init() {}
+    init(id: UUID) { alarm = id.uuidString }
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: alarm) { await HiroDataAlarm.observed(id, stopped: true) }
+        return .result()
+    }
+}
 #endif

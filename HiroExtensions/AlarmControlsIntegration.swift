@@ -8,6 +8,38 @@ extension HiroAlarmControls {
     }
 }
 
+// A catalog slug is stable across successive alarms. The numeric end of a
+// Tandem identifier and Omni's formatted fault message are occurrence data.
+extension AlertCatalogRegistry {
+    static func focusID(for entry: Alert.CatalogEntry) -> String {
+        let id = entry.identifier
+        if let template = tandemTemplate(for: id) { return template.id }
+        if id.managerIdentifier == "Omni:pumpFault" {
+            return "Omni:pumpFault." + String(describing: entry.concept)
+        }
+        return entry.id
+    }
+
+    static let focusEntries: [Alert.CatalogEntry] = {
+        let faults = ["14", "18", "1C", "00"].compactMap {
+            lookup(Alert.Identifier(managerIdentifier: "Omni:pumpFault", alertIdentifier: "Fault Event Code 0x" + $0))
+        }
+        let steps = NotLoopingMonitor.focusSteps.compactMap { lookup($0.id) }
+        var seen = Set<String>()
+        return (steps + entries + faults).filter { seen.insert(focusID(for: $0)).inserted }
+    }()
+}
+
+extension Alert {
+    // Keep the alert's medical severity, app snooze and device acknowledgement
+    // independent of the user's choice of audible channel.
+    static let hiroFocusKey = "hiro.overrideFocus"
+    var hiroOverridesFocus: Bool {
+        (metadata?[Self.hiroFocusKey]?.wrapped as? Bool) ?? (interruptionLevel == .critical)
+    }
+    var hiroUsesAlarm: Bool { hiroOverridesFocus && sound?.filename != nil }
+}
+
 #if canImport(AlarmKit)
 import AlarmKit
 import AppIntents
@@ -30,7 +62,43 @@ enum HiroMealAlarmActions {
 /// A tap on a live presentation acts on that occurrence only. Opening the
 /// journal from Home or the extensions menu remains a read-only operation.
 @MainActor enum HiroAlertBannerAction {
+    // A foreground transition alone is never a tap. For an untargeted Live Activity
+    // continuation require exactly one alarm and a matching, still-open occurrence.
+    static func ringingOccurrence(ids: Set<UUID>, records: [JournalAlert]) -> UUID? {
+        guard ids.count == 1, let id = ids.first else { return nil }
+        let matches = records.filter { row in
+            guard row.systemScheduledAt != nil,
+                  activeRecord(row.id, in: records) != nil else { return false }
+            let identifier = Alert.Identifier(managerIdentifier: row.source, alertIdentifier: row.kind)
+            if identifier == .mealTimeReminderEat { return row.id == id }
+            return CriticalAlertAlarmScheduler.alarmID(for: identifier) == id
+        }
+        return matches.count == 1 ? matches.first?.id : nil
+    }
+
+    static func openRingingAlarm() async {
+        #if canImport(AlarmKit)
+        guard #available(iOS 26, *), let alarms = try? AlarmManager.shared.alarms else { return }
+        let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
+        guard ids.count == 1, let id = ids.first else { return }
+        if id == HiroDataAlarm.currentID {
+            await open(occurrence: id)
+        } else if let occurrence = ringingOccurrence(ids: ids, records: HiroAlertJournal.shared.recent()) {
+            await open(occurrence: occurrence)
+        }
+        #endif
+    }
+
     static func open(occurrence: UUID?, presentedIdentifier: Alert.Identifier? = nil) async {
+        #if canImport(AlarmKit)
+        if #available(iOS 26, *), let id = occurrence, id == HiroDataAlarm.currentID {
+            guard (try? AlarmManager.shared.alarms.contains { $0.id == id && $0.state == .alerting }) == true else { return }
+            do { try AlarmManager.shared.stop(id: id) }
+            catch { warning(.alerts, "Stopping the data alarm failed", error: error); return }
+            HiroAlertHistoryNavigation.shared.request(occurrence: HiroDataAlarm.observed(id, stopped: true))
+            return
+        }
+        #endif
         await open(occurrence: occurrence, navigation: .shared) { await stop($0, presentedIdentifier: presentedIdentifier) }
     }
 

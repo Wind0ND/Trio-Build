@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Reduces false data interruption alerts during confirmed sensor warmup. Select Off under Ringing duration to silence new alerts in a category while keeping notifications and history. Previously scheduled alarms and protected cancellation alerts may still sound."
+    "whats_new": "Fixes a treatment screen that could keep waiting after meal and bolus entry when recalculation failed. Shows current pump progress, recognizes supported Ottai M8 package codes, and asks you to select between nearby sensors. Adds per-event Focus settings, Chinese alert translations and targeted dismissal when opening an identifiable ringing alarm. Check pump and treatment history before repeating an entry."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "减少传感器预热期间的数据中断误报。在扩展的闹钟设置中，可将单个类别的“每次响铃时长”设为“关闭”，保留通知和警报记录。已安排的闹钟和取消未确认的保护闹钟仍可能响铃。"
+    "whats_new": "修复同时提交餐食和大剂量后，计算无法刷新时治疗页可能一直等待的问题。输注进度使用泵当前状态。补充欧态 M8 包装码识别和多设备选择，新增按事件设置覆盖专注模式，补全警报中文。打开可识别的响铃横幅可停止对应闹钟。请核对泵历史和治疗记录，避免重复提交。"
   }
 }

@@ -1,6 +1,936 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Altitude Out of Range" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "海拔超出范围"
+          }
+        }
+      }
+    },
+    "Auto-Off" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动关机"
+          }
+        }
+      }
+    },
+    "Auto-Off Warning" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动关机预警"
+          }
+        }
+      }
+    },
+    "Basal Compare" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础率对比"
+          }
+        }
+      }
+    },
+    "Basal Limit Reached" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达基础率上限"
+          }
+        }
+      }
+    },
+    "Basal Limit Warning" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础率上限预警"
+          }
+        }
+      }
+    },
+    "Battery Shutdown" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电池耗尽关机"
+          }
+        }
+      }
+    },
+    "Blood Glucose Measure" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测量血糖"
+          }
+        }
+      }
+    },
+    "Button Alert" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按键警报"
+          }
+        }
+      }
+    },
+    "Cartridge Empty" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "药筒已空"
+          }
+        }
+      }
+    },
+    "Cartridge Error" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "药筒故障"
+          }
+        }
+      }
+    },
+    "Cartridge Removed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "药筒已移除"
+          }
+        }
+      }
+    },
+    "Charging Problem" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "充电异常"
+          }
+        }
+      }
+    },
+    "Check Shaft" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查推杆"
+          }
+        }
+      }
+    },
+    "Daily Insulin Limit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每日胰岛素上限"
+          }
+        }
+      }
+    },
+    "Daily Limit Reached" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达每日上限"
+          }
+        }
+      }
+    },
+    "Data Error" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据错误"
+          }
+        }
+      }
+    },
+    "Device Connection Error" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备连接错误"
+          }
+        }
+      }
+    },
+    "Device Paired" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备已配对"
+          }
+        }
+      }
+    },
+    "Empty Reservoir" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "储药器已空"
+          }
+        }
+      }
+    },
+    "Fill Tubing In Progress" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在充填管路"
+          }
+        }
+      }
+    },
+    "Hourly Insulin Limit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小时胰岛素上限"
+          }
+        }
+      }
+    },
+    "Incomplete Bolus" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大剂量输注未完成"
+          }
+        }
+      }
+    },
+    "Incomplete Cartridge Change" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换药筒未完成"
+          }
+        }
+      }
+    },
+    "Incomplete Fill Cannula" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "套管充填未完成"
+          }
+        }
+      }
+    },
+    "Incomplete Fill Tubing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管路充填未完成"
+          }
+        }
+      }
+    },
+    "Incomplete Setting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置未完成"
+          }
+        }
+      }
+    },
+    "Incomplete Temp Rate" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "临时基础率设置未完成"
+          }
+        }
+      }
+    },
+    "Invalid Date" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日期无效"
+          }
+        }
+      }
+    },
+    "Low Insulin" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "胰岛素余量低"
+          }
+        }
+      }
+    },
+    "Low Pump Battery" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵电量低"
+          }
+        }
+      }
+    },
+    "Low RileyLink Battery" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RileyLink 电量低"
+          }
+        }
+      }
+    },
+    "Minimum Basal" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低基础率"
+          }
+        }
+      }
+    },
+    "Missed Blood Glucose Check" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未按时测量血糖"
+          }
+        }
+      }
+    },
+    "No Sensor Readings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无传感器读数"
+          }
+        }
+      }
+    },
+    "Patch Expiring Soon" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片即将到期"
+          }
+        }
+      }
+    },
+    "Patch Fault" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片故障"
+          }
+        }
+      }
+    },
+    "Pod Expiration Reminder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵到期提醒"
+          }
+        }
+      }
+    },
+    "Pod Expired" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵已到期"
+          }
+        }
+      }
+    },
+    "Pod Fault" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵故障"
+          }
+        }
+      }
+    },
+    "Pod Occlusion" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵堵塞"
+          }
+        }
+      }
+    },
+    "Pod Pairing Incomplete" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵配对未完成"
+          }
+        }
+      }
+    },
+    "Pod Reservoir Empty" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵储药器已空"
+          }
+        }
+      }
+    },
+    "Pod Shutdown Imminent" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贴片泵即将关机"
+          }
+        }
+      }
+    },
+    "Pressure Out of Range" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "气压超出范围"
+          }
+        }
+      }
+    },
+    "Pump Alarm" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵警报"
+          }
+        }
+      }
+    },
+    "Pump Alert" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵提醒"
+          }
+        }
+      }
+    },
+    "Pump Base Restarted" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵底座已重启"
+          }
+        }
+      }
+    },
+    "Pump Battery 0%" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵电量为 0%"
+          }
+        }
+      }
+    },
+    "Pump Connection Error" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵连接错误"
+          }
+        }
+      }
+    },
+    "Pump Malfunction" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵故障"
+          }
+        }
+      }
+    },
+    "Pump Rebooting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵正在重启"
+          }
+        }
+      }
+    },
+    "Pump Reservoir Empty" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵储药器已空"
+          }
+        }
+      }
+    },
+    "Pump Reservoir Low" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵储药器余量低"
+          }
+        }
+      }
+    },
+    "Pump Reset" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵已重置"
+          }
+        }
+      }
+    },
+    "Pump Shutdown" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵已关机"
+          }
+        }
+      }
+    },
+    "Re-scan Sensor" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新扫描传感器"
+          }
+        }
+      }
+    },
+    "Remaining Insulin Level" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "胰岛素余量"
+          }
+        }
+      }
+    },
+    "Resume Insulin" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复胰岛素输注"
+          }
+        }
+      }
+    },
+    "Resume Pump" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复泵运行"
+          }
+        }
+      }
+    },
+    "Sensor Attention" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器需要处理"
+          }
+        }
+      }
+    },
+    "Sensor Connection Refused" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器拒绝连接"
+          }
+        }
+      }
+    },
+    "Sensor Expires in 2 Hours" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器将在 2 小时后到期"
+          }
+        }
+      }
+    },
+    "Sensor Expires in 24 Hours" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器将在 24 小时后到期"
+          }
+        }
+      }
+    },
+    "Sensor Failed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器故障"
+          }
+        }
+      }
+    },
+    "Sensor Not Activated" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器未激活"
+          }
+        }
+      }
+    },
+    "Sensor Session Ended" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器会话已结束"
+          }
+        }
+      }
+    },
+    "Stuck Button" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按键卡住"
+          }
+        }
+      }
+    },
+    "Suspend In Progress Reminder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输注暂停中提醒"
+          }
+        }
+      }
+    },
+    "Temperature Out of Range" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "温度超出范围"
+          }
+        }
+      }
+    },
+    "Tidepool Service Authorization" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidepool 服务授权"
+          }
+        }
+      }
+    },
+    "USB Connection" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 连接"
+          }
+        }
+      }
+    },
+    "Unexpected Alert" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "意外警报"
+          }
+        }
+      }
+    },
+    "Unknown Pump Error" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知泵错误"
+          }
+        }
+      }
+    },
+    "Suspend Time Expired" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停时间已到"
+          }
+        }
+      }
+    },
+    "Shutdown Imminent" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即将关机"
+          }
+        }
+      }
+    },
+    "Sensor Failure" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传感器故障"
+          }
+        }
+      }
+    },
+    "Sound is off" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音已关闭"
+          }
+        }
+      }
+    },
+    "Scheduled by iOS at" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统接受安排时间"
+          }
+        }
+      }
+    },
+    "These switches use your existing Trio glucose alarms, including separate day and night settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里与 Trio 的血糖警报设置同步。若已分别设置日间和夜间警报，可单独开关。"
+          }
+        }
+      }
+    },
+    "Requires alarm permission and sound. Turning this off uses notifications that follow your Focus settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要允许闹钟权限并开启声音。关闭后改用通知，受系统专注模式设置影响。"
+          }
+        }
+      }
+    },
+    "Events follow Device Alarms until changed. Enable Play Sound for the applicable period. Changes apply to new alerts." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认沿用设备警报设置。请在相应时段开启“播放声音”。更改仅适用于新警报。"
+          }
+        }
+      }
+    },
+    "Unlisted events" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他未列出的事件"
+          }
+        }
+      }
+    },
+    "Repeated loop warning" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闭环中断重复提醒"
+          }
+        }
+      }
+    },
+    "Use device settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复设备警报设置"
+          }
+        }
+      }
+    },
+    "Set Focus override and ringing duration for each direction in Alarm settings. The same direction can alert again 15 minutes after ringing stops." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在闹钟设置中分别设置快速上升和快速下降是否覆盖专注模式及响铃时长。响铃结束 15 分钟后，同一方向可再次提醒。"
+          }
+        }
+      }
+    },
+    "Waiting for pump progress…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待泵报告进度…"
+          }
+        }
+      }
+    },
+    "Waiting for pump confirmation…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待泵确认…"
+          }
+        }
+      }
+    },
+    "Meal recorded." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "餐食已记录。"
+          }
+        }
+      }
+    },
+    "Could not confirm meal storage. Check treatment history." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认餐食是否已保存。请核对治疗记录。"
+          }
+        }
+      }
+    },
+    "The calculation could not be refreshed. Do not re-enter this meal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "计算结果未能刷新。请勿重复录入这餐。"
+          }
+        }
+      }
+    },
+    "Authentication cancelled." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消身份验证。"
+          }
+        }
+      }
+    },
+    "Bolus delivery is uncertain. Check pump history before repeating." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认大剂量输注结果。请先核对泵的输注历史，避免重复输注。"
+          }
+        }
+      }
+    },
     "A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms." : {
       "localizations" : {
         "zh-Hans" : {
@@ -9235,8 +10165,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%@ Insulin"
+            "state" : "translated",
+            "value" : "%@ 胰岛素"
           }
         },
         "zh-Hant" : {
@@ -123635,8 +124565,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Displays real-time glucose readings from your CGM that were smoothed using the Savitzky-Golay filter. The displayed glucose readings may not match the actual readings from your CGM."
+            "state" : "translated",
+            "value" : "显示经 Savitzky-Golay 滤波器平滑处理的实时血糖值。显示值可能与 CGM 的实际读数不同。"
           }
         },
         "zh-Hant" : {
@@ -155107,8 +156037,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "For simplicity reasons, oref's various forecast curves are displayed as a \"Cone of Uncertainty\" that depicts a possible, forecasted range of future glucose fluctuation based on the current data and the algorithm's result."
+            "state" : "translated",
+            "value" : "为了简化显示，oref 将多条预测曲线合并为一个扇形范围，用来表示根据当前数据和算法结果估算的未来血糖波动范围。"
           }
         },
         "zh-Hant" : {
@@ -179531,8 +180461,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "If carb entries decay too slowly, it is possible to set a lower than default setting. But this should typically be addressed by tuning ISF and CR settings instead, which in combination determines the rate of carb decay."
+            "state" : "translated",
+            "value" : "如果记录的碳水化合物消耗过慢，可以将此项设为低于默认值的数值。通常应先调整胰岛素敏感系数（ISF）和碳水系数（CR），两者共同决定碳水化合物的消耗速率。"
           }
         },
         "zh-Hant" : {
@@ -292960,8 +293890,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Setup & Configuration"
+            "state" : "translated",
+            "value" : "设置与配置"
           }
         },
         "zh-Hant" : {
@@ -362100,8 +363030,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Turning this on will show the grams of carbs needed to prevent a low as a notification badge on the Trio home screen located above the main icon.\n\nOnce enabled, set the Carbs Required Threshold to the lowest number of carbs you'd like to be recommended. A recommendation will not be given if carbs required is below this number.\n\nNote: The carbs suggested with this feature are to be used as a recommendation, not as a requirement. Depending on the current accuracy of your sensor and the accuracy of your settings, the suggested carbs can vary widely. Use your best judgement before ingesting the suggested quantity of carbs."
+            "state" : "translated",
+            "value" : "开启后，Trio 主屏幕的应用图标上会以角标显示预防低血糖所需的碳水化合物克数。\n\n开启后，请将补充碳水化合物的提醒阈值设为你希望收到建议的最低克数。所需克数低于阈值时不会提示。\n\n此数值仅供参考，传感器的准确度和设置都会显著影响建议量。摄入前请根据实际情况自行判断。"
           }
         },
         "zh-Hant" : {
@@ -417179,8 +418109,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$@/5 min"
+            "state" : "translated",
+            "value" : "%1$@ %2$@/5 分钟"
           }
         },
         "zh-Hant" : {
@@ -417606,8 +418536,8 @@
             "plural" : {
               "other" : {
                 "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld days"
+                  "state" : "translated",
+                  "value" : "%lld 天"
                 }
               }
             }
@@ -418042,8 +418972,8 @@
             "plural" : {
               "other" : {
                 "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld hours"
+                  "state" : "translated",
+                  "value" : "%lld 小时"
                 }
               }
             }
@@ -418478,8 +419408,8 @@
             "plural" : {
               "other" : {
                 "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld readings"
+                  "state" : "translated",
+                  "value" : "%lld 条读数"
                 }
               }
             }
@@ -418617,8 +419547,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Adds the watch’s battery to the device status Trio uploads"
+            "state" : "translated",
+            "value" : "在 Trio 上传的设备状态中包含手表电量"
           }
         },
         "zh-Hant" : {
@@ -418747,8 +419677,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Adjustments:"
+            "state" : "translated",
+            "value" : "调整"
           }
         },
         "zh-Hant" : {
@@ -418878,8 +419808,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Bolus Failed"
+            "state" : "translated",
+            "value" : "大剂量输注失败"
           }
         },
         "zh-Hant" : {
@@ -419008,8 +419938,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Bolus, carb and meal entries, overrides and temp targets."
+            "state" : "translated",
+            "value" : "大剂量输注、碳水化合物和餐食记录、临时调整及临时目标。"
           }
         },
         "zh-Hant" : {
@@ -419138,8 +420068,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Calibration"
+            "state" : "translated",
+            "value" : "校准"
           }
         },
         "zh-Hant" : {
@@ -419268,8 +420198,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "CGM Address"
+            "state" : "translated",
+            "value" : "CGM 地址"
           }
         },
         "zh-Hant" : {
@@ -419398,8 +420328,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Choose which actions can be started from the Apple Watch. Actions the selected mode does not allow are hidden on the watch and rejected by Trio."
+            "state" : "translated",
+            "value" : "选择可在 Apple Watch 上发起的操作。手表会隐藏当前模式不允许的操作，Trio 也会拒绝这些操作。"
           }
         },
         "zh-Hant" : {
@@ -419528,8 +420458,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Choose which actions can be started from the Apple Watch. See hint for more details."
+            "state" : "translated",
+            "value" : "选择可在 Apple Watch 上发起的操作。更多信息请查看提示。"
           }
         },
         "zh-Hant" : {
@@ -419658,8 +420588,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Companion (Default):"
+            "state" : "translated",
+            "value" : "配套模式（默认）"
           }
         },
         "zh-Hant" : {
@@ -419788,8 +420718,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Data Source"
+            "state" : "translated",
+            "value" : "数据来源"
           }
         },
         "zh-Hant" : {
@@ -419919,8 +420849,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Delivery Uncertain"
+            "state" : "translated",
+            "value" : "输注结果未确认"
           }
         },
         "zh-Hant" : {
@@ -420049,8 +420979,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Drop in 5 Minutes"
+            "state" : "translated",
+            "value" : "5 分钟内的下降量"
           }
         },
         "zh-Hant" : {
@@ -420179,8 +421109,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Excess noise"
+            "state" : "translated",
+            "value" : "噪声过大"
           }
         },
         "zh-Hant" : {
@@ -420309,8 +421239,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Failed"
+            "state" : "translated",
+            "value" : "失败"
           }
         },
         "zh-Hant" : {
@@ -420440,8 +421370,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Fall Rate"
+            "state" : "translated",
+            "value" : "下降速率"
           }
         },
         "zh-Hant" : {
@@ -420571,8 +421501,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Falling Fast"
+            "state" : "translated",
+            "value" : "血糖快速下降"
           }
         },
         "zh-Hant" : {
@@ -420701,8 +421631,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Fires only when glucose is at or above this value."
+            "state" : "translated",
+            "value" : "血糖等于或高于此值时才会触发警报。"
           }
         },
         "zh-Hant" : {
@@ -420831,8 +421761,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Fires only when glucose is at or below this value."
+            "state" : "translated",
+            "value" : "血糖等于或低于此值时才会触发警报。"
           }
         },
         "zh-Hant" : {
@@ -420962,8 +421892,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Fires when glucose is dropping at or faster than the selected rate. This is an early warning, not a prediction of a low."
+            "state" : "translated",
+            "value" : "血糖下降速率达到或超过设定值时发出预警。此警报仅提示当前下降速度，不预测低血糖。"
           }
         },
         "zh-Hant" : {
@@ -421093,8 +422023,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Fires when glucose is rising at or faster than the selected rate."
+            "state" : "translated",
+            "value" : "血糖上升速率达到或超过设定值时发出警报。"
           }
         },
         "zh-Hant" : {
@@ -421223,8 +422153,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Flatline"
+            "state" : "translated",
+            "value" : "读数持续无变化"
           }
         },
         "zh-Hant" : {
@@ -421353,8 +422283,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Follower"
+            "state" : "translated",
+            "value" : "关注者"
           }
         },
         "zh-Hant" : {
@@ -421484,8 +422414,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Glucose %@, falling fast."
+            "state" : "translated",
+            "value" : "当前血糖 %@，正在快速下降。"
           }
         },
         "zh-Hant" : {
@@ -421615,8 +422545,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Glucose %@, rising fast."
+            "state" : "translated",
+            "value" : "当前血糖 %@，正在快速上升。"
           }
         },
         "zh-Hant" : {
@@ -421745,8 +422675,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Grace"
+            "state" : "translated",
+            "value" : "宽限期"
           }
         },
         "zh-Hant" : {
@@ -421875,8 +422805,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Heartbeat"
+            "state" : "translated",
+            "value" : "心跳信号"
           }
         },
         "zh-Hant" : {
@@ -422005,8 +422935,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Master"
+            "state" : "translated",
+            "value" : "主设备"
           }
         },
         "zh-Hant" : {
@@ -422135,8 +423065,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "No treatments, overrides or temp targets. Alerts can still be snoozed from the watch."
+            "state" : "translated",
+            "value" : "无法执行治疗操作、设置临时调整或临时目标。仍可在手表上稍后提醒警报。"
           }
         },
         "zh-Hant" : {
@@ -422266,8 +423196,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Not allowed by the Watch Usage Mode in Trio settings."
+            "state" : "translated",
+            "value" : "Trio 设置中所选的手表使用模式不允许此操作。"
           }
         },
         "zh-Hant" : {
@@ -422396,8 +423326,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Not started"
+            "state" : "translated",
+            "value" : "未启动"
           }
         },
         "zh-Hant" : {
@@ -422526,8 +423456,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Not used"
+            "state" : "translated",
+            "value" : "未使用"
           }
         },
         "zh-Hant" : {
@@ -422656,8 +423586,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Only When Above"
+            "state" : "translated",
+            "value" : "仅在血糖达到或高于设定值时"
           }
         },
         "zh-Hant" : {
@@ -422786,8 +423716,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Only When Below"
+            "state" : "translated",
+            "value" : "仅在血糖达到或低于设定值时"
           }
         },
         "zh-Hant" : {
@@ -422916,8 +423846,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Open Treatments"
+            "state" : "translated",
+            "value" : "打开治疗记录"
           }
         },
         "zh-Hant" : {
@@ -423046,8 +423976,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Opens the Treatments screen in Trio."
+            "state" : "translated",
+            "value" : "打开 Trio 的治疗记录页面。"
           }
         },
         "zh-Hant" : {
@@ -423176,8 +424106,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Overrides and temp targets only. No bolus, carb or meal entries."
+            "state" : "translated",
+            "value" : "仅限临时调整和临时目标。无法输注大剂量、记录碳水化合物或餐食。"
           }
         },
         "zh-Hant" : {
@@ -423306,8 +424236,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Persistent noise"
+            "state" : "translated",
+            "value" : "持续噪声"
           }
         },
         "zh-Hant" : {
@@ -423437,8 +424367,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Pump Communication Error"
+            "state" : "translated",
+            "value" : "胰岛素泵通信错误"
           }
         },
         "zh-Hant" : {
@@ -423567,8 +424497,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Remaining"
+            "state" : "translated",
+            "value" : "剩余"
           }
         },
         "zh-Hant" : {
@@ -423697,8 +424627,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Required"
+            "state" : "translated",
+            "value" : "必需"
           }
         },
         "zh-Hant" : {
@@ -423827,8 +424757,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Rise in 5 Minutes"
+            "state" : "translated",
+            "value" : "5 分钟内的上升量"
           }
         },
         "zh-Hant" : {
@@ -423958,8 +424888,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Rise Rate"
+            "state" : "translated",
+            "value" : "上升速率"
           }
         },
         "zh-Hant" : {
@@ -424089,8 +425019,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Rising Fast"
+            "state" : "translated",
+            "value" : "血糖快速上升"
           }
         },
         "zh-Hant" : {
@@ -424219,8 +425149,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Searching for the transmitter"
+            "state" : "translated",
+            "value" : "正在搜索发射器"
           }
         },
         "zh-Hant" : {
@@ -424349,8 +425279,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Sensor error"
+            "state" : "translated",
+            "value" : "传感器错误"
           }
         },
         "zh-Hant" : {
@@ -424479,8 +425409,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Shared Calendar"
+            "state" : "translated",
+            "value" : "共享日历"
           }
         },
         "zh-Hant" : {
@@ -424609,8 +425539,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Stopped"
+            "state" : "translated",
+            "value" : "已停止"
           }
         },
         "zh-Hant" : {
@@ -424739,8 +425669,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Temporary sensor issue"
+            "state" : "translated",
+            "value" : "传感器暂时异常"
           }
         },
         "zh-Hant" : {
@@ -424869,8 +425799,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "This is the rate of drop per 5 minutes, measured over the last 15 minutes. Fires when glucose drops at least this fast."
+            "state" : "translated",
+            "value" : "根据过去 15 分钟的读数计算每 5 分钟的血糖下降量。达到或超过设定值时发出警报。"
           }
         },
         "zh-Hant" : {
@@ -424999,8 +425929,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "This is the rate of rise per 5 minutes, measured over the last 15 minutes. Fires when glucose rises at least this fast."
+            "state" : "translated",
+            "value" : "根据过去 15 分钟的读数计算每 5 分钟的血糖上升量。达到或超过设定值时发出警报。"
           }
         },
         "zh-Hant" : {
@@ -425129,8 +426059,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "To bolus anyway, dial crown."
+            "state" : "translated",
+            "value" : "如仍要输注大剂量，请转动数码表冠。"
           }
         },
         "zh-Hant" : {
@@ -425260,8 +426190,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Transmitter expired"
+            "state" : "translated",
+            "value" : "发射器已过期"
           }
         },
         "zh-Hant" : {
@@ -425390,8 +426320,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Upload Watch Readings to Nightscout"
+            "state" : "translated",
+            "value" : "将手表读数上传至 Nightscout"
           }
         },
         "zh-Hant" : {
@@ -425520,8 +426450,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "View:"
+            "state" : "translated",
+            "value" : "查看"
           }
         },
         "zh-Hant" : {
@@ -425650,8 +426580,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Watch Battery to Nightscout"
+            "state" : "translated",
+            "value" : "将手表电量上传至 Nightscout"
           }
         },
         "zh-Hant" : {
@@ -425780,8 +426710,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Watch Usage Mode"
+            "state" : "translated",
+            "value" : "手表使用模式"
           }
         },
         "zh-Hant" : {
@@ -425918,8 +426848,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Adjustments"
+            "state" : "translated",
+            "value" : "调整"
           }
         },
         "zh-Hant" : {
@@ -426056,8 +426986,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Companion"
+            "state" : "translated",
+            "value" : "配套模式"
           }
         },
         "zh-Hant" : {
@@ -426194,8 +427124,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "View"
+            "state" : "translated",
+            "value" : "查看"
           }
         },
         "zh-Hant" : {
@@ -426324,8 +427254,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "When this is on, the watch reports its battery level and charging to the iPhone, and Trio adds it to the device status it uploads to Nightscout, where followers such as LoopFollow can show it. Off by default: anyone who can see your Nightscout sees it too."
+            "state" : "translated",
+            "value" : "开启后，手表会将电量和充电状态发送至 iPhone。Trio 会将其加入上传至 Nightscout 的设备状态，供 LoopFollow 等应用显示。任何可查看你 Nightscout 的人都能看到这些信息，此选项默认关闭。"
           }
         },
         "zh-Hant" : {
@@ -426454,8 +427384,8 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "When your iPhone stops getting readings, your watch sends its own readings to Nightscout, so your followers still see them.\n\nYour watch needs internet for this, through your iPhone, Wi-Fi or cellular. Without it, the watch sends the readings later, up to one day after they were taken."
+            "state" : "translated",
+            "value" : "当 iPhone 停止接收读数时，手表会将自己的读数上传到 Nightscout，让关注者能继续查看。\n\n手表需要通过 iPhone、无线局域网或蜂窝网络联网。离线时，手表会在恢复连接后补传最近一天内的读数。"
           }
         },
         "zh-Hant" : {

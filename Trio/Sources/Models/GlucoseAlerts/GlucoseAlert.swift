@@ -7,6 +7,14 @@ struct GlucoseAlert: Identifiable, Codable, Equatable {
     var id: UUID
     var type: GlucoseAlertType
     var name: String
+    /// Earlier releases persisted the English rate labels even on Chinese devices.
+    var displayName: String {
+        switch (type, name) {
+        case (_, ""), (.fallingFast, "Falling Fast"), (.risingFast, "Rising Fast"):
+            return type.displayName
+        default: return name
+        }
+    }
     var isEnabled: Bool
     var thresholdMgDL: Decimal
     /// Rate alarms only: Falling Fast fires at or below, Rising Fast at or

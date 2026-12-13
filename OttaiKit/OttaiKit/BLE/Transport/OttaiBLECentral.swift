@@ -195,7 +195,8 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
     }
 
     public static func advertisedMAC(fromManufacturerData data: Data?) -> String? {
-        guard let data, data.count > 2 else { return nil }
+        // Two manufacturer bytes followed by exactly one six-byte address.
+        guard let data, data.count == 8 else { return nil }
         return data.dropFirst(2).map { String(format: "%02X", $0) }.joined()
     }
 

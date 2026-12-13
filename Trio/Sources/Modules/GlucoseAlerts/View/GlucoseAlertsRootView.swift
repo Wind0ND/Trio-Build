@@ -268,7 +268,7 @@ extension GlucoseAlerts {
                         .font(.title3)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(alarm.name)
+                        Text(alarm.displayName)
                             .foregroundColor(.primary)
                         Text(summary(for: alarm))
                             .font(.footnote)
@@ -318,7 +318,7 @@ extension GlucoseAlerts {
                 }
                 return "\(alarm.thresholdMgDL.formatted(for: state.units)) \(state.units.rawValue)"
             }()
-            let window = AlarmEnumDescription.description(for: alarm.activeOption)
+            let window = alarm.activeOption.displayName
             return "\(comparator.localizedCapitalized) \(threshold) • \(window)"
         }
 
@@ -342,16 +342,6 @@ extension GlucoseAlerts {
             }
             .font(.footnote)
             .foregroundColor(.secondary)
-        }
-    }
-}
-
-private enum AlarmEnumDescription {
-    static func description(for option: ActiveOption) -> String {
-        switch option {
-        case .always: return String(localized: "Day & Night")
-        case .day: return String(localized: "Day only")
-        case .night: return String(localized: "Night only")
         }
     }
 }

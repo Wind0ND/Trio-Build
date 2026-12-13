@@ -86,7 +86,6 @@ public struct OttaiBoundSensorLookup: Sendable {
             let customer = backend.userId ?? "<nil>"
             logger.info("getBindDevice customerId=\(customer.count) chars, base=\(backend.baseURL.host ?? "?")")
             let bindData = try await client.getBindDevice()
-            logger.info("getBindDevice response: \(String(data: bindData, encoding: .utf8) ?? "<\(bindData.count) bytes>")")
             guard var body = try Self.boundDeviceBody(bindData),
                   let mac = body["mac"] as? String else { return nil }
 
@@ -96,7 +95,6 @@ public struct OttaiBoundSensorLookup: Sendable {
             // when it happens to carry the keys.
             do {
                 let authInfo = try await client.authInfo(mac: mac)
-                logger.info("authInfo response: \(String(data: authInfo.raw, encoding: .utf8) ?? "<\(authInfo.raw.count) bytes>")")
                 body = Self.merged(bound: body, authInfo: authInfo.raw)
             } catch {
                 logger.warning("authInfo failed for the bound sensor: \(String(describing: error))")

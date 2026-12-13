@@ -11,7 +11,6 @@ extension Treatments {
     @Observable final class StateModel: BaseStateModel<Provider> {
         @ObservationIgnored @Injected() var unlockmanager: UnlockManager!
         @ObservationIgnored @Injected() var apsManager: APSManager!
-        @ObservationIgnored @Injected() var broadcaster: Broadcaster!
         @ObservationIgnored @Injected() var pumpHistoryStorage: PumpHistoryStorage!
         @ObservationIgnored @Injected() var settings: SettingsManager!
         @ObservationIgnored @Injected() var nsManager: NightscoutManager!
@@ -44,10 +43,12 @@ extension Treatments {
         var expectedDelta: Decimal = 0
         var minPredBG: Decimal = 0
         var lastLoopDate: Date?
-        var isAwaitingDeterminationResult: Bool = false
         var carbRatio: Decimal = 0
 
-        var addButtonPressed: Bool = false
+        enum Submission { case idle, saving, waitingForPump, finished }
+        private(set) var submission: Submission = .idle
+        var addButtonPressed: Bool { submission != .idle }
+        var isSubmitting: Bool { submission == .saving || submission == .waitingForPump }
 
         var target: Decimal = 0
         var cob: Int16 = 0
@@ -117,7 +118,6 @@ extension Treatments {
         var maxFat: Decimal = 0
         var maxProtein: Decimal = 0
 
-        var id_: String = ""
         var summary: String = ""
 
         var externalInsulin: Bool = false
@@ -189,29 +189,12 @@ extension Treatments {
             return controller
         }()
 
-        @ObservationIgnored let lastBolusControllerDelegate = FetchedResultsControllerDelegate()
-        @ObservationIgnored private(set) lazy var lastBolusController: NSFetchedResultsController<PumpEventStored> = {
-            let request = NSFetchRequest<PumpEventStored>(entityName: "PumpEventStored")
-            request.sortDescriptors = [NSSortDescriptor(keyPath: \PumpEventStored.timestamp, ascending: false)]
-            request.predicate = .forPump(.lastPumpBolus, simulated: glucoseStorage.mockPumpConnected == true)
-            request.fetchLimit = 1
-            let controller = NSFetchedResultsController(
-                fetchRequest: request,
-                managedObjectContext: viewContext,
-                sectionNameKeyPath: nil,
-                cacheName: nil
-            )
-            controller.delegate = lastBolusControllerDelegate
-            return controller
-        }()
-
         private var subscriptions = Set<AnyCancellable>()
 
         typealias PumpEvent = PumpEventStored.EventType
 
         var bolusProgress: Decimal?
         var bolusStatus: BolusStatus = .noBolus
-        var lastPumpBolus: PumpEventStored?
 
         func unsubscribe() {
             subscriptions.forEach { $0.cancel() }
@@ -244,14 +227,10 @@ extension Treatments {
             // re-running the bolus calculator on every viewContext merge.
             glucoseControllerDelegate.onContentChange = nil
             determinationControllerDelegate.onContentChange = nil
-            lastBolusControllerDelegate.onContentChange = nil
 
             // Cancel in-flight work — the setup task awaits a full oref simulation.
             setupTask?.cancel()
             determinationUpdateTask?.cancel()
-
-            broadcaster?.unregister(DeterminationObserver.self, observer: self)
-            broadcaster?.unregister(BolusFailureObserver.self, observer: self)
 
             // Leave any scheduled alarm alone: this runs on dismissal, when a just-set
             // meal-time reminder starts counting down.
@@ -260,7 +239,7 @@ extension Treatments {
 
         private func setupBolusStateConcurrently() {
             setupTask = Task {
-                // Load settings and observers first so the determination controller's initial
+                // Load settings first so the determination controller's initial
                 // population (which runs calculateInsulin) sees correct values.
                 do {
                     try await withThrowingTaskGroup(of: Void.self) { group in
@@ -270,10 +249,6 @@ extension Treatments {
                         group.addTask {
                             await self.setupSettings()
                         }
-                        group.addTask {
-                            self.registerObservers()
-                        }
-
                         // Wait for all tasks to complete
                         try await group.waitForAll()
                     }
@@ -286,7 +261,6 @@ extension Treatments {
                     guard !Task.isCancelled, !self.hasCleanedUp else { return }
                     self.setupGlucoseController()
                     self.setupDeterminationController()
-                    self.setupLastBolusController()
                 }
             }
         }
@@ -353,11 +327,6 @@ extension Treatments {
                     }
                 }
             }
-        }
-
-        private func registerObservers() {
-            broadcaster.register(DeterminationObserver.self, observer: self)
-            broadcaster.register(BolusFailureObserver.self, observer: self)
         }
 
         @MainActor private func setupSettings() async {
@@ -506,76 +475,119 @@ extension Treatments {
 
         // MARK: - Button tasks
 
-        func invokeTreatmentsTask() {
-            Task {
-                await MainActor.run {
-                    self.addButtonPressed = true
-                }
-                let isInsulinGiven = amount > 0
-                let isCarbsPresent = carbs > 0
-                let isFatPresent = fat > 0
-                let isProteinPresent = protein > 0
-                let reminderArmed = mealTimeReminderMinutes > 0
+        // Latch on the main actor before saving a meal or presenting authentication.
+        @MainActor func beginSubmission() -> Bool {
+            guard isActive, !hasCleanedUp, !addButtonPressed else { return false }
+            submission = .saving
+            return true
+        }
 
-                let leadTime = TimeInterval(Double(mealTimeReminderMinutes) * 60)
+        @MainActor func finishSubmission(message: String? = nil, mealRecorded: Bool = false) {
+            guard isSubmitting else { return }
+            submission = .finished
+            guard isActive, !hasCleanedUp else { return }
+            if let message {
+                determinationFailureMessage = (mealRecorded ? String(localized: "Meal recorded.") + " " : "") + message
+                showDeterminationFailureAlert = true
+            } else {
+                hideModal()
+            }
+        }
 
-                if isCarbsPresent || isFatPresent || isProteinPresent {
-                    await saveMeal(reminderArmed: reminderArmed)
-                }
+        @MainActor func invokeTreatmentsTask() {
+            guard beginSubmission() else { return }
 
-                if isInsulinGiven {
-                    // The durable external-entry path clears the editor after saving.
-                    let reminderAmount = min(amount, externalInsulin ? maxBolus * 3 : maxBolus)
-                    let delivered = await handleInsulin(isExternal: externalInsulin)
+            let external = externalInsulin
+            let needsInsulin = amount > 0
+            let units = min(amount, external ? maxExternal : maxBolus)
+            let timestamp = date
+            let leadTime = TimeInterval(Double(mealTimeReminderMinutes) * 60)
+            let meal = mealEntry(reminderArmed: leadTime > 0)
 
-                    // Only once the bolus command was accepted does anything get scheduled: an
-                    // alarm after a failed bolus would tell the user to eat uncovered carbs.
-                    if delivered, reminderArmed {
-                        await mealTimeReminderService.scheduleEatReminder(
-                            after: leadTime,
-                            carbs: carbs,
-                            bolusAmount: reminderAmount
-                        )
+            func scheduleReminder() async {
+                guard leadTime > 0 else { return }
+                await mealTimeReminderService.scheduleEatReminder(
+                    after: leadTime, carbs: meal?.carbs ?? 0, bolusAmount: needsInsulin ? units : 0
+                )
+            }
+
+            Task { @MainActor in
+                if let meal {
+                    do {
+                        try await carbsStorage.storeCarbs([meal], areFetchedFromRemote: false)
+                        info(.treatments, "Meal saved")
+                    } catch {
+                        warning(.treatments, "Saving meal failed", error: error)
+                        finishSubmission(message: String(localized: "Could not confirm meal storage. Check treatment history."))
+                        return
                     }
-                } else {
-                    // No insulin: with the reminder set this is a standalone timer over the
-                    // entered meal (or no meal at all), so start it right away.
-                    if reminderArmed {
-                        await mealTimeReminderService.scheduleEatReminder(
-                            after: leadTime,
-                            carbs: carbs,
-                            bolusAmount: 0
-                        )
+                }
+
+                guard needsInsulin else {
+                    var message: String?
+                    if meal != nil {
+                        do {
+                            try await apsManager.determineBasalSync()
+                        } catch {
+                            warning(.treatments, "Meal recorded but calculation refresh failed", error: error)
+                            message = String(localized: "The calculation could not be refreshed. Do not re-enter this meal.")
+                        }
                     }
-                    hideModal()
+                    await scheduleReminder()
+                    finishSubmission(message: message, mealRecorded: meal != nil)
                     return
                 }
 
-                // If glucose data is stale end the custom loading animation by hiding the modal
-                // Get date on Main thread
-                let date = await MainActor.run {
-                    glucoseFromPersistence.first?.date
+                guard isActive, !hasCleanedUp else { return }
+                do {
+                    guard try await unlockmanager.unlock() else {
+                        finishSubmission(message: String(localized: "Authentication cancelled."), mealRecorded: meal != nil)
+                        return
+                    }
+                } catch {
+                    finishSubmission(message: parseAuthenticationError(from: error), mealRecorded: meal != nil)
+                    return
+                }
+                guard isActive, !hasCleanedUp else { return }
+
+                if external {
+                    do {
+                        let refreshed = try await pumpHistoryStorage.recordExternalInsulin(amount: units, timestamp: timestamp) {
+                            try await self.apsManager.determineBasalSync()
+                        }
+                        amount = 0
+                        await scheduleReminder()
+                        let message = refreshed ? nil : String(localized: "External insulin was recorded.") + " " +
+                            String(localized: "The insulin calculation could not be refreshed.")
+                        finishSubmission(message: message, mealRecorded: meal != nil)
+                    } catch {
+                        warning(.storage, "Saving external insulin failed", error: error)
+                        finishSubmission(
+                            message: String(localized: "The external insulin entry could not be saved."), mealRecorded: meal != nil
+                        )
+                    }
+                    return
                 }
 
-                guard glucoseStorage.isGlucoseDataFresh(date) else {
-                    await MainActor.run {
-                        isAwaitingDeterminationResult = false
-                        showDeterminationFailureAlert = true
-                        determinationFailureMessage = String(localized: "Glucose data is stale")
+                submission = .waitingForPump
+                info(.bolus, "Bolus of \(units) U requested")
+                // The command result precedes the separate IOB/COB refresh, which may be
+                // coalesced or fail without publishing a determination. Never resubmit here.
+                await apsManager.enactBolus(amount: Double(units), isSMB: false) { (result: BolusEnactmentResult) in
+                    Task { @MainActor in
+                        self.finishSubmission(message: Self.pumpMessage(result), mealRecorded: meal != nil)
+                        if result.isSuccess { await scheduleReminder() }
                     }
-                    return hideModal()
                 }
             }
         }
 
-        // MARK: - Insulin
-
-        /// - Returns: `true` if the insulin was delivered (pump) or logged (external).
-        private func handleInsulin(isExternal: Bool) async -> Bool {
-            if !isExternal {
-                return await addPumpInsulin()
-            } else {
-                return await addExternalInsulin()
+        static func pumpMessage(_ result: BolusEnactmentResult) -> String? {
+            switch result {
+            case .enacted: return nil
+            case let .failed(message, _): return message
+            case .uncertainDelivery:
+                return String(localized: "Bolus delivery is uncertain. Check pump history before repeating.")
             }
         }
 
@@ -664,94 +676,6 @@ extension Treatments {
             }
         }
 
-        /// - Returns: `true` if the pump reported the bolus as enacted.
-        @discardableResult func addPumpInsulin() async -> Bool {
-            guard amount > 0 else {
-                showModal(for: nil)
-                return false
-            }
-
-            let maxAmount = Double(min(amount, maxBolus))
-
-            do {
-                let authenticated = try await unlockmanager.unlock()
-                if authenticated {
-                    // show loading animation
-                    await MainActor.run {
-                        self.isAwaitingDeterminationResult = true
-                    }
-                    info(.bolus, "Bolus of \(maxAmount) U requested")
-
-                    var enacted = false
-                    await apsManager.enactBolus(amount: maxAmount, isSMB: false) { success, _ in
-                        enacted = success
-                    }
-                    return enacted
-                }
-            } catch {
-                warning(.bolus, "Authentication for bolus failed", error: error)
-
-                await MainActor.run {
-                    self.isAwaitingDeterminationResult = false
-                    self.showDeterminationFailureAlert = true
-                    self.determinationFailureMessage = parseAuthenticationError(from: error)
-                }
-            }
-            return false
-        }
-
-        // MARK: - EXTERNAL INSULIN
-
-        /// - Returns: `true` once the external dose has been logged.
-        @discardableResult func addExternalInsulin() async -> Bool {
-            guard amount > 0 else {
-                showModal(for: nil)
-                return false
-            }
-
-            await MainActor.run {
-                self.amount = min(self.amount, self.maxBolus * 3)
-            }
-
-            var logged = false
-            do {
-                guard try await unlockmanager.unlock() else { return false }
-            } catch {
-                await MainActor.run {
-                    self.showDeterminationFailureAlert = true
-                    self.determinationFailureMessage = parseAuthenticationError(from: error)
-                }
-                return false
-            }
-            await MainActor.run { self.isAwaitingDeterminationResult = true }
-            do {
-                let refreshed = try await pumpHistoryStorage.recordExternalInsulin(amount: amount, timestamp: date) {
-                    try await self.apsManager.determineBasalSync()
-                }
-                logged = true
-                await MainActor.run {
-                    self.isAwaitingDeterminationResult = false
-                    self.amount = 0
-                    guard self.isActive else { return }
-                    if !refreshed {
-                        self.determinationFailureMessage = String(localized: "External insulin was recorded.") + " " +
-                            String(localized: "The insulin calculation could not be refreshed.")
-                        self.showDeterminationFailureAlert = true
-                    } else if self.addButtonPressed {
-                        self.hideModal()
-                    }
-                }
-            } catch {
-                warning(.storage, "Saving external insulin failed", error: error)
-                await MainActor.run {
-                    self.isAwaitingDeterminationResult = false
-                    self.determinationFailureMessage = String(localized: "The external insulin entry could not be saved.")
-                    self.showDeterminationFailureAlert = true
-                }
-            }
-            return logged
-        }
-
         // MARK: - Carbs
 
         /// The meal note with the meal-time reminder lead time prefixed onto it.
@@ -767,42 +691,15 @@ extension Treatments {
             return note.isEmpty ? prefix : "\(prefix). \(note)"
         }
 
-        func saveMeal(reminderArmed: Bool) async {
-            do {
-                guard carbs > 0 || fat > 0 || protein > 0 else { return }
-
-                await MainActor.run {
-                    self.carbs = min(self.carbs, self.maxCarbs)
-                    self.fat = min(self.fat, self.maxFat)
-                    self.protein = min(self.protein, self.maxProtein)
-                    self.id_ = UUID().uuidString
-                }
-
-                let carbsToStore = [CarbsEntry(
-                    id: id_,
-                    createdAt: now,
-                    actualDate: date,
-                    carbs: carbs,
-                    fat: fat,
-                    protein: protein,
-                    note: noteWithMealTimeReminder(reminderArmed: reminderArmed),
-                    enteredBy: CarbsEntry.local,
-                    isFPU: false,
-                    fpuID: fat > 0 || protein > 0 ? UUID().uuidString : nil
-                )]
-                try await carbsStorage.storeCarbs(carbsToStore, areFetchedFromRemote: false)
-                info(.treatments, "Meal saved: carbs \(carbs) g, fat \(fat) g, protein \(protein) g")
-
-                // only perform determine basal sync if the user doesn't use the pump bolus, otherwise the enact bolus func in the APSManger does a sync
-                if amount <= 0 {
-                    await MainActor.run {
-                        self.isAwaitingDeterminationResult = true
-                    }
-                    try await apsManager.determineBasalSync()
-                }
-            } catch {
-                warning(.treatments, "Saving meal failed", error: error)
-            }
+        private func mealEntry(reminderArmed: Bool) -> CarbsEntry? {
+            guard carbs > 0 || fat > 0 || protein > 0 else { return nil }
+            return CarbsEntry(
+                id: UUID().uuidString, createdAt: now, actualDate: date,
+                carbs: min(carbs, maxCarbs), fat: min(fat, maxFat), protein: min(protein, maxProtein),
+                note: noteWithMealTimeReminder(reminderArmed: reminderArmed),
+                enteredBy: CarbsEntry.local, isFPU: false,
+                fpuID: fat > 0 || protein > 0 ? UUID().uuidString : nil
+            )
         }
 
         // MARK: - Presets
@@ -847,31 +744,7 @@ extension Treatments {
     }
 }
 
-extension Treatments.StateModel: DeterminationObserver, BolusFailureObserver {
-    func determinationDidUpdate(_: Determination) {
-        guard isActive else { return }
-
-        DispatchQueue.main.async {
-            self.isAwaitingDeterminationResult = false
-            if self.addButtonPressed {
-                self.hideModal()
-            }
-        }
-    }
-
-    func bolusDidFail() {
-        DispatchQueue.main.async {
-            // A dismissed instance may still observe until dealloc — don't hide an unrelated modal.
-            guard self.isActive else { return }
-            self.isAwaitingDeterminationResult = false
-            if self.addButtonPressed {
-                self.hideModal()
-            }
-        }
-    }
-}
-
-// MARK: - Setup Glucose, Determinations and Last Bolus
+// MARK: - Setup Glucose and Determinations
 
 extension Treatments.StateModel {
     // MARK: - Glucose Controller
@@ -1094,34 +967,6 @@ extension Treatments.StateModel {
 private extension Predictions {
     var isEmpty: Bool {
         iob == nil && zt == nil && cob == nil && uam == nil
-    }
-}
-
-// MARK: - Last Pump Bolus
-
-extension Treatments.StateModel {
-    /// Mirrors `HomeStateModel`'s last-bolus controller so the in-progress visualizer can show the
-    /// running pump-bolus's amount as the denominator (not the user's pending entry).
-    /// Filters out external boluses via `NSPredicate.lastPumpBolus`.
-    @MainActor func setupLastBolusController() {
-        lastBolusControllerDelegate.onContentChange = { [weak self] in
-            Task { @MainActor in
-                guard let self, self.isActive else { return }
-                self.updateLastBolusFromController()
-            }
-        }
-
-        do {
-            lastBolusController.fetchRequest.predicate = .forPump(.lastPumpBolus, simulated: glucoseStorage.mockPumpConnected == true)
-            try lastBolusController.performFetch()
-            updateLastBolusFromController()
-        } catch {
-            warning(.bolus, "Fetching last bolus for bolus screen failed", error: error)
-        }
-    }
-
-    @MainActor private func updateLastBolusFromController() {
-        lastPumpBolus = lastBolusController.fetchedObjects?.first
     }
 }
 

@@ -319,17 +319,19 @@ private extension AlertCatalogRegistry {
     /// tier instead of bypassing the Device Alarms configuration entirely. Returns the match
     /// re-stamped with the incoming identifier, so callers that key off `entry.identifier`
     /// (snooze, tier dismissal) see the alert they were handed.
-    static func tandemEntry(for identifier: Alert.Identifier) -> Alert.CatalogEntry? {
+    static func tandemTemplate(for identifier: Alert.Identifier) -> Alert.CatalogEntry? {
         guard identifier.managerIdentifier == "TandemPumpManager" else { return nil }
         let segments = identifier.alertIdentifier.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count >= 2, let last = segments.last, UInt32(last) != nil else { return nil }
 
         let prefix = segments.dropLast().joined(separator: ".")
         guard let category = segments.first, !category.isEmpty else { return nil }
-        let template = tandemEntries.first { $0.identifier.alertIdentifier == prefix }
+        return tandemEntries.first { $0.identifier.alertIdentifier == prefix }
             ?? tandemEntries.first { $0.identifier.alertIdentifier == "\(category).other" }
-        guard let template else { return nil }
+    }
 
+    static func tandemEntry(for identifier: Alert.Identifier) -> Alert.CatalogEntry? {
+        guard let template = tandemTemplate(for: identifier) else { return nil }
         return Alert.CatalogEntry(
             identifier: identifier,
             interruptionLevel: template.interruptionLevel,

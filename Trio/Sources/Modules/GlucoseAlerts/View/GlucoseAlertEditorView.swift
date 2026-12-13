@@ -39,7 +39,9 @@ struct GlucoseAlertEditorView: View {
         self.units = units
         self.onDone = onDone
         self.onCancel = onCancel
-        _working = State(initialValue: initial)
+        var editable = initial
+        if initial.type.isRateDriven, !initial.name.isEmpty { editable.name = initial.displayName }
+        _working = State(initialValue: editable)
     }
 
     var body: some View {

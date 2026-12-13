@@ -442,7 +442,7 @@ final class GlucoseAlertCoordinator: Injectable {
     }
 
     static func notificationTitle(for alarm: GlucoseAlert) -> String {
-        return alarm.name.isEmpty ? alarm.type.displayName : alarm.name
+        return alarm.displayName
     }
 
     private func retractIfFiring(_ alarm: GlucoseAlert) {

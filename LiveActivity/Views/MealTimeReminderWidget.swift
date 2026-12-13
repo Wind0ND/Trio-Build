@@ -13,6 +13,7 @@ import WidgetKit
                 MealTimeReminderLockScreenView(context: context)
                     .padding()
                     .activityBackgroundTint(Color.black.opacity(0.55))
+                    .widgetURL(context.isAlerting ? nil : URL(string: "Trio://"))
             } dynamicIsland: { context in
                 DynamicIsland {
                     DynamicIslandExpandedRegion(.leading) {
@@ -42,6 +43,7 @@ import WidgetKit
                         .foregroundStyle(context.attributes.tintColor)
                 }
                 .keylineTint(context.attributes.tintColor)
+                .widgetURL(context.isAlerting ? nil : URL(string: "Trio://"))
             }
         }
     }

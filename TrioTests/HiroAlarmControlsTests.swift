@@ -7,6 +7,50 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
+    @MainActor @Test("only a unique ringing and scheduled alarm matches a Live Activity tap")
+    func ringingActivity() {
+        let identifier = Alert.Identifier(managerIdentifier: "Trio", alertIdentifier: "glucose.high.fixture")
+        let id = CriticalAlertAlarmScheduler.alarmID(for: identifier)
+        var row = JournalAlert(source: identifier.managerIdentifier, kind: identifier.alertIdentifier,
+                               title: "Fixture", body: "", issuedAt: Date())
+        #expect(HiroAlertBannerAction.ringingOccurrence(ids: [id], records: [row]) == nil)
+        row.systemScheduledAt = Date()
+        #expect(HiroAlertBannerAction.ringingOccurrence(ids: [id], records: [row]) == row.id)
+        #expect(HiroAlertBannerAction.ringingOccurrence(ids: [id, UUID()], records: [row]) == nil)
+        #expect(HiroAlertBannerAction.ringingOccurrence(ids: [UUID()], records: [row]) == nil)
+        row.acknowledgedAt = Date()
+        #expect(HiroAlertBannerAction.ringingOccurrence(ids: [id], records: [row]) == nil)
+    }
+
+    @Test("event preferences use a stable catalog token across occurrences")
+    func stableEventKeys() throws {
+        let keys = AlertCatalogRegistry.focusEntries.map { AlertCatalogRegistry.focusID(for: $0) }
+        #expect(Set(keys).count == keys.count)
+        for step in NotLoopingMonitor.focusSteps {
+            #expect(keys.contains(step.id.value))
+        }
+        let identifier = Alert.Identifier(managerIdentifier: "TandemPumpManager", alertIdentifier: "alarm.occlusion.34")
+        let event = try #require(AlertCatalogRegistry.lookup(identifier))
+        let template = try #require(AlertCatalogRegistry.tandemTemplate(for: identifier))
+        #expect(AlertCatalogRegistry.focusID(for: event) == template.id)
+        #expect(keys.contains(template.id))
+    }
+
+    @Test("an explicit Focus choice preserves severity and never restores a muted tone")
+    func focusAndSeverity() {
+        let content = Alert.Content(title: "Test", body: "Fixture", acknowledgeActionButtonLabel: "OK")
+        func make(_ level: Alert.InterruptionLevel, focus: Bool, muted: Bool = false) -> Alert {
+            Alert(identifier: Alert.Identifier(managerIdentifier: "fixture", alertIdentifier: "event"),
+                  foregroundContent: content, backgroundContent: content, trigger: .immediate,
+                  interruptionLevel: level, sound: muted ? nil : .sound(name: "test.caf"),
+                  metadata: [Alert.hiroFocusKey: .init(focus)])
+        }
+        #expect(!make(.critical, focus: false).hiroUsesAlarm)
+        #expect(make(.critical, focus: false).interruptionLevel == .critical)
+        #expect(make(.timeSensitive, focus: true).hiroUsesAlarm)
+        #expect(!make(.timeSensitive, focus: true, muted: true).hiroUsesAlarm)
+    }
+
     @Test("configured Stop preserves occurrence and uses the glucose pause") func stopPayload() throws {
         let now = Date(), id = UUID()
         let content = UNMutableNotificationContent()

@@ -37,7 +37,8 @@ final class TrioUserNotificationAlertScheduler {
             AlertUserInfoKey.managerIdentifier.rawValue: alert.identifier.managerIdentifier,
             AlertUserInfoKey.alertIdentifier.rawValue: alert.identifier.alertIdentifier
         ]
-        content.interruptionLevel = alert.interruptionLevel.unNotificationLevel
+        content.interruptionLevel = alert.interruptionLevel == .critical && !alert.hiroOverridesFocus
+            ? .timeSensitive : alert.interruptionLevel.unNotificationLevel
         if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String {
             content.userInfo[HiroAlertJournal.occurrenceKey] = occurrence
         }
@@ -67,7 +68,7 @@ final class TrioUserNotificationAlertScheduler {
 
     private func sound(for alert: Alert, soundURL: URL?) -> UNNotificationSound? {
         guard !HiroAlarmControls.shared.isSilent(alert.identifier) else { return nil }
-        let isCritical = alert.interruptionLevel == .critical
+        let isCritical = alert.interruptionLevel == .critical && alert.hiroOverridesFocus
         switch alert.sound {
         case .none,
              .vibrate:
