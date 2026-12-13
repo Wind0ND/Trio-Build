@@ -628,11 +628,7 @@ extension Home {
                     }
                     self.cgmProgressHighlight = progress
                     self.cgmDisplayState = displayState
-                    self.cgmSensorExpiresAt = Self.resolveSensorExpiresAt(
-                        manager: manager,
-                        glucoseSource: source
-                    )
-                    self.cgmWarmupEndsAt = CGMWarmup.dates(manager: manager, source: source)?.end
+                    self.updateSensorDates(manager: manager, source: source)
                 }
             }
             timer.resume()
@@ -655,13 +651,9 @@ extension Home {
                 .sink { [weak self] progress in
                     guard let self else { return }
                     self.cgmProgressHighlight = progress
-                    self.cgmSensorExpiresAt = Self.resolveSensorExpiresAt(
+                    self.updateSensorDates(
                         manager: self.fetchGlucoseManager.cgmManager,
-                        glucoseSource: self.fetchGlucoseManager.glucoseSource
-                    )
-                    self.cgmWarmupEndsAt = Self.resolveWarmupEndsAt(
-                        manager: self.fetchGlucoseManager.cgmManager,
-                        glucoseSource: self.fetchGlucoseManager.glucoseSource
+                        source: self.fetchGlucoseManager.glucoseSource
                     )
                 }
                 .store(in: &lifetime)
@@ -937,6 +929,11 @@ extension Home {
                     self.reservoir = reservoir
                 }
             }
+        }
+
+        private func updateSensorDates(manager: CGMManagerUI?, source: GlucoseSource?) {
+            cgmSensorExpiresAt = Self.resolveSensorExpiresAt(manager: manager, glucoseSource: source)
+            cgmWarmupEndsAt = CGMWarmup.dates(manager: manager, source: source)?.end
         }
 
         /// Sensor expiration for the home label. Prefers manager-reported
