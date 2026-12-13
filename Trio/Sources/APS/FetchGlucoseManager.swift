@@ -29,6 +29,7 @@ protocol FetchGlucoseManager: SourceInfoProvider {
     var settingsManager: SettingsManager! { get }
     var shouldSyncToRemoteService: Bool { get }
     var cgmDisplayState: CurrentValueSubject<CgmDisplayState?, Never> { get }
+    var xDrip4iOSCGMState: CurrentValueSubject<XDrip4iOSCGMState?, Never> { get }
     var cgmProgressHighlight: CurrentValueSubject<DeviceLifecycleProgress?, Never> { get }
     /// Routes CGMManager-issued alerts (sensor failure, signal loss, expiry,
     /// etc.) into the unified `TrioAlertManager` pipeline. Read by
@@ -224,6 +225,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     let cgmDisplayState = CurrentValueSubject<CgmDisplayState?, Never>(nil)
+    let xDrip4iOSCGMState = CurrentValueSubject<XDrip4iOSCGMState?, Never>(nil)
     let cgmProgressHighlight = CurrentValueSubject<DeviceLifecycleProgress?, Never>(nil)
     private var cgmStatusSubscriptions = Set<AnyCancellable>()
 
@@ -232,6 +234,13 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
             deviceDataManager.glucoseSourceRevision = UUID()
             // Drop prior subscriptions so source swaps don't dupe emissions.
             cgmStatusSubscriptions.removeAll()
+            let appGroupSource = glucoseSource as? AppGroupSource
+            // Clear bridge metadata immediately when switching away from the app group.
+            xDrip4iOSCGMState.value = appGroupSource?.xDrip4iOSCGMState.value
+            appGroupSource?.xDrip4iOSCGMState
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] state in self?.xDrip4iOSCGMState.value = state }
+                .store(in: &cgmStatusSubscriptions)
             cgmDisplayState.value = glucoseSource?.cgmDisplayState.value
             cgmProgressHighlight.value = glucoseSource?.cgmProgressHighlight.value
             guard let glucoseSource else { return }

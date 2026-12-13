@@ -45,8 +45,8 @@ final class HiroAlarmControls {
             case "forecastedLow": return .forecastLow
             case "high": return .high
             case "carbsRequired": return .carbs
-            case "rapidRise": return .rapidRise
-            case "rapidFall": return .rapidFall
+            case "rapidRise", "risingFast": return .rapidRise
+            case "rapidFall", "fallingFast": return .rapidFall
             default: break
             }
         }
@@ -58,8 +58,8 @@ final class HiroAlarmControls {
         if manager == "trio.aps" {
             return value.contains("loop") ? .loop : .algorithm
         }
-        if ["aidex", "ottai", "sibionics", "syai", "dexcom", "g7", "libre", "cgm"].contains(where: { value.contains($0) }) { return .cgm }
-        if ["medtrum", "omni", "dana", "minimed", "pump", "tidepool"].contains(where: { value.contains($0) }) { return .pumpState }
+        if ["aidex", "ottai", "sibionics", "syai", "dexcom", "g6", "g7", "libre", "cgm"].contains(where: { value.contains($0) }) { return .cgm }
+        if ["medtrum", "omni", "dana", "minimed", "tandem", "pump", "tidepool"].contains(where: { value.contains($0) }) { return .pumpState }
         return .other
     }
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }

@@ -8,7 +8,7 @@ struct IconImage: View {
         Label {
             Text(icon.displayName)
         } icon: {
-            Image(icon.assetName)
+            icon.image
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(minHeight: 57, maxHeight: 1024)

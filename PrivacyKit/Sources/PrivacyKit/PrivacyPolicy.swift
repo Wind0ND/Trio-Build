@@ -180,8 +180,14 @@ public enum PrivacyGlucoseAlarm: String, CaseIterable, Sendable {
 
     public init?(identifier: String) {
         let parts = identifier.split(separator: ".")
-        guard parts.count >= 2, parts[0] == "glucose", let value = Self(rawValue: String(parts[1])) else { return nil }
-        self = value
+        guard parts.count >= 2, parts[0] == "glucose" else { return nil }
+        switch parts[1] {
+        case "risingFast": self = .rapidRise
+        case "fallingFast": self = .rapidFall
+        default:
+            guard let value = Self(rawValue: String(parts[1])) else { return nil }
+            self = value
+        }
     }
 
     public var color: PrivacyColor {

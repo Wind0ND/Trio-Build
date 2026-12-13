@@ -16,10 +16,13 @@ with tempfile.TemporaryDirectory(prefix="hiro-extension-policy-") as directory:
     for name in ["GlucoseRatePolicy.swift", "AlarmHandoff.swift", "CompactChartPolicy.swift", "AlarmControlsPolicy.swift"]:
         shutil.copy(root / "HiroExtensions" / name, package / "Sources")
     shutil.copytree(root / "HiroExtensionsTests/Tests", package / "Tests")
+    command = ["swift", "test", "--package-path", str(package)]
     if sys.platform == "linux":
+        # Corelibs Foundation can lose concurrent writes across temporary defaults suites.
+        command.append("--no-parallel")
         # NSFileCoordinator is Apple-only. Keep the archive tests mandatory on macOS.
         print("Skipping LogArchiveTests on Linux (NSFileCoordinator unavailable)", flush=True)
         (package / "Tests/LogArchiveTests.swift").unlink()
     else:
         shutil.copy(root / "HiroExtensions/LogArchive.swift", package / "Sources")
-    raise SystemExit(subprocess.call(["swift", "test", "--package-path", str(package)]))
+    raise SystemExit(subprocess.call(command))

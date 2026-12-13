@@ -27,6 +27,8 @@ struct HiroGlucoseRateSettingsSection: View {
                 Text("Current glucose below (mmol/L)")
                 glucoseLimitField($fallGlucoseLimit)
             }.disabled(!fallEnabled)
+            Text("Trio also offers separate rate alarms. Enabling both for the same direction can produce two alerts.")
+                .font(.footnote).foregroundStyle(.secondary)
             Text("Leave the glucose limit blank to use the rate alone.")
             Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
                 .font(.footnote).foregroundStyle(.secondary)

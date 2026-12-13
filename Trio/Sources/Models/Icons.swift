@@ -1,10 +1,10 @@
-
-import Foundation
+import SwiftUI
 import UIKit
 
 enum Icon_: String, CaseIterable, Identifiable {
     case primary
     case trioBlack
+    case liqglass
     case trioWhiteShadow
     case trioColorBG
     case trioWhite
@@ -15,34 +15,26 @@ enum Icon_: String, CaseIterable, Identifiable {
     case catWithPodWhite = "catWithPodWhiteBG"
     case hiroSleepCat, hiroRoundCat, hiroShiba, hiroSpaniel, hiroCorgi
     var id: String { rawValue }
+
+    var image: Image { Image(assetName.hasPrefix("hiro") ? assetName : "app_icon_images/\(assetName)") }
 }
 
-class Icons: ObservableObject, Equatable {
-    @Published var appIcon: Icon_ = .primary
+@MainActor final class Icons: ObservableObject {
+    @Published private(set) var appIcon: Icon_
 
-    static func == (lhs: Icons, rhs: Icons) -> Bool {
-        lhs.appIcon == rhs.appIcon
+    init() {
+        appIcon = Icon_.resolvedIcon(named: UIApplication.shared.alternateIconName)
     }
 
     func setAlternateAppIcon(icon: Icon_) {
-        let selected = Icon_.resolvedIcon(named: icon == .primary ? nil : icon.rawValue)
-        let iconName: String? = (selected != .primary) ? selected.rawValue : nil
-
-        guard UIApplication.shared.alternateIconName != iconName else { return }
-
-        UIApplication.shared.setAlternateIconName(iconName) { error in
-            if let error = error {
+        guard icon != appIcon else { return }
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(icon == .primary ? nil : icon.rawValue)
+                appIcon = icon
+            } catch {
                 warning(.ui, "Changing the app icon failed", error: error)
-            } else {
-                DispatchQueue.main.async { self.appIcon = selected }
             }
         }
-
-    }
-
-    init() {
-        let iconName = UIApplication.shared.alternateIconName
-
-        appIcon = Icon_.resolvedIcon(named: iconName)
     }
 }

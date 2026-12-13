@@ -662,7 +662,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         if userInfo[AlertUserInfoKey.occurrence.rawValue] != nil {
             let action = NotificationResponseAction(rawValue: response.actionIdentifier) ?? .snooze15
             guard let request = AlertNotificationSnooze(content: content, action: action, at: Date()) else { return }
-            applyNotificationSnooze(request, allowGlobalFallback: true)
+            applyNotificationSnooze(request)
             return
         }
         guard
@@ -698,10 +698,10 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     @MainActor func handleWatchSnooze(_ request: AlertNotificationSnooze) {
-        applyNotificationSnooze(request, allowGlobalFallback: false)
+        applyNotificationSnooze(request)
     }
 
-    @MainActor private func applyNotificationSnooze(_ request: AlertNotificationSnooze, allowGlobalFallback: Bool) {
+    @MainActor private func applyNotificationSnooze(_ request: AlertNotificationSnooze) {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
         let id = Alert.Identifier(managerIdentifier: request.managerIdentifier, alertIdentifier: request.alertIdentifier)
@@ -899,35 +899,55 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 }
 
+/// What a dismissal snoozes. Never global: that's only the Snooze screen / Watch.
+enum DismissalSnoozeScope: Equatable {
+    case acknowledgeOnly
+    case glucoseType(GlucoseAlertType)
+    case deviceTier(DeviceAlertSeverity)
+}
+
 extension BaseTrioAlertManager: TrioModalAlertResponder {
-    func requestSnooze(identifier: Alert.Identifier, duration: TimeInterval) {
-        let until = duration > 0 ? Date().addingTimeInterval(duration) : .distantPast
-        requestSnooze(identifier: identifier, until: until, allowGlobalFallback: true)
+    /// Critical, escalation-step and uncatalogued alerts are only acknowledged.
+    static func dismissalSnoozeScope(for identifier: Alert.Identifier) -> DismissalSnoozeScope {
+        if let glucoseType = GlucoseAlertType(slug: identifier.alertIdentifier) {
+            return .glucoseType(glucoseType)
+        }
+        guard let entry = AlertCatalogRegistry.lookup(identifier),
+              let tier = DeviceAlertSeverity(level: entry.interruptionLevel),
+              tier != .critical,
+              !entry.concept.isEscalationStep
+        else { return .acknowledgeOnly }
+        return .deviceTier(tier)
     }
 
-    private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date, allowGlobalFallback: Bool) {
+    func requestSnooze(identifier: Alert.Identifier, duration: TimeInterval) {
+        let until = duration > 0 ? Date().addingTimeInterval(duration) : .distantPast
+        requestSnooze(identifier: identifier, until: until)
+    }
+
+    private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date) {
         acknowledge(identifier: identifier, pauseUntil: untilDate)
-        // Current low has its own shared acknowledgement window and observer above.
+        // Acknowledgement already handles both current-low severities together.
         if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
                                                  alertIdentifier: identifier.alertIdentifier) { return }
-        if let glucoseType = GlucoseAlertType(slug: identifier.alertIdentifier) {
+        switch Self.dismissalSnoozeScope(for: identifier) {
+        case .acknowledgeOnly:
+            return
+        case let .glucoseType(glucoseType):
+            // Per-type snooze for glucose alarms — the coordinator stamps
+            // `snoozedUntil` on every matching alarm AND retracts each of
+            // their in-flight alerts, so a stacked deck of multiple lows
+            // dismisses together rather than one card at a time.
             broadcaster.notify(GlucoseSnoozeObserver.self, on: .main) { (observer: GlucoseSnoozeObserver) in
                 observer.snoozeGlucoseType(glucoseType, until: untilDate)
             }
-        } else if HiroAlarmControls.isGlucose(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) {
-            // An extension-only glucose Stop must never become a global snooze.
-            return
-        } else if let entry = AlertCatalogRegistry.lookup(identifier),
-                  let tier = DeviceAlertSeverity(level: entry.interruptionLevel),
-                  tier != .critical
-        {
-            guard !entry.concept.isEscalationStep else { return }
+        case let .deviceTier(tier):
+            // Per-tier snooze for device alarms — mirrors the glucose
+            // behavior. Records the tier snooze on `DeviceAlertsStore`,
+            // dismisses every in-flight alert in this tier so any
+            // stacked siblings dismiss together.
             DeviceAlertsStore.shared.snoozeTier(tier, until: untilDate)
             dismissAlertsInTier(tier, excluding: identifier)
-        } else if allowGlobalFallback {
-            Task { @MainActor [weak self] in
-                await self?.applySnooze(for: max(0, untilDate.timeIntervalSinceNow))
-            }
         }
     }
 
@@ -947,14 +967,6 @@ extension BaseTrioAlertManager: TrioModalAlertResponder {
         }
         for id in toDismiss {
             handleAcknowledgement(identifier: id)
-        }
-    }
-
-    /// Convenience for the UN-action / Watch / Snooze-module paths that
-    /// don't have an originating alert identifier — they all want global.
-    func requestSnooze(duration: TimeInterval) {
-        Task { @MainActor [weak self] in
-            await self?.applySnooze(for: duration)
         }
     }
 

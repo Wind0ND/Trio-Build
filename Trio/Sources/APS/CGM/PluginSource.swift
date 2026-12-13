@@ -1,8 +1,9 @@
 import AccuChekKit
-import CGMBLEKit
 import Combine
 import EversenseKit
 import Foundation
+import G6SensorCore
+import G6SensorKit
 import G7SensorKit
 import LibreLoop
 import LibreTransmitter
@@ -71,27 +72,14 @@ final class PluginSource: GlucoseSource {
     }
 
     func fetchIfNeeded() -> AnyPublisher<[BloodGlucose], Never> {
-        Future<[BloodGlucose], Error> { [weak self] promise in
-            guard let self = self else { return }
+        Future<[BloodGlucose], Never> { [weak self] promise in
+            guard let self else { promise(.success([])); return }
             self.processQueue.async {
-                guard let cgmManager = self.cgmManager else { promise(.success([])); return }
-                let revision = self.glucoseManager?.recoverySourceRevision
-                cgmManager.fetchNewDataIfNeeded { [weak self] result in
-                    guard let self else { promise(.success([])); return }
-                    self.processQueue.async {
-                        guard let current = self.cgmManager,
-                              ObjectIdentifier(current as AnyObject) == ObjectIdentifier(cgmManager as AnyObject),
-                              revision == self.glucoseManager?.recoverySourceRevision,
-                              cgmManager is G5CGMManager || cgmManager is G6CGMManager,
-                              case let .success(readings) = self.readCGMResult(readingResult: result)
-                        else { promise(.success([])); return }
-                        promise(.success(readings))
-                    }
-                }
+                guard let manager = self.cgmManager else { promise(.success([])); return }
+                // Native G6 also delivers readings via the identity-checked delegate.
+                manager.fetchNewDataIfNeeded { _ in promise(.success([])) }
             }
         }
-        .replaceError(with: [])
-        .replaceEmpty(with: [])
         .eraseToAnyPublisher()
     }
 
@@ -275,8 +263,10 @@ extension PluginSource: CGMManagerDelegate {
     private func currentSensorObservation() -> CGMSensorObservation {
         if let cgmTransmitterManager = cgmManager as? G7CGMManager {
             return cgmTransmitterManager.latestReading?.algorithmState.observation ?? .unavailable
-        } else if let cgmTransmitterManager = cgmManager as? G6CGMManager {
-            return cgmTransmitterManager.latestReading?.state.observation ?? .unavailable
+        } else if let cgmTransmitterManager = cgmManager as? G6SensorKit.G6CGMManager {
+            return cgmTransmitterManager.state.algorithmStateRawValue.map {
+                CalibrationState(rawValue: $0).observation
+            } ?? .unavailable
         }
         return .unavailable
     }
@@ -299,16 +289,10 @@ extension PluginSource: CGMManagerDelegate {
                 sensorActivatedAt = sensorInfo.activatedAt
                 sensorStartDate = sensorInfo.activatedAt
                 sensorTransmitterID = sensorInfo.sensorSerial
-            } else if let cgmTransmitterManager = cgmManager as? G5CGMManager {
-                let latestReading = cgmTransmitterManager.latestReading
-                sensorActivatedAt = latestReading?.activationDate
-                sensorStartDate = latestReading?.sessionStartDate
-                sensorTransmitterID = latestReading?.transmitterID
-            } else if let cgmTransmitterManager = cgmManager as? G6CGMManager {
-                let latestReading = cgmTransmitterManager.latestReading
-                sensorActivatedAt = latestReading?.activationDate
-                sensorStartDate = latestReading?.sessionStartDate
-                sensorTransmitterID = latestReading?.transmitterID
+            } else if let cgmTransmitterManager = cgmManager as? G6SensorKit.G6CGMManager {
+                sensorActivatedAt = cgmTransmitterManager.state.transmitterStartDate
+                sensorStartDate = cgmTransmitterManager.state.sensorStartDate
+                sensorTransmitterID = cgmTransmitterManager.state.transmitterID
             } else if let cgmTransmitterManager = cgmManager as? G7CGMManager {
                 sensorActivatedAt = cgmTransmitterManager.sensorActivatedAt
                 sensorStartDate = cgmTransmitterManager.sensorActivatedAt

@@ -5,39 +5,48 @@
 	};
 	"objectVersion" = "70";
 	"objects" = {
-		"AA5600000000000000000005" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "AlarmControlsIntegration.swift";
-			"sourceTree" = "<group>";
-		};
-		"AA5600000000000000000006" = {
+		"FD68FB4294135040E1542686" = {
 			"isa" = "PBXBuildFile";
-			"fileRef" = "AA5600000000000000000005";
+			"fileRef" = "F982169B11CCA602150B4E5D";
 		};
-
-		"AA5600000000000000000003" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "AlarmControlsSettingsView.swift";
-			"sourceTree" = "<group>";
-		};
-		"AA5600000000000000000004" = {
+		"78F625B565146CAE75D4DE0E" = {
 			"isa" = "PBXBuildFile";
-			"fileRef" = "AA5600000000000000000003";
+			"fileRef" = "F982169B11CCA602150B4E5D";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"CodeSignOnCopy",
+					"RemoveHeadersOnCopy",
+				);
+			};
 		};
-
-		"AA5600000000000000000001" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "AlarmControlsPolicy.swift";
-			"sourceTree" = "<group>";
-		};
-		"AA5600000000000000000002" = {
+		"59AB8DFB617AFB40CDAE9B15" = {
 			"isa" = "PBXBuildFile";
-			"fileRef" = "AA5600000000000000000001";
+			"fileRef" = "BC3B3FB2AD556E8C240E5ECC";
 		};
-
+		"41FC07486AF05C2F918B5149" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "BC3B3FB2AD556E8C240E5ECC";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"CodeSignOnCopy",
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+		"F831F1A9AAF836226D10A9C1" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F982169B11CCA602150B4E5D";
+		};
+		"6ACDF54DFC7E666E691D5852" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F982169B11CCA602150B4E5D";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"CodeSignOnCopy",
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
 		"03B15F4B3077CD4B00DFEBE4" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "03B15F4A3077CD4B00DFEBE4";
@@ -95,34 +104,6 @@
 		"3B47C6102DA0A28F00B0E5EF" = {
 			"isa" = "PBXBuildFile";
 			"productRef" = "3B47C60F2DA0A28F00B0E5EF";
-		};
-		"3B4BA76A2D8DBD690069D5B8" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "3B4BA75B2D8DBD690069D5B8";
-		};
-		"3B4BA76B2D8DBD690069D5B8" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "3B4BA75B2D8DBD690069D5B8";
-			"settings" = {
-				"ATTRIBUTES" = (
-					"CodeSignOnCopy",
-					"RemoveHeadersOnCopy",
-				);
-			};
-		};
-		"3B4BA76C2D8DBD690069D5B8" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "3B4BA75C2D8DBD690069D5B8";
-		};
-		"3B4BA76D2D8DBD690069D5B8" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "3B4BA75C2D8DBD690069D5B8";
-			"settings" = {
-				"ATTRIBUTES" = (
-					"CodeSignOnCopy",
-					"RemoveHeadersOnCopy",
-				);
-			};
 		};
 		"3B4BA76E2D8DBD690069D5B8" = {
 			"isa" = "PBXBuildFile";
@@ -324,6 +305,14 @@
 			"isa" = "PBXBuildFile";
 			"productRef" = "3BD9687B2D8DDD4600899469";
 		};
+		"3EA5210000000000000000A1" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "3EA5210000000000000000A2";
+		};
+		"3EA5210000000000000000B1" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "3EA5210000000000000000B2";
+		};
 		"3E28F2AB2EB5337F00FB9EEB" = {
 			"isa" = "PBXBuildFile";
 			"productRef" = "3E28F2AA2EB5337F00FB9EEB";
@@ -349,6 +338,20 @@
 		"3E54EF2D2E476DA40006F54D" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "3E54EF2B2E476DA40006F54D";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"CodeSignOnCopy",
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+		"1A2FA9422EC8F83000DF080F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "1A2FA9412EC8F83000DF080F";
+		};
+		"1A2FA9432EC8F83000DF080F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "1A2FA9412EC8F83000DF080F";
 			"settings" = {
 				"ATTRIBUTES" = (
 					"CodeSignOnCopy",
@@ -621,16 +624,15 @@
 			"files" = (
 				"03B15F4E3077CD6100DFEBE4",
 				"03B15F4F3077CD6100DFEBE4",
-				"0A0C0A0C0A0C0A0C0A0C0006",
-				"0A0C0A0C0A0C0A0C0A0C0005",
 				"3B4BA78F2D8DC0EC0069D5B8",
 				"3B4BA7732D8DBD690069D5B8",
-				"3B4BA76D2D8DBD690069D5B8",
-				"3B4BA76B2D8DBD690069D5B8",
+				"41FC07486AF05C2F918B5149",
+				"78F625B565146CAE75D4DE0E",
 				"3B4BA7792D8DBD690069D5B8",
 				"CE95BF5C2BA770C300DC3DE3",
 				"3B4BA7712D8DBD690069D5B8",
 				"3E54EF2D2E476DA40006F54D",
+				"1A2FA9432EC8F83000DF080F",
 				"CEB434FE28B90B8C00B70274",
 				"3B4BA76F2D8DBD690069D5B8",
 				"3B4BA7852D8DBD690069D5B8",
@@ -651,6 +653,8 @@
 				"B6E925142EB3932A0076D719",
 				"3E5308A63002BC970075629E",
 				"CE95BF5E2BA770C300DC3DE3",
+				"0A0C0A0C0A0C0A0C0A0C0006",
+				"0A0C0A0C0A0C0A0C0A0C0005",
 				"51B145000000000000000003",
 				"51B145000000000000000006",
 			);
@@ -698,9 +702,22 @@
 			"files" = (
 				"A4CEF7BBB9594AD1A935A000",
 				"1EB5165261AB48C3AB179F12",
+				"6ACDF54DFC7E666E691D5852",
 			);
 			"name" = "Embed Frameworks";
 			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"F982169B11CCA602150B4E5D" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.framework";
+			"path" = "G6SensorKit.framework";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"BC3B3FB2AD556E8C240E5ECC" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.framework";
+			"path" = "G6SensorKitUI.framework";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
 		};
 		"03B15F4A3077CD4B00DFEBE4" = {
 			"isa" = "PBXFileReference";
@@ -720,12 +737,6 @@
 			"name" = "LibreTransmitter";
 			"path" = "Dependencies/LibreTransmitter";
 			"sourceTree" = "<group>";
-		};
-		"3818AA49274C267000843DB3" = {
-			"isa" = "PBXFileReference";
-			"explicitFileType" = "wrapper.framework";
-			"path" = "CGMBLEKit.framework";
-			"sourceTree" = "BUILT_PRODUCTS_DIR";
 		};
 		"3818AA4C274C26A300843DB3" = {
 			"isa" = "PBXFileReference";
@@ -821,18 +832,6 @@
 			"path" = "TrioTests.xctest";
 			"sourceTree" = "BUILT_PRODUCTS_DIR";
 		};
-		"3B4BA75B2D8DBD690069D5B8" = {
-			"isa" = "PBXFileReference";
-			"explicitFileType" = "wrapper.framework";
-			"path" = "CGMBLEKit.framework";
-			"sourceTree" = "BUILT_PRODUCTS_DIR";
-		};
-		"3B4BA75C2D8DBD690069D5B8" = {
-			"isa" = "PBXFileReference";
-			"explicitFileType" = "wrapper.framework";
-			"path" = "CGMBLEKitUI.framework";
-			"sourceTree" = "BUILT_PRODUCTS_DIR";
-		};
 		"3B4BA75D2D8DBD690069D5B8" = {
 			"isa" = "PBXFileReference";
 			"explicitFileType" = "wrapper.framework";
@@ -915,6 +914,12 @@
 			"isa" = "PBXFileReference";
 			"explicitFileType" = "wrapper.framework";
 			"path" = "MedtrumKit.framework";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"1A2FA9412EC8F83000DF080F" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.framework";
+			"path" = "TandemKit.framework";
 			"sourceTree" = "BUILT_PRODUCTS_DIR";
 		};
 		"3E84DA3F2F48D96000033608" = {
@@ -1035,12 +1040,6 @@
 			"path" = "Platforms/WatchOS.platform/Developer/SDKs/WatchOS9.1.sdk/System/Library/Frameworks/HealthKit.framework";
 			"sourceTree" = "DEVELOPER_DIR";
 		};
-		"CE79502729980C9600FA576E" = {
-			"isa" = "PBXFileReference";
-			"explicitFileType" = "wrapper.framework";
-			"path" = "CGMBLEKitUI.framework";
-			"sourceTree" = "BUILT_PRODUCTS_DIR";
-		};
 		"CE79502929980C9F00FA576E" = {
 			"isa" = "PBXFileReference";
 			"explicitFileType" = "wrapper.framework";
@@ -1153,6 +1152,8 @@
 				"Sources/Models/TempTargetPresetWatch.swift",
 				"Sources/Models/WatchComplicationValue.swift",
 				"Sources/Models/WatchMessageKeys.swift",
+				"Sources/Models/WatchNightscoutCredentials.swift",
+				"Sources/Models/WatchUsageMode.swift",
 			);
 			"target" = "BDFF797B2D25AA870016C40C";
 		};
@@ -1303,6 +1304,8 @@
 			"sourceTree" = "<group>";
 		};
 		"388E595525AD948C0019842D" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = "2147483647";
 			"files" = (
 				"03B15F4D3077CD5400DFEBE4",
 				"03B15F4B3077CD4B00DFEBE4",
@@ -1314,12 +1317,15 @@
 				"3B4BA78C2D8DC0EC0069D5B8",
 				"3B4BA77A2D8DBD690069D5B8",
 				"3BD9687C2D8DDD4600899469",
+				"3EA5210000000000000000A1",
+				"3EA5210000000000000000B1",
 				"5E12FE112EBC0000000000B2",
 				"3B4BA7782D8DBD690069D5B8",
 				"3B4BA7762D8DBD690069D5B8",
 				"3E54EF2C2E476DA40006F54D",
+				"1A2FA9422EC8F83000DF080F",
 				"3B4BA7902D8DC0EC0069D5B8",
-				"3B4BA76A2D8DBD690069D5B8",
+				"FD68FB4294135040E1542686",
 				"38E87403274F78C000975559",
 				"38E87401274F77E400975559",
 				"3B4BA78A2D8DC0EC0069D5B8",
@@ -1328,7 +1334,7 @@
 				"3811DE1025C9D37700A708ED",
 				"3B4BA78E2D8DC0EC0069D5B8",
 				"3B4BA7702D8DBD690069D5B8",
-				"3B4BA76C2D8DBD690069D5B8",
+				"59AB8DFB617AFB40CDAE9B15",
 				"3E84DA402F48D96000033608",
 				"CE95BF5B2BA770C300DC3DE3",
 				"38B17B6625DD90E0005CAE3D",
@@ -1355,8 +1361,6 @@
 				"51B145000000000000000005",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
-			"buildActionMask" = "2147483647";
-			"isa" = "PBXFrameworksBuildPhase";
 		};
 		"38FCF3EA25E9028E0078B0D1" = {
 			"isa" = "PBXFrameworksBuildPhase";
@@ -1390,6 +1394,7 @@
 			"buildActionMask" = "2147483647";
 			"files" = (
 				"6D8C9F25D38C472594698C88",
+				"F831F1A9AAF836226D10A9C1",
 				"4B2E5E56B4A54D5EA8608486",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
@@ -1425,10 +1430,11 @@
 				"B6E925122EB3932A0076D719",
 				"3E54EF2B2E476DA40006F54D",
 				"3E84DA3F2F48D96000033608",
+				"1A2FA9412EC8F83000DF080F",
 				"3B4BA7882D8DC0EC0069D5B8",
 				"3B4BA7892D8DC0EC0069D5B8",
-				"3B4BA75B2D8DBD690069D5B8",
-				"3B4BA75C2D8DBD690069D5B8",
+				"F982169B11CCA602150B4E5D",
+				"BC3B3FB2AD556E8C240E5ECC",
 				"3B4BA75D2D8DBD690069D5B8",
 				"3B4BA75E2D8DBD690069D5B8",
 				"3B4BA75F2D8DBD690069D5B8",
@@ -1449,7 +1455,6 @@
 				"CEC751D729D88262006E9D24",
 				"CE79502D29980E4D00FA576E",
 				"CE79502929980C9F00FA576E",
-				"CE79502729980C9600FA576E",
 				"CE398D1A297D69A900DF218F",
 				"CE398D17297C9EE800DF218F",
 				"CE398D012977349800DF218F",
@@ -1467,7 +1472,6 @@
 				"3818AA55274C26A300843DB3",
 				"3818AA56274C26A300843DB3",
 				"3818AA57274C26A300843DB3",
-				"3818AA49274C267000843DB3",
 				"6B1A8D012B14D88B00E76752",
 				"6B1A8D182B14D91600E76752",
 				"6B1A8D1A2B14D91600E76752",
@@ -1517,16 +1521,8 @@
 			"sourceTree" = "<group>";
 		};
 		"388E595725AD948C0019842D" = {
-			"productName" = "Trio";
-			"fileSystemSynchronizedGroups" = (
-				"3E1D6A0A30B38579009336E6",
-				"3E1D6D9530B385F1009336E6",
-			);
-			"dependencies" = (
-				"6B1A8D272B14D91700E76752",
-				"BDFF799E2D25AA890016C40C",
-			);
-			"name" = "Trio";
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "388E596725AD948E0019842D";
 			"buildPhases" = (
 				"3811DEF525CA169200A708ED",
 				"388E595425AD948C0019842D",
@@ -1539,11 +1535,17 @@
 				"DB0BB0020000000000000011",
 				"3B47C6112DA0A52C00B0E5EF",
 			);
-			"buildConfigurationList" = "388E596725AD948E0019842D";
-			"isa" = "PBXNativeTarget";
-			"productType" = "com.apple.product-type.application";
 			"buildRules" = (
 			);
+			"dependencies" = (
+				"6B1A8D272B14D91700E76752",
+				"BDFF799E2D25AA890016C40C",
+			);
+			"fileSystemSynchronizedGroups" = (
+				"3E1D6A0A30B38579009336E6",
+				"3E1D6D9530B385F1009336E6",
+			);
+			"name" = "Trio";
 			"packageProductDependencies" = (
 				"3811DE0F25C9D37700A708ED",
 				"38B17B6525DD90E0005CAE3D",
@@ -1552,6 +1554,8 @@
 				"3B47C60F2DA0A28F00B0E5EF",
 				"3E28F2AA2EB5337F00FB9EEB",
 				"5E12FE112EBC0000000000B1",
+				"3EA5210000000000000000A2",
+				"3EA5210000000000000000B2",
 				"AA9100000000000000000002",
 				"AA9100000000000000000004",
 				"A1DE00000000000000000002",
@@ -1559,7 +1563,9 @@
 				"BACC00000000000000000002",
 				"AA3011300000000000000002",
 			);
+			"productName" = "Trio";
 			"productReference" = "388E595825AD948C0019842D";
+			"productType" = "com.apple.product-type.application";
 		};
 		"38FCF3EC25E9028E0078B0D1" = {
 			"isa" = "PBXNativeTarget";
@@ -2591,7 +2597,7 @@
 			"repositoryURL" = "https://github.com/Swinject/Swinject";
 			"requirement" = {
 				"kind" = "upToNextMajorVersion";
-				"minimumVersion" = "2.7.1";
+				"minimumVersion" = "2.10.0";
 			};
 		};
 		"38B17B6425DD90E0005CAE3D" = {
@@ -2634,6 +2640,22 @@
 				"kind" = "branch";
 			};
 		};
+		"3EA5210000000000000000A3" = {
+			"isa" = "XCRemoteSwiftPackageReference";
+			"repositoryURL" = "https://github.com/leif-ibsen/ASN1";
+			"requirement" = {
+				"kind" = "upToNextMajorVersion";
+				"minimumVersion" = "2.7.0";
+			};
+		};
+		"3EA5210000000000000000B3" = {
+			"isa" = "XCRemoteSwiftPackageReference";
+			"repositoryURL" = "https://github.com/leif-ibsen/BigInt";
+			"requirement" = {
+				"kind" = "upToNextMajorVersion";
+				"minimumVersion" = "1.22.0";
+			};
+		};
 		"3811DE0F25C9D37700A708ED" = {
 			"isa" = "XCSwiftPackageProductDependency";
 			"package" = "3811DE0E25C9D37700A708ED";
@@ -2668,6 +2690,46 @@
 			"isa" = "XCSwiftPackageProductDependency";
 			"package" = "CEB434FB28B90B7C00B70274";
 			"productName" = "SwiftCharts";
+		};
+		"3EA5210000000000000000A2" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"package" = "3EA5210000000000000000A3";
+			"productName" = "ASN1";
+		};
+		"3EA5210000000000000000B2" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"package" = "3EA5210000000000000000B3";
+			"productName" = "BigInt";
+		};
+		"AA5600000000000000000005" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmControlsIntegration.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA5600000000000000000006" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA5600000000000000000005";
+		};
+		"AA5600000000000000000003" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmControlsSettingsView.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA5600000000000000000004" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA5600000000000000000003";
+		};
+		"AA5600000000000000000001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AlarmControlsPolicy.swift";
+			"sourceTree" = "<group>";
+		};
+		"AA5600000000000000000002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AA5600000000000000000001";
 		};
 		"AA2311230000000000000021" = {
 			"isa" = "PBXBuildFile";

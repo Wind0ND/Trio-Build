@@ -6,38 +6,7 @@ import Testing
 @Suite("Container Resolution Tests", .serialized) struct ContainerResolutionTests {
     private static func makeResolver() async throws -> Resolver {
         let coreDataStack = try await CoreDataStack.createForTests()
-        return LockedResolver.assemble([
-            StorageAssembly(),
-            ServiceAssembly(),
-            APSAssembly(),
-            NetworkAssembly(),
-            UIAssembly(),
-            SecurityAssembly(),
-            TestAssembly(testContext: coreDataStack.newTaskContext())
-        ])
-    }
-
-    @Test("Factories keep the synchronized resolver across concurrent background callbacks")
-    func backgroundResolver() throws {
-        final class Dependency {}
-        final class Consumer {
-            let resolver: Resolver
-            init(_ resolver: Resolver) { self.resolver = resolver }
-        }
-        struct Services: Assembly {
-            func assemble(container: Container) {
-                container.register(Dependency.self) { _ in Dependency() }
-                container.register(Consumer.self) { Consumer($0) }
-            }
-        }
-        let root = LockedResolver.assemble([Services()])
-        let nested = try #require(root.resolve(Consumer.self)).resolver
-        let expected = try #require(root.resolve(Dependency.self))
-        #expect((root as AnyObject) === (nested as AnyObject))
-        DispatchQueue.concurrentPerform(iterations: 100) { i in
-            let service = (i.isMultiple(of: 2) ? root : nested).resolve(Dependency.self)
-            #expect(service === expected)
-        }
+        return await TrioApp.makeResolver(adding: [TestAssembly(testContext: coreDataStack.newTaskContext())])
     }
 
     @Test("Every eagerly loaded service resolves") func testEagerServiceGraph() async throws {
@@ -84,5 +53,21 @@ import Testing
             resolver.resolve(CarbEntryMutationService.self) as AnyObject ===
                 resolver.resolve(CarbEntryMutationService.self) as AnyObject
         )
+    }
+
+    @Test(
+        "Factories receive the synchronized resolver, so stored resolvers are locked"
+    ) @MainActor func testFactoriesReceiveSynchronizedResolver() throws {
+        let resolver = TrioApp.makeResolver(adding: [FactoryResolverProbe()])
+        let factoryResolver = try #require(resolver.resolve(Resolver.self, name: "factoryResolver"))
+        #expect(factoryResolver as AnyObject === resolver as AnyObject)
+    }
+}
+
+/// Hands back the resolver Swinject passes to factories as `r`
+private final class FactoryResolverProbe: Assembly {
+    func assemble(container: Container) {
+        // transient: a cached instance would be the container stored inside itself (retain cycle)
+        container.register(Resolver.self, name: "factoryResolver") { r in r }.inObjectScope(.transient)
     }
 }

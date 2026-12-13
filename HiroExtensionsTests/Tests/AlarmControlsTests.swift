@@ -11,6 +11,8 @@ import Testing
     }
     @Test("every alarm source has an independent extension timing family") func families() {
         #expect(HiroAlarmControls.family(manager: "Trio",identifier: "glucose.low.a") == .low)
+        #expect(HiroAlarmControls.family(manager: "Trio.glucose", identifier: "glucose.fallingFast.a") == .rapidFall)
+        #expect(HiroAlarmControls.family(manager: "Trio.glucose", identifier: "glucose.risingFast.b") == .rapidRise)
         #expect(HiroAlarmControls.family(manager: "hiro.rate",identifier: "glucose.rapidFall.primary") == .rapidFall)
         #expect(HiroAlarmControls.family(manager: "Trio.mealTimeReminder",identifier: "eatReminder") == .meal)
         #expect(HiroAlarmControls.family(manager: "Medtrum",identifier: "com.nightscout.medtrumkit.short-temp-cancel.command.ticket") == .pumpDelivery)

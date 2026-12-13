@@ -4,7 +4,7 @@
 
 2026-12-04补充：已有及新增定制功能统一登记于 `HiroExtensions/FEATURES.md`，扩展菜单/搜索由 `HiroExtensions/FeatureCatalog.swift` 维护；所有者仍为各独立模块，宿主只保留必要接入。新增实际低血糖持续响铃及共享暂停规则（默认15分钟，56支持自定义）由 `HiroExtensions/LowGlucoseAlarmPolicy.swift` 独立维护。同步前后须核对扩展路由、工程成员及相应回归，不通过复制上游功能或搬走原生日常设备操作来伪造独立。
 
-当前官方同步点：nightscout/Trio dev `4df4e806bda36f76cc9c6ea716506e4864d4a72f`（1.0.2.100）；同步前 hiro42：`56425e0df065fbaa3fb2734644276766234b0375`。
+当前官方同步点：nightscout/Trio dev `10c36fc0cba0f9baf441c7ab5dcafecdd1befce9`（1.0.2.133）；同步前 hiro57 清理分支：`faf6325ec43d6efdb45846d942caa0208be7de95`。
 
 自有模块以 `HiroExtensions`、`HiroBranding`、`HiroLoggingKit`、`OttaiKit`、`AiDEXKit`、`SiBionicsKit`、`CGMSetupKit`、`BackgroundKeepAliveKit`、`PrivacyKit` 及移宇 `MedtrumKit` 定制代码为独立维护对象。上游合并阶段保留既有目录；之后用户另行要求 AiDEX X 正式直连，新增原生协议/连接归 AiDEXKit，宿主适配位于 `Trio/Sources/APS/CGM/AiDEX`，在设备目录与统一诊断处接入。个人传感器序列号不得写死。其他既有模块不因 AiDEX 接入改写，日志策略单独维护。
 
@@ -23,3 +23,11 @@
 GS1软件延期选择仍由HiroSibionicsKit独立维护；旧45/46的较长会话窗口并非一个默认关闭的选项，不得将新开关描述成已验证的设备寿命写入或回读。脉冲历史来源归MedtrumLifecycleKit，宿主仅接入来源与显示元数据；旧版本未保存该来源，无法可靠追溯的旧记录保留原色，不能按短时长、速率或当前模式猜测补标。
 
 2026-12-10 BUILD56：所有闹钟时间覆盖、共享低值暂停和前台横幅显示由HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift维护。查看/通知正文统一原警报记录，Stop不导航；餐时原生与备用停止保持计划身份，闭环提醒持久计划仍由原窗口所有者维护。普通通知系统声音不受自定义时长控制。上游合并须保留新Stop与旧序列化动作兼容、隐私保护及原始首次保护截止，不把阶段流水的旧状态当当前发布状态。56源码81799cc，文档收口与应用发布分开；详见F:/Codex/projects/Trio-hiro/HANDOVER.md。
+
+## 2026-12-13 同步 dev.133
+
+从 dev.100 (`4df4e806`) 合并 202 个提交。上游用 G6SensorKit 替换 CGMBLEKit，移除 G5，新增 TandemKit。保留本地 MedtrumKit，未用上游子模块覆盖。Swinject 同步解析器统一使用上游 TrioApp.makeResolver。关停遥测仍停止发送。上游许可与历史声明见 LICENSE.txt 和 NOTICE.md。
+
+逐条停止提醒沿用上游按类型或设备级别处理的规则，当前低值共用暂停、通知身份和过期检查仍归 Hiro。原生 fallingFast / risingFast 缺省关闭，Hiro 原始采样规则及开关保持。两者的计算窗口、配置与提醒身份独立，时长分类与隐私颜色按方向复用。
+
+下次同步先对照 merge-base 检查共享路径，核对本地移宇目录、App/Watch 工程目标、依赖锁定版本和依赖翻译覆盖。运行 `python3 scripts/check_extension_boundaries.py`、`python3 scripts/apply_zh_hans.py --check` 和 `python3 HiroExtensionsTests/run.py`，随后在同一提交执行完整与定向 Xcode 测试。发布状态以对应 Actions 记录为准。

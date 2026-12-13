@@ -139,6 +139,8 @@ final class PrivacyPolicyTests: XCTestCase {
     func testRapidRateKindsShareExistingPrivateColors() {
         XCTAssertEqual(PrivacyGlucoseAlarm(identifier: "glucose.rapidRise.primary"), .rapidRise)
         XCTAssertEqual(PrivacyGlucoseAlarm(identifier: "glucose.rapidFall.primary"), .rapidFall)
+        XCTAssertEqual(PrivacyGlucoseAlarm(identifier: "glucose.risingFast.a"), .rapidRise)
+        XCTAssertEqual(PrivacyGlucoseAlarm(identifier: "glucose.fallingFast.b"), .rapidFall)
         XCTAssertEqual(PrivacyGlucoseAlarm.rapidRise.color, PrivacyGlucoseAlarm.high.color)
         XCTAssertEqual(PrivacyGlucoseAlarm.rapidFall.color, PrivacyGlucoseAlarm.low.color)
     }

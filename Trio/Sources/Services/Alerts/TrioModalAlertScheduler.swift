@@ -8,10 +8,7 @@ import PrivacyAppKit
 
 protocol TrioModalAlertResponder: AnyObject {
     func handleAcknowledgement(identifier: LoopKit.Alert.Identifier)
-    /// Snooze the alert (and any siblings of its type). Glucose alarms route
-    /// to per-type suppression — snoozing a "low" silences all low alarms
-    /// for `duration` but leaves urgent-low / high / forecasted-low firing
-    /// normally. Pump / device alerts fall back to the global muter.
+    /// Dismissal applies only to the matching type or device tier. Current lows share a pause.
     func requestSnooze(identifier: LoopKit.Alert.Identifier, duration: TimeInterval)
     /// Returns true if the alert is still tracked by the manager. Used by
     /// `.delayed` timers to skip stale fires after the app resumes from
