@@ -16,7 +16,9 @@ enum Icon_: String, CaseIterable, Identifiable {
     case hiroSleepCat, hiroRoundCat, hiroShiba, hiroSpaniel, hiroCorgi
     var id: String { rawValue }
 
-    var image: Image { Image(assetName.hasPrefix("hiro") ? assetName : "app_icon_images/\(assetName)") }
+    // The upstream preview namespace is separate from the registered .icon names.
+    var previewAssetName: String { assetName.hasPrefix("hiro") ? assetName : "app_icon_images/\(assetName)" }
+    var image: Image { Image(previewAssetName) }
 }
 
 @MainActor final class Icons: ObservableObject {

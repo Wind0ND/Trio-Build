@@ -84,7 +84,7 @@ import UIKit
     }
 
     @Test("Icon picker follows the built primary and keeps all original alternatives")
-    func iconCatalog() {
+    @MainActor func iconCatalog() throws {
         let icons = Icon_.availableIcons
         #expect(icons.contains(.primary))
         #expect(icons.filter { $0.assetName == Icon_.primaryAssetName }.count == 1)
@@ -93,10 +93,10 @@ import UIKit
         #expect(Icon_.resolvedIcon(named: Icon_.primaryAssetName) == .primary)
         let metadata = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
         let alternatives = metadata?["CFBundleAlternateIcons"] as? [String: Any] ?? [:]
-        let expected = ["trioBlack", "trioWhiteShadow", "trioColorBG", "trioWhite", "trioCircledNoBackground", "trio3D", "diabeetus", "catWithPod", "catWithPodWhiteBG", "hiroSleepCat", "hiroRoundCat", "hiroShiba", "hiroSpaniel", "hiroCorgi"]
+        let expected = ["trioBlack", "liqglass", "trioWhiteShadow", "trioColorBG", "trioWhite", "trioCircledNoBackground", "trio3D", "diabeetus", "catWithPod", "catWithPodWhiteBG", "hiroSleepCat", "hiroRoundCat", "hiroShiba", "hiroSpaniel", "hiroCorgi"]
         for name in expected {
-            #expect(icons.contains { $0.assetName == name })
-            #expect(UIImage(named: name) != nil)
+            let icon = try #require(icons.first { $0.assetName == name })
+            #expect(UIImage(named: icon.previewAssetName) != nil, "Missing preview for \(name)")
             #expect(name == Icon_.primaryAssetName || alternatives[name] != nil, "Alternate icon must be registered, not only available as a preview")
         }
     }

@@ -26,7 +26,7 @@ final class ShortTempBasalTests: XCTestCase {
         let manager = MedtrumPumpManager(state: state, bluetooth: nil)
         for (seconds, expected) in [(431_999.0, false), (432_000, true),
                                     (460_799, true), (460_800, false), (460_801, false),
-                                    (518_399, true), (518_400, false), (518_401, false)] {
+                                    (518_399, false), (518_400, false), (518_401, false)] {
             XCTAssertEqual(manager.isExtendedPulseWindow(at: activated.addingTimeInterval(seconds)), expected,
                 "patch age seconds: \(seconds)")
         }

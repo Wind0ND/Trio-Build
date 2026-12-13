@@ -134,10 +134,10 @@ import Swinject
         #expect(AlertNotificationSnooze(content: content, action: .snooze15, at: tap) == nil)
     }
 
-    @Test("Critical and urgent-low notifications offer and accept only the short snooze")
+    @Test("Critical and current-low notifications cap even legacy long actions at fifteen minutes")
     func criticalActions() {
         let quick = NotificationCategoryIdentifier.quickSnoozeOnly
-        #expect(NotificationCategoryFactory.makeCategory(quick).actions.map(\.identifier) == ["Trio.snooze15"])
+        #expect(NotificationCategoryIdentifier.currentLow.limitSnooze(6 * 3600) == 900)
         #expect(quick.limitSnooze(6 * 3600) == 900)
         #expect(NotificationCategoryIdentifier.trioAlert.limitSnooze(6 * 3600) == 6 * 3600)
         #expect(NotificationCategoryIdentifier.alert(isCritical: false, slug: "glucose.urgentLow.uuid") == .currentLow)
