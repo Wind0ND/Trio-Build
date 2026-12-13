@@ -13,6 +13,73 @@ import OttaiKit
 import HiroSibionicsKit
 import SyaiKit
 
+/// Home and the interruption watchdog use the same sensor clocks. A countdown
+/// without a verified start can be displayed but cannot defer an alert.
+enum CGMWarmup {
+    static func dates(manager: CGMManagerUI?, source: GlucoseSource?) -> (start: Date?, end: Date)? {
+        let start: Date?
+        let end: Date?
+        if let source = source as? AppGroupSource {
+            let info = source.xDrip4iOSCGMState.value
+            guard info?.presentation(at: Date())?.isWarmingUp == true else { return nil }
+            start = info?.sensor?.startedAt
+            end = info?.sensor?.warmupEndsAt
+        } else {
+            switch manager {
+            case let g7 as G7CGMManager:
+                start = g7.sensorActivatedAt
+                end = g7.sensorFinishesWarmupAt
+            case let g6 as G6SensorKit.G6CGMManager:
+                start = g6.state.sensorStartDate
+                end = g6.state.warmupEndDate
+            case let libre as LibreLoopCGMManager:
+                guard case let .warmup(_, remaining) = libre.sensorLifecycle, remaining > 0 else { return nil }
+                start = libre.state.activatedAt
+                end = Date().addingTimeInterval(remaining)
+            case let accuChek as AccuChekCgmManager:
+                guard accuChek.state.calibrationPhase != .done else { return nil }
+                start = accuChek.state.cgmStartTime
+                end = accuChek.state.cgmWarmupCompleted
+            case let ottai as OttaiKit.OttaiCGMManager:
+                start = ottai.state.activatedAt
+                end = ottai.sensorWarmupEndDate
+            case let aidex as HiroAiDEXCGMManager:
+                start = aidex.sensorStartedAt
+                end = aidex.sensorWarmupEndDate
+            case let sibionics as SibionicsCGMManager:
+                start = sibionics.sensorStartedAt
+                end = sibionics.sensorWarmupEndDate
+            case let syai as SyaiKit.SyaiCGMManager:
+                start = syai.state.activatedAt
+                end = syai.sensorWarmupEndDate
+            default: return nil
+            }
+        }
+        guard let end, end > Date() else { return nil }
+        return (start, end)
+    }
+
+    static func confirmed(for provider: FetchGlucoseManager) -> DateInterval? {
+        let manager = provider.cgmManager
+        let source = provider.glucoseSource
+        if provider.cgmGlucoseSourceType == .plugin {
+            guard let manager, source is PluginSource else { return nil }
+            // These two drivers leave LoopKit's optional warmup flag at its default.
+            switch manager {
+            case let g7 as G7CGMManager:
+                guard case .warmup = g7.lifecycleState else { return nil }
+            case let accuChek as AccuChekCgmManager:
+                guard accuChek.state.onboarded, !accuChek.state.readingsUnavailable else { return nil }
+            default:
+                let status = manager.cgmManagerStatus
+                guard status.inSensorWarmup, !status.isInoperable else { return nil }
+            }
+        } else if !(source is AppGroupSource) { return nil }
+        guard let dates = dates(manager: manager, source: source), let start = dates.start, start < dates.end else { return nil }
+        return DateInterval(start: start, end: dates.end)
+    }
+}
+
 final class PluginSource: GlucoseSource {
     private let processQueue = DispatchQueue(label: "CGMPluginSource.processQueue")
     private let glucoseStorage: GlucoseStorage!

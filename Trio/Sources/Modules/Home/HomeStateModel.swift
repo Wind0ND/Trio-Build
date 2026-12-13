@@ -632,7 +632,7 @@ extension Home {
                         manager: manager,
                         glucoseSource: source
                     )
-                    self.cgmWarmupEndsAt = Self.resolveWarmupEndsAt(manager: manager, glucoseSource: source)
+                    self.cgmWarmupEndsAt = CGMWarmup.dates(manager: manager, source: source)?.end
                 }
             }
             timer.resume()
@@ -995,57 +995,6 @@ extension Home {
 
             case let syai as SyaiKit.SyaiCGMManager:
                 return syai.sensorExpirationDate
-
-            default:
-                return nil
-            }
-        }
-
-        /// Wall-clock end of the sensor's warmup window; `nil` when not warming up.
-        /// Note: Libre 2 & Eversense do not emit/have warming up periods
-        private static func resolveWarmupEndsAt(manager: CGMManagerUI?, glucoseSource: GlucoseSource?) -> Date? {
-            if let source = glucoseSource as? AppGroupSource {
-                let information = source.xDrip4iOSCGMState.value
-                return information?.presentation(at: Date())?.isWarmingUp == true ? information?.sensor?.warmupEndsAt : nil
-            }
-            switch manager {
-            case let g7 as G7CGMManager:
-                guard let ends = g7.sensorFinishesWarmupAt, ends > Date.now else {
-                    return nil
-                }
-
-                return ends
-
-            case let g6 as G6SensorKit.G6CGMManager:
-                guard let ends = g6.state.warmupEndDate, ends > Date.now else {
-                    return nil
-                }
-
-                return ends
-
-            case let libreLoop as LibreLoopCGMManager:
-                if case let .warmup(_, remaining) = libreLoop.sensorLifecycle, remaining > 0 {
-                    return Date.now.addingTimeInterval(remaining)
-                }
-                return nil
-
-            case let accuChek as AccuChekCgmManager:
-                if accuChek.state.calibrationPhase != .done, let warmupCompleted = accuChek.state.cgmWarmupCompleted {
-                    return warmupCompleted
-                }
-                return nil
-
-            case let ottai as OttaiKit.OttaiCGMManager:
-                return ottai.sensorWarmupEndDate
-
-            case let aidex as HiroAiDEXCGMManager:
-                return aidex.sensorWarmupEndDate
-
-            case let sibionics as SibionicsCGMManager:
-                return sibionics.sensorWarmupEndDate
-
-            case let syai as SyaiKit.SyaiCGMManager:
-                return syai.sensorWarmupEndDate
 
             default:
                 return nil

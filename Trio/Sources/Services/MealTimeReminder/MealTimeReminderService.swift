@@ -105,7 +105,8 @@ protocol MealTimeReminderService: AnyObject {
 
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *) {
-                while fireDate > Date() {
+                // AlarmKit always plays a sound. A silent reminder uses the visual alert path below.
+                while fireDate > Date(), !HiroAlarmControls.shared.isSilent(.meal) {
                     let displayRevision = privacyRevision
                     let remaining = fireDate.timeIntervalSinceNow
                     let alarmID: UUID?

@@ -1,3 +1,4 @@
+import BackgroundKeepAliveKit
 import SwiftUI
 import Swinject
 
@@ -61,6 +62,10 @@ private struct HiroAlarmTimingRow: View {
                         Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
                         Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
                         Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
+                        Text("Off").tag(HiroAlarmControls.RingMode.off.rawValue)
+                    }
+                    .onChange(of: ringMode) { _, _ in
+                        if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
                     }
                     if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
                         LabeledContent("Seconds (1–3600)") {
@@ -68,6 +73,12 @@ private struct HiroAlarmTimingRow: View {
                                 .keyboardType(.numberPad)
                                 .multilineTextAlignment(.trailing)
                         }
+                    }
+                } footer: {
+                    Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring.")
+                        .foregroundStyle(ringMode == HiroAlarmControls.RingMode.off.rawValue ? Color.orange : Color.secondary)
+                    if family == .pumpDelivery {
+                        Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
                     }
                 }
                 if HiroAlarmControls.isGlucose(family) {
@@ -88,6 +99,7 @@ private struct HiroAlarmTimingRow: View {
 
     private var durationLabel: Text {
         let mode = HiroAlarmControls.RingMode(rawValue: ringMode) ?? .inherit
+        if mode == .off { return Text("Off") }
         guard let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds) else { return Text("Until stopped") }
         if mode == .inherit { return Text("Default (2 minutes)") }
         let rounded = Int(duration.rounded())

@@ -392,6 +392,28 @@
         }
       }
     },
+    "Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“关闭”后，此类别的新警报将静音，包括紧急警报。通知和警报记录仍会保留。已安排的闹钟可能仍会响铃。"
+          }
+        }
+      }
+    },
+    "Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即使选择“关闭”，若 Medtrum 泵未确认临时基础率已取消，保护闹钟仍会响到手动停止。"
+          }
+        }
+      }
+    },
     "Ringing duration" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Updates Watch connectivity and device support. Improves reminder timing and limits alert dismissal to the relevant category."
+    "whats_new": "Reduces false data interruption alerts during confirmed sensor warmup. Select Off under Ringing duration to silence new alerts in a category while keeping notifications and history. Previously scheduled alarms and protected cancellation alerts may still sound."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "更新手表连接与设备支持，改进重复提醒的计时，修复停止单条提醒时可能误静音其他类别的问题。"
+    "whats_new": "减少传感器预热期间的数据中断误报。在扩展的闹钟设置中，可将单个类别的“每次响铃时长”设为“关闭”，保留通知和警报记录。已安排的闹钟和取消未确认的保护闹钟仍可能响铃。"
   }
 }

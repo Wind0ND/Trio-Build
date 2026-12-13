@@ -2,6 +2,12 @@ import Foundation
 import LoopKit
 import PrivacyKit
 
+extension HiroAlarmControls {
+    func isSilent(_ id: Alert.Identifier) -> Bool {
+        ringDuration(manager: id.managerIdentifier, identifier: id.alertIdentifier) == 0
+    }
+}
+
 #if canImport(AlarmKit)
 import AlarmKit
 import AppIntents

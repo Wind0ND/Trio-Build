@@ -6,7 +6,8 @@ final class HiroAlarmControls {
         case urgentLow, low, forecastLow, high, carbs, rapidRise, rapidFall
         case pumpDelivery, pumpState, cgm, loop, algorithm, meal, data, other
     }
-    enum RingMode: Int { case inherit, timed, untilStopped }
+    // Persisted in UserDefaults. Keep the original three values stable.
+    enum RingMode: Int { case inherit = 0, timed = 1, untilStopped = 2, off = 3 }
     static let defaultRingDuration: TimeInterval = 120
     static let glucoseRepeatInterval = HiroLowGlucoseAlarmPolicy.pauseDuration
 
@@ -23,6 +24,7 @@ final class HiroAlarmControls {
         switch mode {
         case .inherit: return defaultRingDuration
         case .untilStopped: return nil
+        case .off: return 0
         case .timed: return seconds.isFinite && (1 ... 3600).contains(seconds) ? seconds : defaultRingDuration
         }
     }
@@ -63,10 +65,17 @@ final class HiroAlarmControls {
         return .other
     }
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }
+    private func mode(for family: Family) -> RingMode {
+        RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit
+    }
+
+    func isSilent(_ family: Family) -> Bool { mode(for: family) == .off }
+
     func ringDuration(manager: String, identifier: String) -> TimeInterval? {
         let family = Self.family(manager: manager, identifier: identifier)
-        let mode = RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit
-        if mode == .inherit && Self.isProtectedShortTemp(manager: manager, identifier: identifier) { return nil }
+        let mode = mode(for: family)
+        // Medtrum checks for active system alarms before it can rely on cancellation protection.
+        if (mode == .inherit || mode == .off) && Self.isProtectedShortTemp(manager: manager, identifier: identifier) { return nil }
         return Self.duration(mode: mode, seconds: defaults.double(forKey: Self.key(family, "seconds")))
     }
 

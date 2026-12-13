@@ -375,9 +375,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         var metadata = effective.metadata ?? [:]
         let occurrence = UUID()
         metadata[HiroAlertJournal.occurrenceKey] = .init(occurrence.uuidString)
+        // Apply after device overrides. Keep the occurrence and visual delivery, skip audible handoff.
+        let silent = HiroAlarmControls.shared.isSilent(effective.identifier)
         effective = Alert(identifier: effective.identifier, foregroundContent: effective.foregroundContent,
                           backgroundContent: effective.backgroundContent, trigger: effective.trigger,
-                          interruptionLevel: effective.interruptionLevel, sound: effective.sound,
+                          interruptionLevel: effective.interruptionLevel, sound: silent ? nil : effective.sound,
                           metadata: metadata, categoryIdentifier: effective.categoryIdentifier)
         let tracked = effective
         liveAlerts[tracked.identifier] = tracked

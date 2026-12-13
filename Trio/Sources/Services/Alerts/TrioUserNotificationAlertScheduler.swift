@@ -66,6 +66,7 @@ final class TrioUserNotificationAlertScheduler {
     }
 
     private func sound(for alert: Alert, soundURL: URL?) -> UNNotificationSound? {
+        guard !HiroAlarmControls.shared.isSilent(alert.identifier) else { return nil }
         let isCritical = alert.interruptionLevel == .critical
         switch alert.sound {
         case .none,

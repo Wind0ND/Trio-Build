@@ -39,6 +39,8 @@ public enum KeepAliveMode: String, CaseIterable, Identifiable {
 
 struct KeepAlivePolicy {
     static let stallInterval: TimeInterval = 6 * 60
+    // Bound malformed clocks to the longest supported startup (e.g. SiBionics).
+    private static let maximumWarmup: TimeInterval = 2 * 60 * 60
 
     struct Configuration {
         let mode: KeepAliveMode
@@ -54,6 +56,7 @@ struct KeepAlivePolicy {
     }
 
     private(set) var latestSample: Date?
+    private var warmup: DateInterval?
     private var monitoringSince: Date?
     private var lastRefresh: Date?
     private var backgroundUptime: TimeInterval?
@@ -64,6 +67,7 @@ struct KeepAlivePolicy {
 
     mutating func endMonitoring() {
         latestSample = nil
+        warmup = nil
         monitoringSince = nil
         backgroundUptime = nil
         lastRefresh = nil
@@ -79,6 +83,27 @@ struct KeepAlivePolicy {
 
     func deadline(interval: TimeInterval) -> Date? {
         (latestSample ?? monitoringSince)?.addingTimeInterval(interval)
+    }
+
+    /// Only defer the interruption alert. Recovery still observes the real sample clock.
+    mutating func observeWarmup(_ window: DateInterval?, now: Date) {
+        if let window, window.start <= now, now < window.end,
+           window.duration <= Self.maximumWarmup, latestSample.map({ $0 < window.start }) ?? true {
+            warmup = window
+        } else if let warmup, now < warmup.end || latestSample.map({ $0 >= warmup.start }) == true {
+            // A fault, early exit or accepted reading overrides an earlier prediction.
+            self.warmup = nil
+        }
+        // On normal expiry retain the fixed end for the first reading's six-minute window.
+    }
+
+    var interruptionDeadline: Date? {
+        if let warmup { return warmup.end.addingTimeInterval(Self.stallInterval) }
+        return deadline(interval: Self.stallInterval)
+    }
+
+    func interruptionDue(at now: Date) -> Bool {
+        interruptionDeadline.map { $0 <= now } ?? false
     }
 
     func isStale(now: Date, interval: TimeInterval) -> Bool {

@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 低血糖与紧急低血糖停止按钮的共享暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 血糖闹钟 / 闹钟设置 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作；高血糖沿用已有设置 |
 | 隐私展示、查看锁、波形/参考线/配色 | PrivacyKit/Sources/PrivacyAppKit、PrivacyKit/Sources/PrivacyKit | 隐私保护 | 主页面、通知、实时活动和Widget读取独立偏好/渲染组件 |
-| 后台保护、数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | 生命周期、CGM接收和通知回执 |
+| 后台保护、按已确认的预热窗口推迟数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | CGMWarmup 共用首页的设备时钟。只推迟中断通知与记录，保留后台恢复和真实采样时间。 |
 | 24小时警报记录、occurrence与通知导航 | PrivacyKit/Sources/PrivacyKit/AlertJournal*、HiroExtensions/AlertJournal*、AlertHistoryNavigation.swift、NotificationResponseHandoff.swift | 警报记录 | 发出/触发/停止/撤销/确认时保留原始证据 |
 | 闭环超时提醒与手动状态恢复窗口 | HiroExtensions/LoopTimeoutReminderPreferences.swift | 闭环超时提醒 | APS结果、手动状态和恢复流程 |
 | 仅基础率闭环、模拟脉冲执行与配套段 | MedtrumLifecycleKit、MedtrumKit、HiroExtensions/BasalOnlyDosingMode.swift、BasalPulseAlarms.swift | 输注扩展 / 胰岛素泵 | DosingMode、APS及泵设置；沿用上游SMB决策 |
@@ -32,7 +32,7 @@
 | 首页最近已触发警报及紧凑线性图表 | HiroExtensions/RecentAlertRow.swift、CompactChartPolicy.swift、CompactChartPresentation.swift | 首页；记录入口沿用警报记录 | Home仅分配空间与传参；已停止/恢复内容保留，后台/查看锁遮挡，当前窗口超高数据自动扩容 |
 | 极速警报隐私映射 | PrivacyKit/PrivacyPolicy.swift | 隐私保护 | 复用原中性文字、颜色及查看锁；不复制隐私实现 |
 
-| 闹钟分组及各项响铃时长（默认2分钟）、血糖响铃结束后15分钟复查、前台横幅开关 | HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift | 闹钟设置 | 系统闹钟和备用播放器统一通过 ringDuration 判断泵短时输注保护的持续默认。血糖条件由各来源复查，HiroAlertThrottle 在宿主接受时计时。普通通知声长由 iOS 控制 |
+| 闹钟分组及各项响铃时长（可关闭，默认2分钟）、血糖响铃结束后15分钟复查、前台横幅开关 | HiroExtensions/AlarmControlsPolicy.swift、AlarmControlsSettingsView.swift、AlarmControlsIntegration.swift | 闹钟设置 | 系统闹钟和备用播放器统一通过 ringDuration 判断泵短时输注保护的持续默认。血糖条件由各来源复查，HiroAlertThrottle 在宿主接受时计时。关闭时保留新警报通知和记录，餐时走通知，数据中断按设置替换待发通知。Medtrum 临时基础率取消保护例外。 |
 | 点按闹钟横幅停止本次响铃并打开对应警报记录 | HiroExtensions/AlarmControlsIntegration.swift、AlertHistoryNavigation.swift、AlertJournalView.swift | 警报记录、首页最近警报 | 入口只传本次警报ID；旧横幅不停止新警报，普通历史入口保持只读；餐时单次ID与原始日志共用 |
 
 ## 同步上游时

@@ -3,6 +3,56 @@ import XCTest
 @testable import BackgroundKeepAliveKit
 
 final class KeepAlivePolicyTests: XCTestCase {
+    func testExpectedWarmupDoesNotManufactureGlucoseOrDelayRecovery() {
+        for duration: TimeInterval in [7 * 60, 60 * 60, 120 * 60] {
+            var policy = KeepAlivePolicy()
+            let warmup = DateInterval(start: now, duration: duration)
+            policy.beginMonitoring(at: now)
+            policy.observeWarmup(warmup, now: now)
+            XCTAssertTrue(policy.isStale(now: now + 360, interval: 360))
+            XCTAssertNil(policy.latestSample)
+            XCTAssertFalse(policy.interruptionDue(at: now + 360))
+            XCTAssertEqual(policy.interruptionDeadline, warmup.end + 360)
+            XCTAssertFalse(KeepAliveReminderPolicy.canApply(planned: now + 360, current: policy.interruptionDeadline!, now: now + 360))
+            policy.observeWarmup(nil, now: warmup.end)
+            XCTAssertFalse(policy.interruptionDue(at: warmup.end + 359))
+            XCTAssertTrue(policy.interruptionDue(at: warmup.end + 360))
+            XCTAssertTrue(policy.accept(warmup.end + 370, now: warmup.end + 370))
+            policy.observeWarmup(nil, now: warmup.end + 370)
+            XCTAssertEqual(policy.interruptionDeadline, warmup.end + 730)
+        }
+    }
+
+    func testAcceptedEarlyReadingEndsWarmupButPreviousSessionBackfillDoesNot() {
+        var policy = KeepAlivePolicy()
+        let warmup = DateInterval(start: now, duration: 7200)
+        policy.beginMonitoring(at: now)
+        policy.accept(now - 30, now: now)
+        policy.observeWarmup(warmup, now: now)
+        XCTAssertFalse(policy.interruptionDue(at: now + 400))
+        policy.accept(now + 60, now: now + 62)
+        policy.observeWarmup(warmup, now: now + 62)
+        XCTAssertEqual(policy.interruptionDeadline, now + 420)
+        XCTAssertTrue(policy.interruptionDue(at: now + 420))
+    }
+
+    func testFaultOrSourceReplacementDropsWarmupAndBadClocksCannotSilenceAlerts() {
+        var policy = KeepAlivePolicy()
+        let warmup = DateInterval(start: now, duration: 3600)
+        policy.beginMonitoring(at: now)
+        policy.observeWarmup(warmup, now: now)
+        policy.observeWarmup(nil, now: now + 400)
+        XCTAssertTrue(policy.interruptionDue(at: now + 400))
+        policy.observeWarmup(warmup, now: now + 400)
+        policy.endMonitoring()
+        policy.beginMonitoring(at: now + 500)
+        XCTAssertEqual(policy.interruptionDeadline, now + 860)
+        for invalid in [DateInterval(start: now + 800, duration: 300), DateInterval(start: now, duration: 86400)] {
+            policy.observeWarmup(invalid, now: now + 500)
+            XCTAssertEqual(policy.interruptionDeadline, now + 860)
+        }
+    }
+
     func testNextGridStoredTwoSecondsAfterStaleBoundaryCanCancelNotificationBeforeDelivery() {
         let sample = Date(timeIntervalSince1970: 1_800_000_000)
         let deadline = sample.addingTimeInterval(360)

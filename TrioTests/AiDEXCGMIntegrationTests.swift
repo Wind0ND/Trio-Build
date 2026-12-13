@@ -91,6 +91,8 @@ struct AiDEXCGMIntegrationTests {
         #expect(!manager.cgmManagerStatus.hasValidSensorSession)
         #expect(manager.latestGlucose == nil)
         #expect(manager.sensorWarmupEndDate == start.addingTimeInterval(420))
+        #expect(manager.cgmManagerStatus.inSensorWarmup)
+        #expect(CGMWarmup.dates(manager: manager, source: nil)?.start == start)
         #expect(manager.rawState["activateNewSensor"] as? Bool == false)
         let restored = try #require(HiroAiDEXCGMManager(rawState: manager.rawState))
         #expect(restored.sensorStartedAt == start)
@@ -102,6 +104,13 @@ struct AiDEXCGMIntegrationTests {
         restored.ingestNativeEvent(.sessionStart(start))
         #expect(restored.canCompleteSetup)
         #expect(!restored.cgmManagerStatus.hasValidSensorSession)
+        #expect(restored.cgmManagerStatus.inSensorWarmup)
+        restored.ingestNativeEvent(.reading(.init(elapsedMinutes: 1, glucoseMgdL: 123), receivedAt: Date()))
+        #expect(!restored.cgmManagerStatus.inSensorWarmup)
+        #expect(restored.sensorWarmupEndDate == nil)
+        manager.ingestNativeEvent(.state(.authenticationFailed))
+        #expect(!manager.cgmManagerStatus.inSensorWarmup)
+        #expect(manager.cgmManagerStatus.isInoperable)
     }
 
     @MainActor @Test("Actual adapter forwards current samples once, preserves their dates and blocks a changed session clock")

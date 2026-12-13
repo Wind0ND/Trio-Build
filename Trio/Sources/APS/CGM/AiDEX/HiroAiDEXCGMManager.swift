@@ -128,8 +128,10 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         locked { "AiDEX X state=\(connectionState.rawValue) hasClock=\(timeline != nil) hasReading=\(latest != nil)" }
     }
     var isOnboarded: Bool { true }
-    var isInoperable: Bool {
-        locked { clockMismatch || expired || [.unsupported, .authenticationFailed, .activationUnconfirmed].contains(connectionState) }
+    var isInoperable: Bool { locked { inoperable } }
+    // Called only while holding the state lock.
+    private var inoperable: Bool {
+        clockMismatch || expired || [.unsupported, .authenticationFailed, .activationUnconfirmed].contains(connectionState)
     }
     // Called only while holding the state lock.
     private var expired: Bool {
@@ -148,8 +150,16 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     }
     // The protocol reference expects about seven minutes. A validated hardware
     // glucose frame ends the displayed warmup sooner; no synthetic sample is made.
+    private static let warmupDuration: TimeInterval = 7 * 60
+    // Called with the state lock held, including when building CGMManagerStatus.
+    private var warmupEnd: Date? {
+        guard !deleted, !inoperable, latest == nil, connectionState != .invalidData,
+              let start = timeline?.startedAt, start <= Date()
+        else { return nil }
+        return start.addingTimeInterval(Self.warmupDuration)
+    }
     var sensorWarmupEndDate: Date? {
-        locked { latest == nil ? timeline?.startedAt.addingTimeInterval(7 * 60) : nil }
+        locked { warmupEnd }
     }
     var canCompleteSetup: Bool {
         locked {
@@ -159,7 +169,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                 let age = Date().timeIntervalSince(latest.date)
                 return age >= 0 && age < 360
             }
-            return Date() < timeline.startedAt.addingTimeInterval(7 * 60)
+            return Date() < timeline.startedAt.addingTimeInterval(Self.warmupDuration)
         }
     }
     var latestSampleDate: Date? { locked { latest?.date } }
@@ -195,7 +205,8 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                 (age.map { $0 >= 0 && $0 < 360 } ?? false) &&
                 [.waitingForData, .receiving, .disconnected, .connecting, .authenticating].contains(connectionState)
             return CGMManagerStatus(hasValidSensorSession: usable,
-                isInoperable: clockMismatch || expired || [.unsupported, .authenticationFailed, .activationUnconfirmed].contains(connectionState),
+                inSensorWarmup: warmupEnd.map { $0 > Date() } ?? false,
+                isInoperable: inoperable,
                 lastCommunicationDate: latest?.date, device: device)
         }
     }

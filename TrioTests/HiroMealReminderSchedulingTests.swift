@@ -72,6 +72,28 @@ import Testing
         #expect(gate.durations[1] <= gate.durations[0])
         service.cancelPendingReminders()
     }
+    @available(iOS 26.0, *) @MainActor @Test("Off sends the meal reminder through the notification path without an AlarmKit alarm")
+    func silentMeal() async throws {
+        let defaults = UserDefaults.standard, key = HiroAlarmControls.key(.meal, "ringMode")
+        let previous = defaults.object(forKey: key)
+        defaults.set(HiroAlarmControls.RingMode.off.rawValue, forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        let container = Container(), spy = SpyAlertManager()
+        container.register(TrioAlertManager.self) { _ in spy }
+        let service = BaseMealTimeReminderService(resolver: container, alarmScheduler: { _, _, _ in
+            Issue.record("Silent meal scheduled an audible alarm")
+            return nil
+        }, restoreOnInit: false)
+        defer { service.cancelPendingReminders() }
+        #expect(await service.scheduleEatReminder(after: 120, carbs: 30, bolusAmount: 1))
+        #expect(service.pendingReminder?.alarmID == nil)
+        let alert = try #require(spy.issuedAlerts.first)
+        #expect(alert.identifier == .mealTimeReminderEat)
+        let request = TrioUserNotificationAlertScheduler(notificationCenter: .current()).makeRequest(alert: alert, soundURL: nil)
+        #expect(request.content.sound == nil)
+        #expect(request.trigger != nil)
+    }
+
     @MainActor @Test("a fallback meal alert expires once and has no repeat payload")
     func fallbackIsOneShot() async throws {
         let container = Container(), spy = SpyAlertManager()

@@ -30,6 +30,40 @@ import Testing
             #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a") == nil)
         }
     }
+    @Test("Off preserves visual occurrences and repeat timing, including after relaunch")
+    func silentAlerts() {
+        fixture { controls, defaults in
+            let key = HiroAlarmControls.key(.high, "ringMode")
+            #expect(HiroAlarmControls.RingMode.off.rawValue == 3)
+            defaults.set(3, forKey: key)
+            let restored = HiroAlarmControls(defaults: defaults)
+            #expect(restored.isSilent(.high))
+            #expect(!controls.isSilent(.urgentLow))
+            #expect(restored.ringDuration(manager: "Trio", identifier: "glucose.high.a") == 0)
+            var throttle = HiroAlertThrottle(controls: restored)
+            let now = Date()
+            func admit(at date: Date) -> Bool {
+                throttle.admit(manager: "Trio", identifier: "glucose.high.a", now: date)
+            }
+            #expect(admit(at: now))
+            #expect(!admit(at: now + 899))
+            #expect(admit(at: now + 900))
+            defaults.set(99, forKey: key)
+            #expect(!restored.isSilent(.high))
+            #expect(restored.ringDuration(manager: "Trio", identifier: "glucose.high.a") == 120)
+        }
+    }
+    @Test("Data, meal and device alarms can be silenced independently")
+    func silentFamilies() {
+        fixture { controls, defaults in
+            for family in HiroAlarmControls.Family.allCases {
+                let key = HiroAlarmControls.key(family, "ringMode")
+                defaults.set(HiroAlarmControls.RingMode.off.rawValue, forKey: key)
+                #expect(HiroAlarmControls.Family.allCases.filter { controls.isSilent($0) } == [family])
+                defaults.removeObject(forKey: key)
+            }
+        }
+    }
     @Test("a glucose cooldown survives restart and stays attached to its alert")
     func cooldown() {
         fixture { controls, defaults in
@@ -86,6 +120,9 @@ import Testing
             defaults.set(1, forKey: HiroAlarmControls.key(.pumpDelivery, "ringMode"))
             defaults.set(65.0, forKey: HiroAlarmControls.key(.pumpDelivery, "seconds"))
             #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier) == 65)
+            defaults.set(3, forKey: HiroAlarmControls.key(.pumpDelivery, "ringMode"))
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier) == nil)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: "deliveryUncertain") == 0)
         }
     }
 

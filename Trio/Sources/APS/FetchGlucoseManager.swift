@@ -396,6 +396,8 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         // Only an active plugin CGM with its own BLE connection can wake the app; otherwise the pump must heartbeat
         let cgmProvidesHeartbeat = cgmGlucoseSourceType == .plugin && (cgmManager?.providesBLEHeartbeat ?? false)
         deviceDataManager.updateCGMHeartbeatCapability(providesBLEHeartbeat: cgmProvidesHeartbeat)
+        // A replacement or sensor-clock update may have no glucose to publish during warmup.
+        Task { @MainActor in BackgroundKeepAlive.shared.settingsChanged() }
     }
 
     /// Upload cgmManager from raw value

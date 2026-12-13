@@ -232,7 +232,9 @@ extension Notification.Name {
                             privateReminderTitle: { PrivacyPreference.alertsEnabled ? PrivacyText.attention : nil },
                             interruptionChanged: { HiroAlertJournal.shared.dataInterruption(deadline: $0) },
                             sourceID: { source?.freshnessSourceID },
-                            interruptionDelivered: { HiroAlertJournal.shared.dataInterruption(deadline: $0, deliveredAt: $1) }
+                            interruptionDelivered: { HiroAlertJournal.shared.dataInterruption(deadline: $0, deliveredAt: $1) },
+                            sensorWarmup: { source.flatMap { CGMWarmup.confirmed(for: $0) } },
+                            reminderSoundEnabled: { !HiroAlarmControls.shared.isSilent(.data) }
                         )
                         BackgroundKeepAlive.shared.setBackground(scenePhase == .background)
                     }

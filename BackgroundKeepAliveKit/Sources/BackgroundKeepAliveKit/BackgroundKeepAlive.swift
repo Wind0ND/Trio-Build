@@ -52,6 +52,8 @@ public final class BackgroundKeepAlive: ObservableObject {
     private var hasSource: (() -> Bool)?
     private var latestStoredSample: (() -> Date?)?
     private var sourceIdentifier: (() -> String?)?
+    private var sensorWarmup: (() -> DateInterval?)?
+    private var reminderSoundEnabled: () -> Bool = { true }
     private var currentSourceID = UserDefaults.standard.string(forKey: "backgroundKeepAlive.sourceID")
     private var windows = PeriodicAudioWindows()
     private var periodicStartedAt: TimeInterval?
@@ -77,12 +79,14 @@ public final class BackgroundKeepAlive: ObservableObject {
     private var refreshLease: UIBackgroundTaskIdentifier = .invalid
     private var refreshTimeout: Task<Void, Never>?
     private var reminderIsPrivate: Bool?
+    private var reminderAudible: Bool?
     private var reminderSnoozeUntil: Date?
     private struct ReminderPlan: Equatable {
         let deadline: Date?
         let privateTitle: String?
         var sourceID: String? = nil
         var fireDate: Date? = nil
+        var audible = true
     }
     private lazy var reminderWriter = LatestAsyncWriter<ReminderPlan> { [weak self] plan in await self?.applyReminder(plan) }
 
@@ -121,7 +125,9 @@ public final class BackgroundKeepAlive: ObservableObject {
     public func configure(initialSample: Date?, hasSource: @escaping () -> Bool, refresh: RefreshHandler? = nil,
                           latestStoredSample: (() -> Date?)? = nil, privateReminderTitle: (() -> String?)? = nil,
                           interruptionChanged: ((Date?) -> Void)? = nil, sourceID: (() -> String?)? = nil,
-                          interruptionDelivered: ((Date, Date) -> Void)? = nil) {
+                          interruptionDelivered: ((Date, Date) -> Void)? = nil,
+                          sensorWarmup: (() -> DateInterval?)? = nil,
+                          reminderSoundEnabled: @escaping () -> Bool = { true }) {
         self.hasSource = hasSource
         self.latestStoredSample = latestStoredSample
         sourceIdentifier = sourceID
@@ -129,6 +135,8 @@ public final class BackgroundKeepAlive: ObservableObject {
         self.privateReminderTitle = privateReminderTitle
         self.interruptionChanged = interruptionChanged
         self.interruptionDelivered = interruptionDelivered
+        self.sensorWarmup = sensorWarmup
+        self.reminderSoundEnabled = reminderSoundEnabled
         if sourceID == nil, let initialSample { policy.accept(initialSample, now: Date()) }
         notifications.removePendingNotificationRequests(withIdentifiers: ["background-keep-alive-expired"])
         reevaluate()
@@ -216,15 +224,17 @@ public final class BackgroundKeepAlive: ObservableObject {
             return
         }
 
+        let warmup = sensorWarmup?()
         let now = Date()
         // A storage callback can still be queued on the main actor. Read the accepted store before scheduling.
         if let accepted = acceptedSample(now: now) { policy.accept(accepted, now: now) }
         policy.beginMonitoring(at: now)
+        policy.observeWarmup(warmup, now: now)
         let oldAcknowledgement = defaults.object(forKey: Self.acknowledgedDeadlineKey) as? Date
         if KeepAliveReminderPolicy.acknowledgementAfterSample(oldAcknowledgement, sample: policy.latestSample, now: now) == nil {
             defaults.removeObject(forKey: Self.acknowledgedDeadlineKey)
         }
-        let deadline = policy.deadline(interval: KeepAlivePolicy.stallInterval)
+        let deadline = policy.interruptionDeadline
         if let deadline { scheduleReminder(for: deadline, now: now) }
 
         let uptime = ProcessInfo.processInfo.systemUptime
@@ -238,10 +248,11 @@ public final class BackgroundKeepAlive: ObservableObject {
             periodicStartedAt = background ? uptime : nil
         }
         let stale = policy.isStale(now: now, interval: KeepAlivePolicy.stallInterval)
-        if stale, activeOutage == nil, let deadline {
+        let due = policy.interruptionDue(at: now)
+        if due, activeOutage == nil, let deadline {
             activeOutage = deadline
             interruptionChanged?(deadline)
-        } else if !stale { endOutage(); interruptionChanged?(nil) }
+        } else if !due { endOutage(); interruptionChanged?(nil) }
         if stale { record(.data, .overdue); requestRefresh(now: now) }
 
         guard policy.wantsAudio(configuration: configuration, now: now, background: background,
@@ -292,7 +303,7 @@ public final class BackgroundKeepAlive: ObservableObject {
             let boundary = phase < configuration.audioInterval ? configuration.audioInterval : configuration.cycleInterval
             return min(60, max(1, boundary - phase))
         }
-        if let deadline = policy.deadline(interval: KeepAlivePolicy.stallInterval), deadline > now {
+        if let deadline = policy.interruptionDeadline, deadline > now {
             return min(60, max(1, deadline.timeIntervalSince(now)))
         }
         return 60
@@ -389,8 +400,10 @@ public final class BackgroundKeepAlive: ObservableObject {
         let privateTitle = privateReminderTitle?()
         let isPrivate = privateTitle != nil
         let privacyChanged = reminderIsPrivate.map { $0 != isPrivate } ?? false
+        let audible = reminderSoundEnabled()
         let snoozeUntil = defaults.object(forKey: Self.globalSnoozeUntilKey) as? Date
-        if privacyChanged || reminderSnoozeUntil != snoozeUntil { reminderDeadline = nil }
+        if privacyChanged || reminderSnoozeUntil != snoozeUntil || reminderAudible != audible { reminderDeadline = nil }
+        reminderAudible = audible
         reminderSnoozeUntil = snoozeUntil
         reminderIsPrivate = isPrivate
         if let current = reminderDeadline, current == deadline || (current <= now && deadline <= now) { return }
@@ -403,7 +416,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         reminderDeadline = deadline
         clearedReminder = false
         let fireDate = KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: snoozeUntil)
-        reminderWriter.set(.init(deadline: deadline, privateTitle: privateTitle, sourceID: currentSourceID, fireDate: fireDate),
+        reminderWriter.set(.init(deadline: deadline, privateTitle: privateTitle, sourceID: currentSourceID, fireDate: fireDate, audible: audible),
                            force: reminderOutcome == .failed)
     }
 
@@ -418,7 +431,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         }, record: { self.interruptionChanged?($0) }, remove: {
             self.notifications.removeDeliveredNotifications(withIdentifiers: [Self.reminderID])
         })
-        if !policy.isStale(now: Date(), interval: KeepAlivePolicy.stallInterval) { interruptionChanged?(nil) }
+        if !policy.interruptionDue(at: Date()) { interruptionChanged?(nil) }
         guard let deadline = plan.deadline else {
             notifications.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
             return
@@ -427,7 +440,7 @@ public final class BackgroundKeepAlive: ObservableObject {
             reevaluate()
             // Newer backfill that is still stale belongs to the existing due episode.
             // Keep its original write instead of suppressing both the old and replacement plans.
-            guard deadline <= Date(), policy.isStale(now: Date(), interval: KeepAlivePolicy.stallInterval) else { return }
+            guard deadline <= Date(), policy.interruptionDue(at: Date()) else { return }
         }
         guard hasSource?() == true, configuration.mode != .off,
               plan.sourceID == currentSourceID,
@@ -435,7 +448,8 @@ public final class BackgroundKeepAlive: ObservableObject {
               fireDate == KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: defaults.object(forKey: Self.globalSnoozeUntilKey) as? Date),
               sourceIdentifier == nil || plan.sourceID == sourceIdentifier?(),
               plan.privateTitle == privateReminderTitle?(),
-              let current = policy.deadline(interval: KeepAlivePolicy.stallInterval),
+              plan.audible == reminderSoundEnabled(),
+              let current = policy.interruptionDeadline,
               KeepAliveReminderPolicy.canApply(planned: deadline, current: current, now: Date()) else { return }
 
         let content = UNMutableNotificationContent()
@@ -443,7 +457,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         content.title = String(localized: "Glucose Data Interrupted", bundle: .main)
         content.body = String(localized: "No new glucose readings for \(minutes) minutes. Open Trio and check the CGM connection.", bundle: .main)
         if let privateTitle = plan.privateTitle { content.title = privateTitle; content.body = "" }
-        content.sound = .default
+        content.sound = plan.audible ? .default : nil
         content.userInfo = ["deadline": deadline.timeIntervalSince1970]
         content.interruptionLevel = .timeSensitive
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fireDate.timeIntervalSinceNow), repeats: false)
