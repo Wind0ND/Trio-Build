@@ -75,7 +75,7 @@ struct AppGroupSource: GlucoseSource {
             sharedDefaults: sharedDefaults,
             readings: sgvs,
             source: from,
-            parseDate: parseDate
+            parseDate: Self.parseDate
         )
         if xDrip4iOSCGMState.value != nil {
             refreshCGMStatus()
