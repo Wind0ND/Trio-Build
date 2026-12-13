@@ -61,10 +61,11 @@ protocol MealTimeReminderService: AnyObject {
         alarmExistsOverride = alarmExists
         injectServices(resolver)
         if restoreOnInit { Task { @MainActor in restorePendingReminder(); consumeStop() } }
-        stopObserver = Foundation.NotificationCenter.default.addObserver(forName: HiroMealAlarmActions.changed, object: nil, queue: .main) { [weak self] _ in
+        // Schedule state changes on MainActor without synchronously blocking the posting thread.
+        stopObserver = Foundation.NotificationCenter.default.addObserver(forName: HiroMealAlarmActions.changed, object: nil, queue: nil) { [weak self] _ in
             Task { @MainActor [weak self] in self?.consumeStop() }
         }
-        privacyObserver = Foundation.NotificationCenter.default.addObserver(forName: PrivacyPreference.changed, object: nil, queue: .main) { [weak self] _ in
+        privacyObserver = Foundation.NotificationCenter.default.addObserver(forName: PrivacyPreference.changed, object: nil, queue: nil) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.privacyRevision &+= 1
