@@ -264,6 +264,8 @@ import Swinject
         "Uncatalogued alerts are only acknowledged",
         arguments: [
             ("trio.calibration", "glucose.stale"),
+            ("hiro.rate", "glucose.rapidRise.primary"),
+            ("hiro.rate", "glucose.rapidFall.primary"),
             ("trio.garmin", "connect.mobile.missing"),
             ("Trio.unknown", "unknown")
         ]

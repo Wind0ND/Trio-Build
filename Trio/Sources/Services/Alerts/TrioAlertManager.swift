@@ -721,7 +721,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             critical = (level ?? .critical) == .critical
         }
         guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date()) else { return }
-        requestSnooze(identifier: id, until: until, allowGlobalFallback: allowGlobalFallback)
+        requestSnooze(identifier: id, until: until)
     }
 
     static func latestOpenOccurrence(for id: Alert.Identifier, in rows: [JournalAlert]) -> UUID? {
