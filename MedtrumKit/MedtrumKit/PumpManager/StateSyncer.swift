@@ -10,6 +10,7 @@ enum StateSyncer {
         pumpManager: MedtrumPumpManager,
         duringReconnect: Bool,
         fullSync: Bool,
+        bolusAtQuery: UnfinalizedDose? = nil,
         recoveryQuery: MedtrumBasalSyncContext? = nil,
         legacyEvidence: [MedtrumBasalRecoveryLogEntry] = [],
         historyResolution: MedtrumBasalHistoryResolution? = nil
@@ -306,14 +307,20 @@ enum StateSyncer {
             state.extendedLifePolicy.observe(age: TimeInterval(age), sessionID: state.patchId, at: syncDate)
         }
 
-        if let bolusProgress = syncResponse.bolus {
-            pumpManager.updateBolusProgress(
-                delivered: bolusProgress.delivered,
-                completed: bolusProgress.completed,
-                useEstimatedEndDate: duringReconnect
-            )
-        } else if duringReconnect {
-            pumpManager.checkBolusDone()
+        // A full snapshot includes the last completed dose even when idle.
+        // Bind it to the dose at query time, under deliveryLock. Live reports
+        // can legitimately finish the current dose before the write returns.
+        let queriedDose = recoveryQuery?.bolusAtQuery ?? bolusAtQuery
+        if !fullSync || queriedDose === state.bolusDose {
+            if let bolusProgress = syncResponse.bolus {
+                pumpManager.updateBolusProgress(
+                    delivered: bolusProgress.delivered,
+                    completed: bolusProgress.completed,
+                    useEstimatedEndDate: duringReconnect
+                )
+            } else if duringReconnect {
+                pumpManager.checkBolusDone()
+            }
         }
 
         if (fullSync && !syncResponse.invalidPayload && !syncResponse.truncated && syncResponse.basal != nil) || !events.isEmpty {

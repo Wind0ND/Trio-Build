@@ -4,6 +4,67 @@ import XCTest
 import MedtrumLifecycleKit
 
 final class DeliveryRecoveryTests: XCTestCase {
+    func testIdleSnapshotCannotEndANewBolusButLiveProgressCanFinishBeforeReply() throws {
+        let (manager, basal) = fixture()
+        let state = manager.state
+        state.pendingTempBasal = nil
+        state.basalDeliveryUncertain = false
+        let query = manager.captureBasalSyncContext()
+        let dose = UnfinalizedDose(decisionId: UUID(), units: 3, duration: 120,
+                                   activationType: .manualRecommendationAccepted, insulinType: nil)
+        state.bolusDose = dose
+        state.awaitingBolusReply = true
+        var packet = response(manager, basal)
+        packet.bolus = BolusData(type: 0, completed: true, delivered: 1.5)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: false, fullSync: true, bolusAtQuery: nil)
+        XCTAssertTrue(state.bolusDose === dose)
+        XCTAssertTrue(state.awaitingBolusReply)
+        XCTAssertEqual(dose.deliveredUnits, 0)
+        let reporter = try XCTUnwrap(manager.createBolusProgressReporter(reportingOn: .main))
+        packet = SynchronizePacketResponse(state: .active, activeAlarms: [])
+        packet.bolus = BolusData(type: 0, completed: false, delivered: 0.3)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: false, fullSync: false)
+        XCTAssertEqual(reporter.progress.percentComplete, 0.1, accuracy: 0.0001)
+        packet = response(manager, basal)
+        packet.bolus = BolusData(type: 0, completed: true, delivered: 1.5)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: false, fullSync: true, recoveryQuery: query)
+        XCTAssertTrue(state.bolusDose === dose)
+        XCTAssertEqual(dose.deliveredUnits, 0.3)
+        packet = SynchronizePacketResponse(state: .active, activeAlarms: [])
+        packet.bolus = BolusData(type: 0, completed: true, delivered: 3)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: false, fullSync: false)
+        XCTAssertNil(state.bolusDose)
+        XCTAssertFalse(state.awaitingBolusReply)
+        XCTAssertEqual(dose.deliveredUnits, 3)
+    }
+
+    func testReconnectAcceptsOnlyTheDoseObservedWhenTheQueryStarted() {
+        let (manager, _) = fixture()
+        let state = manager.state
+        state.pendingTempBasal = nil
+        state.basalDeliveryUncertain = false
+        func makeDose() -> UnfinalizedDose {
+            UnfinalizedDose(decisionId: nil, units: 3, duration: 120,
+                            activationType: .manualRecommendationAccepted, insulinType: nil)
+        }
+        let old = makeDose(), current = makeDose()
+        state.bolusDose = current
+        var packet = SynchronizePacketResponse(state: .active, activeAlarms: [])
+        packet.bolus = BolusData(type: 0, completed: true, delivered: 3)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: true, fullSync: true, bolusAtQuery: old)
+        XCTAssertTrue(state.bolusDose === current)
+        XCTAssertEqual(current.deliveredUnits, 0)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: true, fullSync: true, bolusAtQuery: current)
+        XCTAssertNil(state.bolusDose)
+        XCTAssertEqual(current.deliveredUnits, 3)
+    }
+
     func testUnexecutedAutomaticShortConsumesNativeBaselineProofAndRestoresInterval() throws {
         let (manager, _) = fixture(expired: false)
         let request = try XCTUnwrap(manager.state.pendingTempBasal)

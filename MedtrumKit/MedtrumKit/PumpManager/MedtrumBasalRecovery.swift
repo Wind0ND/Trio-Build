@@ -23,6 +23,7 @@ struct MedtrumPendingBasalSignature: Equatable {
 
 struct MedtrumBasalSyncContext {
     let generation: UUID
+    let bolusAtQuery: UnfinalizedDose?
     let sessionID: Data
     let sessionStart: Date?
     let pending: MedtrumPendingBasalSignature?
@@ -118,7 +119,7 @@ extension MedtrumPumpManager {
 
     func captureBasalSyncContext() -> MedtrumBasalSyncContext {
         deliveryLock.withLock {
-            MedtrumBasalSyncContext(generation: deliveryGeneration, sessionID: state.patchId,
+            MedtrumBasalSyncContext(generation: deliveryGeneration, bolusAtQuery: state.bolusDose, sessionID: state.patchId,
                 sessionStart: state.patchActivatedAt,
                 pending: state.pendingTempBasal.map(MedtrumPendingBasalSignature.init),
                 uncertain: state.basalDeliveryUncertain,

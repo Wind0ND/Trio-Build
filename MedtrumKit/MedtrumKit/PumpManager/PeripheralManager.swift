@@ -194,6 +194,9 @@ extension PeripheralManager {
 
     // Connect step 2
     private func synchronize() {
+        let bolusAtQuery = pumpManager.flatMap { manager in
+            manager.deliveryLock.withLock { manager.state.bolusDose }
+        }
         let syncData = writePacket(SynchronizePacket())
 
         switch syncData {
@@ -210,7 +213,7 @@ extension PeripheralManager {
                 return
             }
 
-            parseStateUpdate(syncResponse, duringReconnect: true, fullSync: true)
+            parseStateUpdate(syncResponse, duringReconnect: true, fullSync: true, bolusAtQuery: bolusAtQuery)
             subscribe()
         }
     }
@@ -242,7 +245,8 @@ extension PeripheralManager {
         }
     }
 
-    private func parseStateUpdate(_ syncResponse: SynchronizePacketResponse, duringReconnect: Bool, fullSync: Bool) {
+    private func parseStateUpdate(_ syncResponse: SynchronizePacketResponse, duringReconnect: Bool,
+                                  fullSync: Bool, bolusAtQuery: UnfinalizedDose? = nil) {
         guard let pumpManager else {
             return
         }
@@ -263,7 +267,7 @@ extension PeripheralManager {
             state: pumpManager.state,
             pumpManager: pumpManager,
             duringReconnect: duringReconnect,
-            fullSync: fullSync
+            fullSync: fullSync, bolusAtQuery: bolusAtQuery
         )
 
         pumpManager.issueHeartbeatIfNeeded()
@@ -464,7 +468,7 @@ extension PeripheralManager: CBPeripheralDelegate {
             return
         }
 
-        guard pumpManager.state.bolusState == .noBolus else {
+        guard pumpManager.deliveryLock.withLock({ pumpManager.state.bolusState == .noBolus }) else {
             log.debug("Skipping sync, pump is currently bolusing")
             return
         }
@@ -500,7 +504,9 @@ extension PeripheralManager: CBPeripheralDelegate {
                     return
                 }
 
-                self.parseStateUpdate(syncResponse, duringReconnect: false, fullSync: true)
+                // The query was issued from idle. A bolus that appeared while it
+                // waited for the command slot cannot own the snapshot's last dose.
+                self.parseStateUpdate(syncResponse, duringReconnect: false, fullSync: true, bolusAtQuery: nil)
 
                 if let pumpManager = self.pumpManager {
                     StateSyncer.fetchPatchTimeIfStale(pumpManager: pumpManager)
