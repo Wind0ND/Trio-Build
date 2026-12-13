@@ -32,9 +32,9 @@ final class RecoveryReviewTests: XCTestCase {
     }
     func testAcknowledgedOutageSurvivesAdvancingStaleBackfillAndRestart() {
         XCTAssertFalse(KeepAliveReminderPolicy.shouldNotify(deadline: now - 60, now: now,
-            acknowledged: now - 120, privacyChanged: false))
+            acknowledged: now - 120))
         XCTAssertTrue(KeepAliveReminderPolicy.shouldNotify(deadline: now + 300, now: now,
-            acknowledged: now - 120, privacyChanged: false))
+            acknowledged: now - 120))
     }
     func testDuePlanStillWritesAfterNewerStaleBackfillButNotAfterActualRecovery() {
         XCTAssertTrue(KeepAliveReminderPolicy.canApply(planned: now - 120, current: now - 60, now: now))
@@ -59,7 +59,7 @@ final class RecoveryReviewTests: XCTestCase {
         let recovered = KeepAliveReminderPolicy.acknowledgementAfterSample(old, sample: now, now: now)
         XCTAssertNil(recovered)
         XCTAssertTrue(KeepAliveReminderPolicy.shouldNotify(deadline: now + 360, now: now + 361,
-            acknowledged: recovered, privacyChanged: false))
+            acknowledged: recovered))
         XCTAssertEqual(KeepAliveReminderPolicy.acknowledgementAfterSample(old, sample: now - 700, now: now), old)
     }
 }

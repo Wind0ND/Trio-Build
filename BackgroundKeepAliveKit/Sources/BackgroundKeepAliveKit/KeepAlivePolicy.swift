@@ -20,13 +20,13 @@ struct KeepAliveReminderPolicy {
     }
     static func acknowledgementAfterSample(_ acknowledged: Date?, sample: Date?, now: Date) -> Date? {
         guard let acknowledged, acknowledged <= now,
-              let sample, sample <= now, now.timeIntervalSince(sample) < 360 else { return acknowledged }
+              let sample, sample <= now, now.timeIntervalSince(sample) < KeepAlivePolicy.stallInterval else { return acknowledged }
         return nil
     }
     static func canApply(planned: Date, current: Date, now: Date) -> Bool {
         planned == current || (planned <= now && current <= now)
     }
-    static func shouldNotify(deadline: Date, now: Date, acknowledged: Date?, privacyChanged: Bool) -> Bool {
+    static func shouldNotify(deadline: Date, now: Date, acknowledged: Date?) -> Bool {
         !(deadline <= now && acknowledged.map { $0 <= now } == true)
     }
 }
@@ -38,16 +38,15 @@ public enum KeepAliveMode: String, CaseIterable, Identifiable {
 }
 
 struct KeepAlivePolicy {
+    static let stallInterval: TimeInterval = 6 * 60
+
     struct Configuration {
         let mode: KeepAliveMode
-        let stallInterval: TimeInterval
         let cycleInterval: TimeInterval
         let audioInterval: TimeInterval
 
-        init(mode: String?, stallMinutes: Int = 0, maxSessionMinutes: Int = 0, cycleMinutes: Int = 30, audioMinutes: Int = 5) {
+        init(mode: String?, cycleMinutes: Int = 30, audioMinutes: Int = 5) {
             self.mode = mode.flatMap(KeepAliveMode.init(rawValue:)) ?? .smart
-            // Retain the old initializer labels only for preference migration; they no longer control timing.
-            stallInterval = 360
             let cycle = min(240, max(5, cycleMinutes))
             cycleInterval = TimeInterval(cycle) * 60
             audioInterval = TimeInterval(min(cycle - 1, max(1, audioMinutes))) * 60
@@ -98,13 +97,13 @@ struct KeepAlivePolicy {
         return elapsed.truncatingRemainder(dividingBy: configuration.cycleInterval)
     }
 
-    func wantsAudio(configuration: Configuration, now: Date, background: Bool, blocked: Bool, capped: Bool = false,
+    func wantsAudio(configuration: Configuration, now: Date, background: Bool, blocked: Bool,
                     uptime: TimeInterval? = nil) -> Bool {
         guard background, !blocked else { return false }
         switch configuration.mode {
         case .off: return false
         case .always: return true
-        case .smart: return isStale(now: now, interval: configuration.stallInterval)
+        case .smart: return isStale(now: now, interval: Self.stallInterval)
         case .periodic: return periodicPhase(configuration: configuration, now: now, uptime: uptime) < configuration.audioInterval
         }
     }

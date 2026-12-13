@@ -56,25 +56,25 @@ final class KeepAlivePolicyTests: XCTestCase {
     }
 
     func testPrivacyChangeCannotRepeatAnAcknowledgedOutageSound() {
-        XCTAssertFalse(KeepAliveReminderPolicy.shouldNotify(deadline: now - 1, now: now, acknowledged: now - 1, privacyChanged: true))
-        XCTAssertTrue(KeepAliveReminderPolicy.shouldNotify(deadline: now + 60, now: now, acknowledged: now - 1, privacyChanged: true))
-        XCTAssertTrue(KeepAliveReminderPolicy.shouldNotify(deadline: now - 1, now: now, acknowledged: nil, privacyChanged: false))
+        XCTAssertFalse(KeepAliveReminderPolicy.shouldNotify(deadline: now - 1, now: now, acknowledged: now - 1))
+        XCTAssertTrue(KeepAliveReminderPolicy.shouldNotify(deadline: now + 60, now: now, acknowledged: now - 1))
+        XCTAssertTrue(KeepAliveReminderPolicy.shouldNotify(deadline: now - 1, now: now, acknowledged: nil))
     }
 
     func testAutomaticAudioOnlyRunsAfterSixMinutesAndStopsAsSoonAsDataRecovers() {
         var policy = KeepAlivePolicy()
         policy.beginMonitoring(at: now)
         policy.accept(now, now: now)
-        let config = KeepAlivePolicy.Configuration(mode: "smart", stallMinutes: 5, maxSessionMinutes: 15)
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 1, background: true, blocked: false, capped: false))
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 359, background: true, blocked: false, capped: false))
-        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 360, background: true, blocked: false, capped: false))
-        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 7200, background: true, blocked: false, capped: true))
+        let config = KeepAlivePolicy.Configuration(mode: "smart")
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 1, background: true, blocked: false))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 359, background: true, blocked: false))
+        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 360, background: true, blocked: false))
+        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 7200, background: true, blocked: false))
         policy.accept(now + 7200, now: now + 7200)
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 7201, background: true, blocked: false, capped: false))
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 1, background: false, blocked: false, capped: false))
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 301, background: true, blocked: true, capped: false))
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 301, background: true, blocked: false, capped: true))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 7201, background: true, blocked: false))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 1, background: false, blocked: false))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 301, background: true, blocked: true))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 301, background: true, blocked: false))
     }
 
     func testNewerBackfillDoesNotCountAsRecovery() {
@@ -114,34 +114,34 @@ final class KeepAlivePolicyTests: XCTestCase {
         XCTAssertEqual(policy.deadline(interval: 600), now + 1230)
     }
 
-    func testConfigurationUsesDefaultsAndClampsBeforeConvertingToSeconds() {
-        let defaults = KeepAlivePolicy.Configuration(mode: nil, stallMinutes: 0, maxSessionMinutes: 0)
+    func testConfigurationUsesFixedStallIntervalAndClampsPeriodicTiming() {
+        let defaults = KeepAlivePolicy.Configuration(mode: nil)
         XCTAssertEqual(defaults.mode, .smart)
-        XCTAssertEqual(defaults.stallInterval, 360)
-        let limits = KeepAlivePolicy.Configuration(mode: "always", stallMinutes: Int.max, maxSessionMinutes: -1)
+        XCTAssertEqual(KeepAlivePolicy.stallInterval, 360)
+        let limits = KeepAlivePolicy.Configuration(mode: "always", cycleMinutes: Int.max, audioMinutes: Int.max)
         XCTAssertEqual(limits.mode, .always)
-        XCTAssertEqual(limits.stallInterval, 360)
+        XCTAssertEqual(limits.cycleInterval, 240 * 60)
+        XCTAssertEqual(limits.audioInterval, 239 * 60)
     }
 
     func testPeriodicDefaultWindowHasFiveMinutesOnAndTwentyFiveOff() {
         var policy = KeepAlivePolicy()
         policy.beginMonitoring(at: now)
-        let config = KeepAlivePolicy.Configuration(mode: "periodic", stallMinutes: 5, maxSessionMinutes: 15)
+        let config = KeepAlivePolicy.Configuration(mode: "periodic")
         XCTAssertEqual(config.mode.rawValue, "periodic")
-        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now, background: true, blocked: false, capped: false))
-        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 299, background: true, blocked: false, capped: false))
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 300, background: true, blocked: false, capped: false))
-        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 1799, background: true, blocked: false, capped: false))
-        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 1800, background: true, blocked: false, capped: false))
+        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now, background: true, blocked: false))
+        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 299, background: true, blocked: false))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 300, background: true, blocked: false))
+        XCTAssertFalse(policy.wantsAudio(configuration: config, now: now + 1799, background: true, blocked: false))
+        XCTAssertTrue(policy.wantsAudio(configuration: config, now: now + 1800, background: true, blocked: false))
     }
 
     func testHealthyFiveMinuteSamplesNeverReachTheNotificationDeadline() {
         var policy = KeepAlivePolicy()
-        let config = KeepAlivePolicy.Configuration(mode: "smart", stallMinutes: 5, maxSessionMinutes: 15)
         for cycle in 0 ..< 12 {
             let sample = now + Double(cycle) * 300
             policy.accept(sample, now: sample)
-            XCTAssertFalse(policy.isStale(now: sample + 315, interval: config.stallInterval))
+            XCTAssertFalse(policy.isStale(now: sample + 315, interval: KeepAlivePolicy.stallInterval))
         }
     }
 
@@ -170,10 +170,10 @@ final class KeepAlivePolicyTests: XCTestCase {
 
     func testDisabledBlockedAndContinuousModesHaveExplicitSemantics() {
         let policy = KeepAlivePolicy()
-        let off = KeepAlivePolicy.Configuration(mode: "off", stallMinutes: 5, maxSessionMinutes: 15)
-        let always = KeepAlivePolicy.Configuration(mode: "always", stallMinutes: 5, maxSessionMinutes: 15)
-        XCTAssertFalse(policy.wantsAudio(configuration: off, now: now, background: true, blocked: false, capped: false))
-        XCTAssertTrue(policy.wantsAudio(configuration: always, now: now, background: true, blocked: false, capped: true))
-        XCTAssertFalse(policy.wantsAudio(configuration: always, now: now, background: true, blocked: true, capped: false))
+        let off = KeepAlivePolicy.Configuration(mode: "off")
+        let always = KeepAlivePolicy.Configuration(mode: "always")
+        XCTAssertFalse(policy.wantsAudio(configuration: off, now: now, background: true, blocked: false))
+        XCTAssertTrue(policy.wantsAudio(configuration: always, now: now, background: true, blocked: false))
+        XCTAssertFalse(policy.wantsAudio(configuration: always, now: now, background: true, blocked: true))
     }
 }
