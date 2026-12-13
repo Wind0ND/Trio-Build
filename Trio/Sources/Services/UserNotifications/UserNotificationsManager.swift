@@ -249,9 +249,7 @@ extension BaseUserNotificationsManager: UNUserNotificationCenterDelegate {
             if userInfo[AlertUserInfoKey.managerIdentifier.rawValue] is String {
                 trioAlertManager.handleNotificationResponse(response)
             } else if let quickAction = NotificationResponseAction(rawValue: response.actionIdentifier) {
-                let duration = quickAction == .configuredStop ? HiroAlarmControls.shared.repeatInterval(
-                    manager: "hiro", identifier: response.notification.request.identifier, fallback: quickAction.duration) : quickAction.duration
-                await applySnooze(for: duration)
+                await applySnooze(for: quickAction.duration)
             }
         }
     }

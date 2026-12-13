@@ -140,14 +140,11 @@ import UIKit
             persist(); return ticket
         }
         // A late OS acceptance never resurrects a closed command. Cleanup is itself durable/retryable.
-        if accepted { _ = saved.ownership.accept(ticket) }
         remove(ticket)
         return nil
     }
 
-    private var reminderInterval: TimeInterval {
-        HiroAlarmControls.shared.repeatInterval(manager: "Medtrum", identifier: "com.nightscout.medtrumkit.short-temp-cancel", fallback: 60)
-    }
+    private let reminderInterval: TimeInterval = 60
 
     private func ensureGuards(_ command: UUID, firstDeadline: Date) async -> Bool {
         guard !saved.ownership.isResolved(command), !busy.contains(command), scheduler.isAuthorizedAndAvailable else { return false }

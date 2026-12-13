@@ -72,6 +72,24 @@ import Testing
         #expect(gate.durations[1] <= gate.durations[0])
         service.cancelPendingReminders()
     }
+    @MainActor @Test("a fallback meal alert expires once and has no repeat payload")
+    func fallbackIsOneShot() async throws {
+        let container = Container(), spy = SpyAlertManager()
+        container.register(TrioAlertManager.self) { _ in spy }
+        let service = BaseMealTimeReminderService(resolver: container, alarmScheduler: { _, _, _ in nil },
+                                                  restoreOnInit: false)
+        defer { service.cancelPendingReminders() }
+        #expect(await service.scheduleEatReminder(after: 0.02, carbs: 30, bolusAmount: 1))
+        for _ in 0 ..< 100 {
+            if service.pendingReminder == nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(service.pendingReminder == nil)
+        #expect(spy.issuedAlerts.count == 1)
+        #expect(spy.issuedAlerts.first?.identifier == .mealTimeReminderEat)
+        #expect(spy.issuedAlerts.first?.metadata?["hiroMealPlan"] == nil)
+    }
+
     @available(iOS 26.0, *) @MainActor @Test("a meal alarm retains its ID until stopped and ignores the legacy repeat setting") func defaultOneShotOwnership() async throws {
         let key = HiroAlarmControls.key(.meal, "repeatMinutes"), defaults = UserDefaults.standard
         let old = defaults.object(forKey: key)

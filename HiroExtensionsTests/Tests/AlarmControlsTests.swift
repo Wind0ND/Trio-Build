@@ -3,11 +3,11 @@ import Testing
 @testable import HiroExtensionPolicy
 
 @Suite("configurable alarm timing") struct AlarmControlsTests {
-    func fixture(_ body: (HiroAlarmControls, UserDefaults) throws -> Void) rethrows {
+    func fixture(_ body: (HiroAlarmControls, UserDefaults) -> Void) {
         let suite = "alarm-controls." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        try body(HiroAlarmControls(defaults: defaults), defaults)
+        body(HiroAlarmControls(defaults: defaults), defaults)
     }
     @Test("every alarm source has an independent extension timing family") func families() {
         #expect(HiroAlarmControls.family(manager: "Trio",identifier: "glucose.low.a") == .low)
@@ -18,12 +18,12 @@ import Testing
         #expect(HiroAlarmControls.family(manager: "AiDEX",identifier: "sensorFailure") == .cgm)
         #expect(HiroAlarmControls.family(manager: "hiro",identifier: "background-keep-alive-stall") == .data)
     }
-    @Test("timed and sustained overrides are isolated from another alarm family") func overrides() throws {
+    @Test("timed and sustained overrides are isolated from another alarm family") func overrides() {
         fixture { controls,defaults in
             defaults.set(1,forKey:HiroAlarmControls.key(.high,"ringMode"))
             defaults.set(45.0,forKey:HiroAlarmControls.key(.high,"seconds"))
             #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a") == 45)
-            #expect(controls.repeatInterval(manager:"Trio",identifier:"glucose.low.a",fallback:900) == 900)
+            #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.low.a") == 120)
             defaults.set(2,forKey:HiroAlarmControls.key(.high,"ringMode"))
             #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a") == nil)
         }
@@ -39,19 +39,22 @@ import Testing
             #expect(restored.pauseUntil(manager: "Trio", identifier: "glucose.high.a", now: stopped.addingTimeInterval(900)) == nil)
         }
     }
-    @Test("every available alarm defaults to two minutes and only glucose gets the extension repeat")
+    @Test("ordinary alarms default to two minutes and only glucose gets the extension repeat")
     func defaults57() {
         fixture { controls, defaults in
             defaults.set(15.0, forKey: HiroAlarmControls.key(.pumpState, "repeatMinutes"))
             #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.low.primary") == 120)
             #expect(controls.ringDuration(manager: "Medtrum", identifier: "pumpError") == 120)
-            #expect(controls.repeatInterval(manager: "Trio", identifier: "glucose.high.primary", fallback: 0) == 900)
-            #expect(controls.repeatInterval(manager: "Medtrum", identifier: "pumpError", fallback: 60) == 60)
+            #expect(HiroAlarmControls.glucoseRepeatInterval == 900)
+            #expect(HiroAlarmControls.isGlucose(manager: "Trio", identifier: "glucose.high.primary"))
+            #expect(!HiroAlarmControls.isGlucose(manager: "Medtrum", identifier: "pumpError"))
+            #expect(!HiroAlarmControls.isGlucose(manager: "Trio.mealTimeReminder", identifier: "eatReminder"))
+            #expect(!HiroAlarmControls.isGlucose(manager: "trio.aps", identifier: "loop.notActive"))
         }
     }
 
-    @Test("foreground banner preference only controls the visible surface") func banners() throws {
-        try fixture { controls,defaults in
+    @Test("foreground banner preference only controls the visible surface") func banners() {
+        fixture { controls,defaults in
             #expect(!controls.foregroundBanners)
             defaults.set(true,forKey:HiroAlarmControls.bannersKey)
             #expect(controls.foregroundBanners)
@@ -65,7 +68,7 @@ import Testing
             controls.pause(manager: "Trio", identifier: "glucose.high.primary", now: stopped)
             controls.pause(manager: "Trio", identifier: "glucose.high.primary",
                 now: issued.addingTimeInterval(900), preservingStopAfter: issued)
-            #expect(controls.repeatDue(manager: "Trio", identifier: "glucose.high.primary", last: issued,
+            #expect(controls.glucoseDue(manager: "Trio", identifier: "glucose.high.primary", last: issued,
                 now: issued.addingTimeInterval(1020)))
         }
     }
@@ -74,10 +77,30 @@ import Testing
     func protectedDuration() {
         fixture { controls, defaults in
             let identifier = "com.nightscout.medtrumkit.short-temp-cancel.command.ticket"
-            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier, retainsProtection: true) == nil)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier) == nil)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: "com.nightscout.medtrumkit.short-temp-cancel.command.notice") == nil)
+            #expect(controls.ringDuration(manager: "Other", identifier: identifier) == 120)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: "deliveryUncertain") == 120)
             defaults.set(1, forKey: HiroAlarmControls.key(.pumpDelivery, "ringMode"))
             defaults.set(65.0, forKey: HiroAlarmControls.key(.pumpDelivery, "seconds"))
-            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier, retainsProtection: true) == 65)
+            #expect(controls.ringDuration(manager: "Medtrum", identifier: identifier) == 65)
+        }
+    }
+
+    @Test("a rejected system schedule hands off the protected default exactly once")
+    func protectedFallback() {
+        fixture { controls, _ in
+            var durations: [TimeInterval?] = []
+            HiroAlarmHandoff.start(schedule: { _, reject in
+                reject()
+                return false
+            }, isCurrent: { true }, confirmed: {
+                Issue.record("unexpected system acceptance")
+            }, fallback: {
+                durations.append(controls.ringDuration(manager: "Medtrum",
+                    identifier: "com.nightscout.medtrumkit.short-temp-cancel.command.notice"))
+            })
+            #expect(durations == [nil])
         }
     }
 
@@ -101,25 +124,85 @@ import Testing
         #expect(Set(rows) == Set(HiroAlarmControls.Family.allCases))
     }
 
-    @Test("a sustained ring never restarts itself before Stop and the repeat clock starts at Stop") func stopClock() throws {
-        try fixture { controls,defaults in
+    @Test("a sustained ring never restarts itself before Stop and the repeat clock starts at Stop") func stopClock() {
+        fixture { controls,defaults in
             let now = Date(timeIntervalSince1970: 100000)
             defaults.set(2, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
-            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
+            #expect(!controls.glucoseDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
             controls.pause(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", now: now.addingTimeInterval(200))
-            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1099)))
-            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1100)))
+            #expect(!controls.glucoseDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1099)))
+            #expect(controls.glucoseDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1100)))
         }
     }
-    @Test("a long timed ring completes before the configured repeat interval begins") func longTimedRing() throws {
-        try fixture { controls,defaults in
+    @Test("a long timed ring completes before the configured repeat interval begins") func longTimedRing() {
+        fixture { controls,defaults in
             let now = Date(timeIntervalSince1970: 100000)
             defaults.set(1, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
             defaults.set(600.0, forKey: HiroAlarmControls.key(.rapidRise, "seconds"))
-            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
-            #expect(!controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1499)))
-            #expect(controls.repeatDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1500)))
+            #expect(!controls.glucoseDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(400)))
+            #expect(!controls.glucoseDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1499)))
+            #expect(controls.glucoseDue(manager: "hiro.rate", identifier: "glucose.rapidRise.primary", last: now, now: now.addingTimeInterval(1500)))
         }
     }
 
+    @Test("rejected glucose readings never postpone the next repeat, even without a journal")
+    func acceptedClock() {
+        fixture { controls, _ in
+            var throttle = HiroAlertThrottle(controls: controls)
+            let start = Date(timeIntervalSince1970: 100000)
+            let id = "glucose.high.fixture"
+            func offer(_ elapsed: Double) -> Bool {
+                throttle.admit(manager: "Trio", identifier: id, now: start.addingTimeInterval(elapsed))
+            }
+            #expect(offer(0))
+            #expect(!offer(900))
+            #expect(!offer(1019))
+            #expect(offer(1020))
+            #expect(!offer(1020))
+            #expect(offer(2040))
+            throttle.reset(manager: "Trio", identifier: id)
+            #expect(offer(2041))
+        }
+    }
+
+    @Test("rapid glucose uses the same clock and an actual Stop wins over sustained ringing")
+    func rapidAndPause() {
+        fixture { controls, defaults in
+            let start = Date(timeIntervalSince1970: 100000)
+            let id = "glucose.rapidRise.primary"
+            var throttle = HiroAlertThrottle(controls: controls)
+            func offer(_ elapsed: Double) -> Bool {
+                throttle.admit(manager: "hiro.rate", identifier: id, now: start.addingTimeInterval(elapsed))
+            }
+            #expect(offer(0))
+            #expect(!offer(1019))
+            #expect(offer(1020))
+            defaults.set(2, forKey: HiroAlarmControls.key(.rapidRise, "ringMode"))
+            #expect(!offer(3000))
+            controls.pause(manager: "hiro.rate", identifier: id, now: start.addingTimeInterval(3000))
+            #expect(!offer(3899))
+            #expect(offer(3900))
+            #expect(!offer(3901))
+        }
+    }
+
+    @Test("a persisted stop gates a fresh process, non-glucose alerts keep their own throttle")
+    func restoredPauseAndOtherAlerts() {
+        fixture { controls, defaults in
+            let now = Date(timeIntervalSince1970: 100000)
+            controls.pause(manager: "Trio", identifier: "glucose.low.a", now: now)
+            var throttle = HiroAlertThrottle(controls: HiroAlarmControls(defaults: defaults))
+            func offer(manager: String, identifier: String, now: Date) -> Bool {
+                throttle.admit(manager: manager, identifier: identifier, now: now)
+            }
+            #expect(!offer(manager: "Trio", identifier: "glucose.low.a", now: now))
+            #expect(offer(manager: "Trio", identifier: "glucose.urgentLow.a", now: now))
+            #expect(offer(manager: "Trio", identifier: "glucose.low.a", now: now.addingTimeInterval(900)))
+            for id in ["loop.notActive", "deliveryUncertain"] {
+                #expect(offer(manager: "trio.aps", identifier: id, now: now))
+                #expect(!offer(manager: "trio.aps", identifier: id, now: now.addingTimeInterval(299)))
+                #expect(offer(manager: "trio.aps", identifier: id, now: now.addingTimeInterval(300)))
+            }
+        }
+    }
 }

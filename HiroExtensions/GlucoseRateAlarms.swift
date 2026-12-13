@@ -12,12 +12,10 @@ enum HiroRapidGlucosePreferences {
         let mmolL = defaults.double(forKey: glucoseLimitKey(direction))
         return mmolL > 0 && (mmolL * 18).isFinite ? mmolL * 18 : nil
     }
-    static func pauseKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".pauseUntil" }
+    // Honor an in-flight pre-migration pause. New stops use HiroAlarmControls exclusively.
+    static func legacyPauseKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".pauseUntil" }
     static func identifier(_ direction: Direction) -> Alert.Identifier {
         Alert.Identifier(managerIdentifier: "hiro.rate", alertIdentifier: "glucose.rapid" + (direction == .rise ? "Rise" : "Fall") + ".primary")
-    }
-    static func direction(_ identifier: Alert.Identifier) -> Direction? {
-        Direction.allCases.first { self.identifier($0) == identifier }
     }
     static func enabled(_ direction: Direction, defaults: UserDefaults) -> Bool {
         defaults.object(forKey: enabledKey(direction)) == nil || defaults.bool(forKey: enabledKey(direction))
@@ -25,12 +23,6 @@ enum HiroRapidGlucosePreferences {
     static func threshold(_ direction: Direction, defaults: UserDefaults) -> Double {
         let stored = defaults.object(forKey: thresholdKey(direction)) as? Double ?? 0.20
         return stored.isFinite && stored >= 0.05 && stored <= 0.50 ? stored : 0.20
-    }
-    static func pause(_ identifier: Alert.Identifier, now: Date, defaults: UserDefaults = .standard) {
-        guard let direction = direction(identifier) else { return }
-        let interval = HiroAlarmControls(defaults: defaults).repeatInterval(manager: identifier.managerIdentifier,
-            identifier: identifier.alertIdentifier, fallback: 15 * 60)
-        defaults.set(now.addingTimeInterval(interval), forKey: pauseKey(direction))
     }
 }
 
@@ -43,16 +35,19 @@ final class HiroRapidGlucoseAlarms {
     })
     private let lock = NSRecursiveLock()
     private let defaults: UserDefaults
+    private let controls: HiroAlarmControls
     private let issue: (Alert) -> Void
     private let retract: (Alert.Identifier) -> Void
     private var policy = HiroGlucoseRatePolicy()
     private var firing = Set<HiroGlucoseRatePolicy.Direction>()
-    private var lastFired: [HiroGlucoseRatePolicy.Direction: Date] = [:]
     private var observer: NSObjectProtocol?
 
     init(defaults: UserDefaults = .standard, issue: @escaping (Alert) -> Void,
          retract: @escaping (Alert.Identifier) -> Void) {
-        self.defaults = defaults; self.issue = issue; self.retract = retract
+        self.defaults = defaults
+        controls = HiroAlarmControls(defaults: defaults)
+        self.issue = issue
+        self.retract = retract
         observer = Foundation.NotificationCenter.default.addObserver(forName: HiroRapidGlucosePreferences.changed,
             object: nil, queue: nil) { [weak self] _ in self?.reset() }
     }
@@ -83,24 +78,18 @@ final class HiroRapidGlucoseAlarms {
             fallThreshold: HiroRapidGlucosePreferences.threshold(.fall, defaults: defaults) * 18,
             riseGlucoseMinimum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.rise, defaults: defaults),
             fallGlucoseMaximum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.fall, defaults: defaults)) else { return }
-        let controls = HiroAlarmControls(defaults: defaults)
         for direction in HiroGlucoseRatePolicy.Direction.allCases {
             let identifier = HiroRapidGlucosePreferences.identifier(direction)
-            let pauseDeadline = defaults.object(forKey: HiroRapidGlucosePreferences.pauseKey(direction)) as? Date ?? .distantPast
+            let pauseDeadline = defaults.object(forKey: HiroRapidGlucosePreferences.legacyPauseKey(direction)) as? Date ?? .distantPast
             let paused = pauseDeadline > now || controls.pauseUntil(
                 manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: now) != nil
-            let active = update.signal?.direction == direction && !paused
-                && HiroRapidGlucosePreferences.enabled(direction, defaults: defaults)
-            if !active {
+            guard let signal = update.signal, signal.direction == direction, !paused,
+                  HiroRapidGlucosePreferences.enabled(direction, defaults: defaults) else {
                 if firing.remove(direction) != nil { retract(identifier) }
                 continue
             }
-            let stoppedSinceLastFire = lastFired[direction].map { pauseDeadline > $0 && pauseDeadline <= now } ?? false
-            guard !firing.contains(direction) || stoppedSinceLastFire || controls.repeatDue(
-                manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, last: lastFired[direction], now: now),
-                let signal = update.signal else { continue }
+            // Keep retraction ownership only. Admission and repeat timing are atomic in the manager.
             firing.insert(direction)
-            lastFired[direction] = now
             let title = direction == .rise ? String(localized: "Glucose Rising Fast") : String(localized: "Glucose Falling Fast")
             let rate = units == .mmolL ? signal.rateMgDLPerMinute / 18 : signal.rateMgDLPerMinute
             let unit = units == .mmolL ? String(localized: "mmol/L/min") : String(localized: "mg/dL/min")

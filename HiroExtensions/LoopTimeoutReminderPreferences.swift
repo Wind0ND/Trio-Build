@@ -5,6 +5,8 @@ import LoopKit
 /// Separate reminder bookkeeping; never changes APS's actual successful-loop date.
 final class HiroLoopReminderWindow {
     static let deadlineMetadataKey = "hiroLoopReminderDeadline"
+    // Build 56 could persist an active custom repeat. Finish that one plan
+    // under its original anchor. Build 57 never creates one for a new outage.
     struct RepeatPlan: Codable, Equatable {
         let anchor: Date
         let deadline: Date
@@ -26,11 +28,16 @@ final class HiroLoopReminderWindow {
         guard let plan = state.repeatPlan, plan.anchor == anchor(lastSuccess: lastSuccess) else { return nil }
         return plan
     }
-    func recordStop(until: Date, critical: Bool, lastSuccess: Date) {
-        state.repeatPlan = RepeatPlan(anchor: anchor(lastSuccess: lastSuccess), deadline: until, critical: critical)
+    func extendLegacyWarning(until: Date, lastSuccess: Date) {
+        guard let plan = repeatPlan(lastSuccess: lastSuccess), !plan.critical, until > plan.deadline else { return }
+        state.repeatPlan = RepeatPlan(anchor: plan.anchor, deadline: until, critical: false)
         save()
     }
-    func clearRepeatPlan() { state.repeatPlan = nil; save() }
+    func clearRepeatPlan() {
+        guard state.repeatPlan != nil else { return }
+        state.repeatPlan = nil
+        save()
+    }
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults

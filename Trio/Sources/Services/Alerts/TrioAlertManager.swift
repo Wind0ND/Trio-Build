@@ -65,7 +65,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     @Injected() private var broadcaster: Broadcaster!
 
     let muter: AlertMuter
-    private let throttler: AlertThrottler
+    private var throttler = HiroAlertThrottle()
     private let soundLoader: AlertSoundLoader
     /// Created lazily on first main-actor access. `CriticalAlertAudioPlayer`
     /// is `@MainActor` (its `MPVolumeView` + `Timer` members require main),
@@ -76,10 +76,6 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     /// Preferred audible channel on iOS 26+. Falls back to `criticalAudioPlayer`
     /// when AlarmKit is unavailable or the user hasn't authorized it.
     @MainActor private var alarmScheduler: CriticalAlertAlarmScheduler?
-    /// Mirror of `CriticalAlertAlarmScheduler.isAuthorizedAndAvailable`, read
-    /// off the main actor so `issueAlert` can decide synchronously whether
-    /// AlarmKit will sound this alert.
-    @SyncAccess private var alarmKitAvailable = false
     @MainActor private var delayedAlarmOccurrences: [Alert.Identifier: String] = [:]
 
     let modalScheduler: TrioModalAlertScheduler
@@ -95,7 +91,6 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
 
     init(resolver: Resolver) {
         muter = AlertMuter()
-        throttler = AlertThrottler()
         let soundsRoot = FileManager.default
             .urls(for: .libraryDirectory, in: .userDomainMask)
             .last!
@@ -107,7 +102,6 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         )
         injectServices(resolver)
         modalScheduler.responder = self
-        userNotificationScheduler.responder = self
         // Rehydrate the in-memory mute window from the persisted snoozeUntilDate
         // so a force-quit + relaunch during an active snooze still suppresses
         // non-critical alerts until the originally-chosen end time.
@@ -117,21 +111,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             muter.mute(for: until.timeIntervalSinceNow)
         }
 
-        // Seed AlarmKit availability now; `didBecomeActive` refreshes it later.
-        // Without this an alarm firing before the first foreground would get
-        // both the notification sound and the AlarmKit alarm.
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if alarmScheduler == nil { alarmScheduler = CriticalAlertAlarmScheduler() }
-            alarmKitAvailable = alarmScheduler?.isAuthorizedAndAvailable ?? false
-        }
-
         // AlarmKit's Stop button runs an AppIntent in a fresh process slice
         // with no reference to this manager, so it routes through the shared
         // bridge. Register here; taps queued before this point are flushed.
         Task { @MainActor [weak self] in
-            // Stopping an AlarmKit alarm is a dismissal like any other, so it
-            // snoozes rather than silencing the alarm for the whole excursion.
+            // Start observing system alarms, including ones scheduled before launch.
+            if let self, self.alarmScheduler == nil { self.alarmScheduler = CriticalAlertAlarmScheduler() }
             CriticalAlertAcknowledgementBridge.shared.setHandler { identifier, occurrence in
                 self?.handleAlarmStop(identifier: identifier, occurrence: occurrence)
             }
@@ -150,12 +135,6 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     @objc private func reconcileBannersWithDeliveredNotifications() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if alarmScheduler == nil { alarmScheduler = CriticalAlertAlarmScheduler() }
-            alarmKitAvailable = alarmScheduler?.isAuthorizedAndAvailable ?? false
-        }
-
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { [weak self] settings in
             // Without authorization nothing is ever "delivered", so a missing
@@ -295,7 +274,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         criticalAudioPlayer?.onTimedStop = {
             HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: Date())
         }
-        criticalAudioPlayer?.play(soundNamed: soundName, untilStopped: duration == nil, duration: duration)
+        criticalAudioPlayer?.play(soundNamed: soundName, duration: duration)
     }
 
     @MainActor private func stopCriticalAudio(for identifier: Alert.Identifier) {
@@ -328,14 +307,6 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             debug(.alerts, "Current-low alert suppressed by the shared acknowledgement pause")
             return
         }
-        if case .immediate = original.trigger, let live = liveAlerts[original.identifier],
-           live.interruptionLevel == .critical, live.sound?.filename != nil,
-           HiroAlarmControls.shared.customRepeat(manager: original.identifier.managerIdentifier, identifier: original.identifier.alertIdentifier) != nil {
-            let raw = live.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
-            let last = HiroAlertJournal.shared.recent().first { $0.id.uuidString == raw }?.issuedAt
-            guard HiroAlarmControls.shared.repeatDue(manager: original.identifier.managerIdentifier,
-                identifier: original.identifier.alertIdentifier, last: last, now: now) else { return }
-        }
         var alert = Self.normalizedLoopReminder(original, at: now)
         if alert.identifier == HiroPumpDeliveryConfirmation.identifier,
            let pump = alert.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String {
@@ -345,9 +316,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 let episode = try HiroDeliveryConfirmationWindow.shared.begin(pump: pump, now: min(observedAt, now))
                 // Duplicates keep the original OS request and its deadline.
                 if liveAlerts[alert.identifier]?.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String == pump {
-                    let last = HiroAlertJournal.shared.recent().first { $0.source == alert.identifier.managerIdentifier && $0.kind == alert.identifier.alertIdentifier }?.issuedAt
-                    guard HiroAlarmControls.shared.repeatDue(manager: alert.identifier.managerIdentifier,
-                        identifier: alert.identifier.alertIdentifier, last: last, now: now) else { return }
+                    return
                 }
                 alert = HiroPumpDeliveryConfirmation.replacingTrigger(alert, deadline: episode.deadline, now: now)
                 info(.alerts, "Delivery result unconfirmed; fixed confirmation deadline \(episode.deadline)")
@@ -355,17 +324,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 warning(.alerts, "Delivery confirmation window unavailable; alerting immediately", error: error)
             }
         }
-        info(.alerts, "Alert \(alert.identifier.value) issued, level \(alert.interruptionLevel)")
-
         let fireDate: Date
         switch alert.trigger {
         case .immediate: fireDate = now
         case let .delayed(interval),
              let .repeating(interval): fireDate = now.addingTimeInterval(interval)
         }
-
-        if HiroAlarmControls.shared.pauseUntil(manager: alert.identifier.managerIdentifier,
-            identifier: alert.identifier.alertIdentifier, now: fireDate) != nil { return }
 
         // Catalog-known alerts (pump, CGM lifecycle, Trio algorithm) get the
         // user's Device Alarms tier config applied — tone, Play Sound,
@@ -402,11 +366,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             debug(.alerts, "Alert \(effective.identifier.value) muted, snooze window active")
             return
         }
-        guard throttler.shouldDeliver(effective, interval: HiroAlarmControls.shared.customRepeat(
-            manager: effective.identifier.managerIdentifier, identifier: effective.identifier.alertIdentifier)) else {
+        guard throttler.admit(manager: effective.identifier.managerIdentifier,
+                              identifier: effective.identifier.alertIdentifier, now: now) else {
             debug(.alerts, "Alert \(effective.identifier.value) throttled")
             return
         }
+        info(.alerts, "Alert \(effective.identifier.value) issued, level \(effective.interruptionLevel)")
         var metadata = effective.metadata ?? [:]
         let occurrence = UUID()
         metadata[HiroAlertJournal.occurrenceKey] = .init(occurrence.uuidString)
@@ -509,7 +474,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         liveAlerts.removeValue(forKey: identifier)
         modalScheduler.unschedule(identifier: identifier)
         userNotificationScheduler.unschedule(identifier: identifier)
-        throttler.reset(identifier: identifier)
+        throttler.reset(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
         Task { @MainActor in
             self.occurrenceLock.perform {
                 // A late retraction must not stop a replacement occurrence.
@@ -573,27 +538,32 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     // MARK: - Acknowledgement
 
     func handleAcknowledgement(identifier: Alert.Identifier) {
-        acknowledge(identifier: identifier, lowPauseUntil: nil)
+        acknowledge(identifier: identifier, pauseUntil: nil)
     }
 
-    private func acknowledge(identifier: Alert.Identifier, lowPauseUntil: Date?, bannerOccurrence: UUID? = nil) {
+    private func acknowledge(identifier: Alert.Identifier, pauseUntil: Date?, bannerOccurrence: UUID? = nil) {
         occurrenceLock.lock()
         defer { occurrenceLock.unlock() }
-        if bannerOccurrence == nil { HiroRapidGlucosePreferences.pause(identifier, now: Date()) }
         if bannerOccurrence == nil, HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
                                                  alertIdentifier: identifier.alertIdentifier),
            let type = GlucoseAlertType(slug: identifier.alertIdentifier) {
             let now = Date()
-            let until = lowPauseUntil ?? now.addingTimeInterval(HiroAlarmControls.shared.repeatInterval(
-                manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, fallback: HiroLowGlucoseAlarmPolicy.pauseDuration))
-            HiroLowGlucoseAlarmPolicy.shared.pause(until: until, now: now, limit: HiroAlarmControls.shared.sharedLowPauseLimit)
-            throttler.reset(identifier: identifier)
+            let until = pauseUntil ?? now.addingTimeInterval(HiroLowGlucoseAlarmPolicy.pauseDuration)
+            HiroLowGlucoseAlarmPolicy.shared.pause(until: until, now: now)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.broadcaster.notify(GlucoseSnoozeObserver.self, on: .main) { observer in
                     observer.snoozeGlucoseType(type, until: until)
                 }
             }
+        } else if bannerOccurrence == nil {
+            HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier,
+                                           now: Date(), until: pauseUntil)
+        }
+        // Acknowledgement ends the active occurrence. The persisted Stop window
+        // still applies, including when a sustained ring is stopped manually.
+        if HiroAlarmControls.isGlucose(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) {
+            throttler.reset(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
         }
         if let bannerOccurrence {
             HiroAlertJournal.shared.acknowledge(id: bannerOccurrence)
@@ -632,7 +602,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         stopCriticalAudio(for: identifier)
         delayedAlarmOccurrences.removeValue(forKey: identifier)
         alarmScheduler?.cancelAlarm(for: identifier)
-        acknowledge(identifier: identifier, lowPauseUntil: nil, bannerOccurrence: occurrence)
+        acknowledge(identifier: identifier, pauseUntil: nil, bannerOccurrence: occurrence)
     }
 
     @MainActor private func handleAlarmStop(identifier: Alert.Identifier, occurrence: String?) {
@@ -648,8 +618,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 return
             }
         }
-        requestSnooze(identifier: identifier, duration: HiroAlarmControls.shared.repeatInterval(
-            manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, fallback: Self.quickSnooze))
+        requestSnooze(identifier: identifier, duration: Self.quickSnooze)
     }
 
     /// Forwards the user's response to the issuing device manager — pump alerts
@@ -712,9 +681,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         // still see the user's response.
         let category = NotificationCategoryIdentifier.alert(isCritical: response.notification.request.content.interruptionLevel == .critical,
             slug: alertId, managerIdentifier: managerId)
-        let duration = response.actionIdentifier == NotificationResponseAction.configuredStop.rawValue
-            ? HiroAlarmControls.shared.repeatInterval(manager: managerId, identifier: alertId, fallback: Self.quickSnooze)
-            : category.limitSnooze(Self.snoozeDuration(forActionIdentifier: response.actionIdentifier))
+        let duration = category.limitSnooze(Self.snoozeDuration(forActionIdentifier: response.actionIdentifier))
         modalScheduler.snooze(identifier: identifier, duration: duration)
         userNotificationScheduler.unschedule(identifier: identifier)
     }
@@ -754,7 +721,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             critical = (level ?? .critical) == .critical
         }
         guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date()) else { return }
-        requestSnooze(identifier: id, until: until, allowGlobalFallback: allowGlobalFallback, mealPlanID: request.mealPlanID)
+        requestSnooze(identifier: id, until: until, allowGlobalFallback: allowGlobalFallback)
     }
 
     static func latestOpenOccurrence(for id: Alert.Identifier, in rows: [JournalAlert]) -> UUID? {
@@ -932,35 +899,23 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 }
 
-extension BaseTrioAlertManager: TrioModalAlertResponder, TrioUserNotificationAlertResponder {
+extension BaseTrioAlertManager: TrioModalAlertResponder {
     func requestSnooze(identifier: Alert.Identifier, duration: TimeInterval) {
         let until = duration > 0 ? Date().addingTimeInterval(duration) : .distantPast
         requestSnooze(identifier: identifier, until: until, allowGlobalFallback: true)
     }
 
-    private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date, allowGlobalFallback: Bool, mealPlanID: UUID? = nil) {
+    private func requestSnooze(identifier: Alert.Identifier, until untilDate: Date, allowGlobalFallback: Bool) {
+        acknowledge(identifier: identifier, pauseUntil: untilDate)
+        // Current low has its own shared acknowledgement window and observer above.
         if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
-                                                 alertIdentifier: identifier.alertIdentifier) {
-            acknowledge(identifier: identifier, lowPauseUntil: untilDate)
-            return
-        }
-        let mealPlan = mealPlanID ?? occurrenceLock.perform { (liveAlerts[identifier]?.metadata?["hiroMealPlan"]?.wrapped as? String).flatMap(UUID.init(uuidString:)) }
-        let custom = HiroAlarmControls.shared.customRepeat(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) != nil
-        if custom { HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier,
-            identifier: identifier.alertIdentifier, now: Date(), until: untilDate) }
-        // Dismissal is the user's response — full ack (history + device) first.
-        handleAcknowledgement(identifier: identifier)
-        if HiroRapidGlucosePreferences.direction(identifier) != nil { return }
+                                                 alertIdentifier: identifier.alertIdentifier) { return }
         if let glucoseType = GlucoseAlertType(slug: identifier.alertIdentifier) {
             broadcaster.notify(GlucoseSnoozeObserver.self, on: .main) { (observer: GlucoseSnoozeObserver) in
                 observer.snoozeGlucoseType(glucoseType, until: untilDate)
             }
-        } else if custom {
-            if identifier == .mealTimeReminderEat, let mealPlan { HiroMealAlarmActions.stopped(id: mealPlan) }
-            if HiroAlarmControls.family(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) == .loop {
-                broadcaster.notify(HiroAlarmPauseObserver.self, on: .main) { $0.alarmPaused(identifier: identifier, until: untilDate) }
-            }
-            // A configured pause belongs to this fault, not unrelated faults in its tier.
+        } else if HiroAlarmControls.isGlucose(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) {
+            // An extension-only glucose Stop must never become a global snooze.
             return
         } else if let entry = AlertCatalogRegistry.lookup(identifier),
                   let tier = DeviceAlertSeverity(level: entry.interruptionLevel),
@@ -1052,29 +1007,6 @@ final class AlertMuter: ObservableObject {
     }
 }
 
-// MARK: - Throttler
-
-final class AlertThrottler {
-    private let queue = DispatchQueue(label: "AlertThrottler.queue")
-    private var lastDelivered: [Alert.Identifier: Date] = [:]
-    private let minimumInterval: TimeInterval = 5 * 60
-
-    func shouldDeliver(_ alert: Alert, interval: TimeInterval? = nil) -> Bool {
-        queue.sync {
-            let now = Date()
-            if let last = lastDelivered[alert.identifier], now.timeIntervalSince(last) < (interval ?? minimumInterval) {
-                return false
-            }
-            lastDelivered[alert.identifier] = now
-            return true
-        }
-    }
-
-    func reset(identifier: Alert.Identifier) {
-        queue.sync { _ = lastDelivered.removeValue(forKey: identifier) }
-    }
-}
-
 // MARK: - Sound loader
 
 final class AlertSoundLoader {
@@ -1111,9 +1043,4 @@ final class AlertSoundLoader {
     static func namespaced(_ managerIdentifier: String, _ filename: String) -> String {
         "\(managerIdentifier)-\(filename)"
     }
-}
-
-/// Only the condition owner can re-arm after a configured Stop; no history timer replays faults.
-protocol HiroAlarmPauseObserver {
-    func alarmPaused(identifier: Alert.Identifier, until: Date)
 }

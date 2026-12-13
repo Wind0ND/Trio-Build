@@ -77,17 +77,27 @@ import UserNotifications
         HiroMealAlarmActions.stopped(id: id, at: now.addingTimeInterval(-22000))
         #expect(HiroMealAlarmActions.take(for: id, now: now) == nil)
     }
-    @Test("custom loop repeat survives foreground reconciliation and is cancelled after restart recovery") func loopRepeatOwner() throws {
+    private func legacyWindow(_ defaults: UserDefaults, anchor: Date, deadline: Date, critical: Bool = false) throws -> HiroLoopReminderWindow {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "manualActive": false,
+            "resumeAnchor": anchor.timeIntervalSinceReferenceDate,
+            "repeatPlan": ["anchor": anchor.timeIntervalSinceReferenceDate,
+                           "deadline": deadline.timeIntervalSinceReferenceDate,
+                           "critical": critical] as [String: Any]
+        ] as [String: Any])
+        defaults.set(data, forKey: "hiro.loopTimeoutRecoveryWindow.v1")
+        return HiroLoopReminderWindow(defaults: defaults)
+    }
+
+    @Test("a build 56 repeat survives reconciliation and ends on recovery") func loopRepeatOwner() throws {
         let suite = "loop-repeat." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let anchor = Date(), deadline = anchor.addingTimeInterval(80 * 60)
-        let window = HiroLoopReminderWindow(defaults: defaults)
-        window.beginRecovery(at: anchor)
+        let anchor = Date(timeIntervalSinceReferenceDate: 100000), deadline = anchor.addingTimeInterval(80 * 60)
+        let window = try legacyWindow(defaults, anchor: anchor, deadline: deadline)
         let spy = SpyAlertManager()
         let monitor = NotLoopingMonitor(loopDates: Empty().eraseToAnyPublisher(), trioAlertManager: spy,
             window: window, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
-        monitor.alarmPaused(identifier: .init(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w1"), until: deadline)
         let repeatID = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.repeat")
         let count = spy.issuedAlerts.count
         monitor.reconcileReminders(pending: [repeatID.value: deadline,
@@ -106,12 +116,15 @@ import UserNotifications
         _ = next
     }
 
-    @MainActor @Test("global snooze restores the owned loop repeat and shifts a deadline inside the mute window") func loopRepeatGlobalSnooze() {
-        let anchor = Date(), window = HiroLoopReminderWindow(), spy = SpyAlertManager()
-        window.beginRecovery(at: anchor)
+    @MainActor @Test("global snooze only shifts a legacy warning, never the critical escalation")
+    func loopRepeatGlobalSnooze() throws {
+        let suite = "loop-snooze." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let anchor = Date(timeIntervalSinceReferenceDate: 100000), spy = SpyAlertManager()
+        let window = try legacyWindow(defaults, anchor: anchor, deadline: anchor.addingTimeInterval(80 * 60))
         let monitor = NotLoopingMonitor(loopDates: Empty().eraseToAnyPublisher(), trioAlertManager: spy,
             window: window, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
-        monitor.alarmPaused(identifier: .init(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w1"), until: anchor.addingTimeInterval(80 * 60))
         let count = spy.issuedAlerts.count
         monitor.snoozeDidChange(anchor.addingTimeInterval(30 * 60))
         #expect(spy.issuedAlerts.count == count + 1)
@@ -120,4 +133,19 @@ import UserNotifications
         #expect(window.repeatPlan(lastSuccess: anchor.addingTimeInterval(-3600))?.deadline == anchor.addingTimeInterval(90 * 60))
     }
 
+    @MainActor @Test("a new snooze never creates a repeat, a legacy critical cannot be delayed")
+    func onlyLegacyWarningsCanMove() throws {
+        let suite = "loop-critical." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let anchor = Date(timeIntervalSinceReferenceDate: 100000)
+        let deadline = anchor.addingTimeInterval(120 * 60)
+        let fresh = HiroLoopReminderWindow(defaults: defaults)
+        fresh.beginRecovery(at: anchor)
+        fresh.extendLegacyWarning(until: deadline, lastSuccess: anchor)
+        #expect(fresh.repeatPlan(lastSuccess: anchor) == nil)
+        let legacy = try legacyWindow(defaults, anchor: anchor, deadline: deadline, critical: true)
+        legacy.extendLegacyWarning(until: deadline.addingTimeInterval(900), lastSuccess: anchor)
+        #expect(legacy.repeatPlan(lastSuccess: anchor)?.deadline == deadline)
+    }
 }

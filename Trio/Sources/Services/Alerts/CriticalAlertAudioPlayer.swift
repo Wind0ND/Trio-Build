@@ -21,30 +21,7 @@ final class CriticalAlertAudioPlayer {
     private let minimumSystemVolume: Float = 0.5
     private let volumeBooster = SystemVolumeBooster()
 
-    var isPlaying: Bool { player?.isPlaying ?? false }
-
-    /// Shortest an alarm rings. A floor, not a cap: whole passes of the sound
-    /// run until it is reached, so a short tone repeats and a long one plays
-    /// through once rather than being cut off mid-phrase.
-    nonisolated static let minBurstDuration: TimeInterval = 6
-
-    /// Longest an alarm rings, so an unexpectedly long sound can't run on.
-    nonisolated static let maxBurstDuration: TimeInterval = 30
-
-    /// Whole passes of `duration`, enough to reach `minBurstDuration`, capped.
-    nonisolated static func burstDuration(forSoundOfDuration duration: TimeInterval) -> TimeInterval {
-        guard duration > 0 else { return minBurstDuration }
-        let passes = max(1, Int((minBurstDuration / duration).rounded(.up)))
-        return min(maxBurstDuration, duration * Double(passes))
-    }
-
-    /// Burst length for a bundled sound, or the floor if it can't be read.
-    nonisolated static func burstDuration(forSoundNamed soundName: String) -> TimeInterval {
-        guard let url = soundURL(named: soundName), let p = try? AVAudioPlayer(contentsOf: url) else {
-            return minBurstDuration
-        }
-        return burstDuration(forSoundOfDuration: p.duration)
-    }
+    private let vibrationFailureTimeout: TimeInterval = 6
 
     nonisolated private static func soundURL(named soundName: String) -> URL? {
         let resource = (soundName as NSString).deletingPathExtension
@@ -53,20 +30,15 @@ final class CriticalAlertAudioPlayer {
             ?? Bundle.main.url(forResource: "critical", withExtension: "caf")
     }
 
-    /// Play a bounded burst, or keep a confirmed current-low channel audible
-    /// until stopped. `retractAlert` /
-    /// `handleAcknowledgement` in `BaseTrioAlertManager` can end it sooner.
-    /// `.playback` audio session gives the app a privileged background state
-    /// so the alarm plays even if the user has the screen locked.
-    func play(soundNamed soundName: String = "critical.caf", untilStopped: Bool = false, duration: TimeInterval? = nil) {
+    /// Both audio paths use the same policy. A nil duration rings until stopped.
+    func play(soundNamed soundName: String, duration: TimeInterval?) {
         BackgroundKeepAlive.shared.yieldAudioToAlert()
         stop(releaseKeepAlive: false)
         playbackGeneration = UUID()
 
         startVibration()
-        // Bounds vibration if the audio setup below fails; re-armed to the
-        // sound's burst length once it is known.
-        scheduleStop(after: Self.minBurstDuration)
+        // If audio fails, bound vibration and still allow a subsequent glucose reminder.
+        scheduleStop(after: vibrationFailureTimeout)
 
         guard let url = Self.soundURL(named: soundName) else {
             error(.alerts, "Critical alert sound \(soundName) and fallback sound missing, audio fallback unavailable")
@@ -97,17 +69,13 @@ final class CriticalAlertAudioPlayer {
                 return
             }
             player = p
-            let burst = Self.burstDuration(forSoundOfDuration: p.duration)
-            if untilStopped {
+            if let duration {
+                scheduleStop(after: duration)
+            } else {
                 stopTimer?.invalidate()
                 stopTimer = nil
-            } else {
-                scheduleStop(after: duration ?? burst)
             }
-            info(
-                .alerts,
-                "Critical alert audio started, sound length \(String(format: "%.2f", p.duration)) s, sustained \(untilStopped), burst \(String(format: "%.2f", burst)) s"
-            )
+            info(.alerts, "Critical alert audio started, sustained \(duration == nil)")
         } catch let playbackError {
             error(.alerts, "Critical alert audio playback failed", error: playbackError)
         }

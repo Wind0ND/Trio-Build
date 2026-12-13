@@ -29,7 +29,6 @@ final class GlucoseAlertCoordinator: Injectable {
 
     private let evaluationQueue = DispatchQueue(label: "GlucoseAlertCoordinator.queue")
     private var firingAlertIDs: Set<UUID> = []
-    private var lastFired: [UUID: Date] = [:]
     private var subscriptions = Set<AnyCancellable>()
     @SyncAccess private var alertsSnapshot: [GlucoseAlert] = []
     @SyncAccess private var configurationSnapshot = GlucoseAlertConfiguration()
@@ -115,7 +114,7 @@ final class GlucoseAlertCoordinator: Injectable {
         let now = Date()
         for alarm in store.alerts where alarm.type.isCurrentLow {
             if let until = alarm.snoozedUntil {
-                HiroLowGlucoseAlarmPolicy.shared.pause(until: until, now: now, limit: HiroAlarmControls.shared.sharedLowPauseLimit)
+                HiroLowGlucoseAlarmPolicy.shared.pause(until: until, now: now)
             }
         }
         store.$alerts
@@ -303,10 +302,9 @@ final class GlucoseAlertCoordinator: Injectable {
         let id = alertID(for: alarm)
         let now = Date()
         guard HiroAlarmControls.shared.pauseUntil(manager: id.managerIdentifier, identifier: id.alertIdentifier, now: now) == nil else { return }
-        guard !firingAlertIDs.contains(alarm.id) || HiroAlarmControls.shared.repeatDue(
-            manager: id.managerIdentifier, identifier: id.alertIdentifier, last: lastFired[alarm.id], now: now) else { return }
+        // Keep condition state for priority and retraction. Only the alert
+        // manager decides when a still-active condition may sound again.
         firingAlertIDs.insert(alarm.id)
-        lastFired[alarm.id] = now
 
         let title = Self.notificationTitle(for: alarm)
         let body = bodyText(for: alarm, valueMgDL: valueMgDL)
@@ -316,7 +314,7 @@ final class GlucoseAlertCoordinator: Injectable {
             acknowledgeActionButtonLabel: String(localized: "OK")
         )
         let alert = Alert(
-            identifier: alertID(for: alarm),
+            identifier: id,
             foregroundContent: content,
             backgroundContent: content,
             trigger: .immediate,

@@ -53,11 +53,11 @@ import UserNotifications
         let episode = try policy.begin(pump: "fixture", now: now)
         let scheduler = TrioUserNotificationAlertScheduler(notificationCenter: .current(), confirmationWindow: policy)
         let deferred = HiroPumpDeliveryConfirmation.replacingTrigger(alert(), deadline: episode.deadline, now: now)
-        let request = scheduler.makeRequest(alert: deferred, soundURL: nil, silenced: false)
+        let request = scheduler.makeRequest(alert: deferred, soundURL: nil)
         let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)
         let date = try #require(trigger.nextTriggerDate())
         #expect(abs(date.timeIntervalSince(episode.deadline)) < 1)
         try policy.endWaiting(pump: "fixture", now: now)
-        #expect(scheduler.makeRequest(alert: deferred, soundURL: nil, silenced: false).trigger == nil)
+        #expect(scheduler.makeRequest(alert: deferred, soundURL: nil).trigger == nil)
     }
 }

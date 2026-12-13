@@ -68,7 +68,6 @@ struct AlertNotificationSnooze: Codable {
     static let messageKey = "watchAlertSnooze"
     let managerIdentifier: String
     let alertIdentifier: String
-    let mealPlanID: UUID?
     private let occurrence: UUID
     private let action: NotificationResponseAction
     private let requestedAt: Date
@@ -81,7 +80,6 @@ struct AlertNotificationSnooze: Codable {
         managerIdentifier = manager
         alertIdentifier = slug
         occurrence = id
-        mealPlanID = (content.userInfo["hiroMealPlan"] as? String).flatMap(UUID.init(uuidString:))
         let category = NotificationCategoryIdentifier.alert(isCritical: content.interruptionLevel == .critical, slug: slug, managerIdentifier: manager)
         self.action = action == .configuredStop ? action : (category != .trioAlert ? .snooze15 : action)
         requestedAt = date
@@ -90,15 +88,7 @@ struct AlertNotificationSnooze: Codable {
     func until(currentOccurrence: UUID?, isCritical: Bool, now: Date) -> Date? {
         guard currentOccurrence == occurrence, requestedAt.timeIntervalSince(now) <= 30 else { return nil }
         let category = NotificationCategoryIdentifier.alert(isCritical: isCritical, slug: alertIdentifier, managerIdentifier: managerIdentifier)
-        let duration: TimeInterval
-        if action == .configuredStop {
-            #if os(watchOS)
-                duration = action.duration // The phone resolves the actual saved profile after decoding.
-            #else
-                duration = HiroAlarmControls.shared.repeatInterval(manager: managerIdentifier,
-                    identifier: alertIdentifier, fallback: action.duration)
-            #endif
-        } else { duration = category.limitSnooze(action.duration) }
+        let duration = category.limitSnooze(action.duration)
         let deadline = min(requestedAt, now).addingTimeInterval(duration)
         return deadline > now ? deadline : nil
     }

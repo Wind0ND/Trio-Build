@@ -24,8 +24,7 @@ import PrivacyKit
 @MainActor
 final class CriticalAlertAlarmScheduler {
     nonisolated static func isProtectedShortTemp(_ identifier: Alert.Identifier) -> Bool {
-        identifier.managerIdentifier == "Medtrum" &&
-            identifier.alertIdentifier.hasPrefix("com.nightscout.medtrumkit.short-temp-cancel")
+        HiroAlarmControls.isProtectedShortTemp(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
     }
 
     func containsShortTempAlarm(_ identifier: Alert.Identifier) -> Bool {
@@ -215,7 +214,7 @@ final class CriticalAlertAlarmScheduler {
     @available(iOS 26, *) private func armBurstStop(_ alert: Alert, fireDate: Date) {
         let identifier = alert.identifier
         guard let duration = HiroAlarmControls.shared.ringDuration(manager: identifier.managerIdentifier,
-            identifier: identifier.alertIdentifier, retainsProtection: Self.isProtectedShortTemp(identifier)) else { return }
+            identifier: identifier.alertIdentifier) else { return }
         let id = Self.alarmID(for: identifier)
         burstStops.removeValue(forKey: id)?.cancel()
         burstStops[id] = Task {

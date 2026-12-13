@@ -87,7 +87,6 @@ final class NotLoopingMonitor: Injectable {
         subscribe(toManualBasal: deviceDataManager.manualTempBasal.receive(on: DispatchQueue.main).eraseToAnyPublisher())
         subscribe(toSuspended: deviceDataManager.suspended.receive(on: DispatchQueue.main).eraseToAnyPublisher())
         broadcaster.register(SnoozeObserver.self, observer: self)
-        broadcaster.register(HiroAlarmPauseObserver.self, observer: self)
         broadcaster.register(SettingsObserver.self, observer: self)
         if !expectsAutomaticDosing { retractAll() }
         else if manualChanged { rescheduleAlarm() }
@@ -253,7 +252,7 @@ final class NotLoopingMonitor: Injectable {
                 issue(identifier: identifier, after: step,
                       level: index == Self.warningMinutes.count ? .critical : .timeSensitive, now: now, allowOverdue: true)
             }
-            issueCustomRepeat(pending: pending, journal: journal)
+            restoreLegacyRepeat(pending: pending, journal: journal)
         }
     }
 
@@ -277,7 +276,7 @@ final class NotLoopingMonitor: Injectable {
             issue(identifier: Self.warningID(index + 1), after: minutes, level: .timeSensitive, now: now)
         }
         issue(identifier: Self.alertID, after: Self.criticalMinutes, level: .critical, now: now)
-        issueCustomRepeat()
+        restoreLegacyRepeat()
         if includeOverdue {
             let elapsedMinutes = now.timeIntervalSince(window.anchor(lastSuccess: lastLoopDate)) / 60
             if elapsedMinutes >= Double(Self.criticalMinutes) {
@@ -299,8 +298,12 @@ final class NotLoopingMonitor: Injectable {
                        allowOverdue: Bool = false) {
         if let plan = window.repeatPlan(lastSuccess: lastLoopDate), identifier != Self.alertID || plan.critical { return }
         let fireDate = window.anchor(lastSuccess: lastLoopDate).addingTimeInterval(TimeInterval(minutes * 60))
+        guard fireDate > now || allowOverdue else { return }
+        issue(identifier: identifier, minutes: minutes, level: level, fireDate: fireDate, now: now)
+    }
+
+    private func issue(identifier: Alert.Identifier, minutes: Int, level: Alert.InterruptionLevel, fireDate: Date, now: Date) {
         let remaining = fireDate.timeIntervalSince(now)
-        guard remaining > 0 || allowOverdue else { return }
         let content = Alert.Content(
             title: String(localized: "Loop Execution Overdue"),
             body: String(
@@ -331,14 +334,12 @@ extension NotLoopingMonitor: SnoozeObserver {
         alarmLock.withLock {
             guard remindersEnabled, hasLoopAnchor, expectsAutomaticDosing else { return }
             // Snooze clears warning notifications; preserve critical alarms and their history.
-            if let plan = window.repeatPlan(lastSuccess: lastLoopDate), !plan.critical, untilDate > plan.deadline {
-                window.recordStop(until: untilDate, critical: false, lastSuccess: lastLoopDate)
-            }
+            window.extendLegacyWarning(until: untilDate, lastSuccess: lastLoopDate)
             let now = self.now()
             for (index, minutes) in Self.warningMinutes.enumerated() {
                 issue(identifier: Self.warningID(index + 1), after: minutes, level: .timeSensitive, now: now)
             }
-            issueCustomRepeat()
+            restoreLegacyRepeat()
         }
     }
 }
@@ -355,22 +356,8 @@ extension NotLoopingMonitor: SettingsObserver {
     }
 }
 
-extension NotLoopingMonitor: HiroAlarmPauseObserver {
-    func alarmPaused(identifier: Alert.Identifier, until: Date) {
-        alarmLock.withLock {
-            guard hasLoopAnchor, remindersEnabled, expectsAutomaticDosing, until > now() else { return }
-            guard now().timeIntervalSince(window.anchor(lastSuccess: lastLoopDate)) >= 20 * 60 else { return }
-            let critical = identifier == Self.alertID
-            if hasRepeatedWarning { trioAlertManager.retractAlert(identifier: Self.repeatedWarningID) }
-            hasRepeatedWarning = !critical
-            // The first two-hour escalation remains armed when a warning is stopped.
-            for id in Self.allIDs where critical || id != Self.alertID { trioAlertManager.retractAlert(identifier: id) }
-            window.recordStop(until: until, critical: critical, lastSuccess: lastLoopDate)
-            issueCustomRepeat()
-        }
-    }
-
-    private func issueCustomRepeat(pending: [String: Date] = [:], journal: [JournalAlert] = []) {
+extension NotLoopingMonitor {
+    private func restoreLegacyRepeat(pending: [String: Date] = [:], journal: [JournalAlert] = []) {
         guard let plan = window.repeatPlan(lastSuccess: lastLoopDate), remindersEnabled, expectsAutomaticDosing else { return }
         let id = plan.critical ? Self.alertID : Self.repeatedWarningID
         if pending[id.value].map({ abs($0.timeIntervalSince(plan.deadline)) < 2 }) == true { return }
@@ -379,12 +366,7 @@ extension NotLoopingMonitor: HiroAlarmPauseObserver {
             ($0.triggeredAt != nil || $0.acknowledgedAt != nil || $0.systemScheduledAt != nil || $0.resolvedAt != nil) }) { return }
         hasRepeatedWarning = !plan.critical
         let elapsed = max(0, Int(plan.deadline.timeIntervalSince(plan.anchor) / 60))
-        let content = Alert.Content(title: String(localized: "Loop Execution Overdue"),
-            body: String(format: String(localized: "Last loop was more than %d min ago"), elapsed),
-            acknowledgeActionButtonLabel: String(localized: "OK"))
-        trioAlertManager.issueAlert(Alert(identifier: id, foregroundContent: content, backgroundContent: content,
-            trigger: plan.deadline > now() ? .delayed(interval: plan.deadline.timeIntervalSince(now())) : .immediate,
-            interruptionLevel: plan.critical ? .critical : .timeSensitive, sound: .sound(name: "honk.caf"),
-            metadata: [HiroLoopReminderWindow.deadlineMetadataKey: .init(plan.deadline.timeIntervalSince1970)]))
+        issue(identifier: id, minutes: elapsed, level: plan.critical ? .critical : .timeSensitive,
+              fireDate: plan.deadline, now: now())
     }
 }

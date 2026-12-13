@@ -207,7 +207,7 @@ import Swinject
                                   foregroundContent: content, backgroundContent: content, trigger: .delayed(interval: 7200),
                                   interruptionLevel: .critical, sound: .sound(name: "honk.caf"))
         let scheduler = TrioUserNotificationAlertScheduler(notificationCenter: .current())
-        let fallback = scheduler.makeRequest(alert: alert, soundURL: nil, silenced: false)
+        let fallback = scheduler.makeRequest(alert: alert, soundURL: nil)
         #expect(fallback.content.sound != nil)
         #expect(fallback.content.interruptionLevel == .critical)
         #expect((fallback.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval == 7200)

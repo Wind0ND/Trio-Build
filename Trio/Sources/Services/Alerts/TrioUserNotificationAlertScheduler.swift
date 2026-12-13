@@ -2,13 +2,7 @@ import Foundation
 import LoopKit
 import UserNotifications
 
-protocol TrioUserNotificationAlertResponder: AnyObject {
-    func handleAcknowledgement(identifier: Alert.Identifier)
-}
-
 final class TrioUserNotificationAlertScheduler {
-    weak var responder: TrioUserNotificationAlertResponder?
-
     private let notificationCenter: UNUserNotificationCenter
     private let confirmationWindow: HiroDeliveryConfirmationWindow
 
@@ -17,11 +11,8 @@ final class TrioUserNotificationAlertScheduler {
         self.confirmationWindow = confirmationWindow
     }
 
-    /// `silenced` posts the notification without any sound. Used when another
-    /// channel (AlarmKit) is already sounding this alert, so the two don't
-    /// overlap into one very loud alarm.
-    func schedule(_ alert: Alert, soundURL: URL?, silenced: Bool = false, onFailure: (() -> Void)? = nil, completion: ((UInt64) -> Void)? = nil) {
-        let request = makeRequest(alert: alert, soundURL: soundURL, silenced: silenced)
+    func schedule(_ alert: Alert, soundURL: URL?, onFailure: (() -> Void)? = nil, completion: ((UInt64) -> Void)? = nil) {
+        let request = makeRequest(alert: alert, soundURL: soundURL)
         PrivacyNotificationLifecycle.schedule(request, center: notificationCenter) { error, revision in
             if let error = error {
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "plan", outcome: "failed")
@@ -36,7 +27,7 @@ final class TrioUserNotificationAlertScheduler {
         PrivacyNotificationLifecycle.cancel([identifier.value], center: notificationCenter)
     }
 
-    func makeRequest(alert: Alert, soundURL: URL?, silenced: Bool) -> UNNotificationRequest {
+    func makeRequest(alert: Alert, soundURL: URL?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         let presentation = TrioPrivacyAlert.content(alert.backgroundContent, for: alert) ?? alert.backgroundContent
         content.title = presentation.title
@@ -50,8 +41,7 @@ final class TrioUserNotificationAlertScheduler {
         if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String {
             content.userInfo[HiroAlertJournal.occurrenceKey] = occurrence
         }
-        if let plan = alert.metadata?["hiroMealPlan"]?.wrapped as? String { content.userInfo["hiroMealPlan"] = plan }
-        content.sound = silenced ? nil : sound(for: alert, soundURL: soundURL)
+        content.sound = sound(for: alert, soundURL: soundURL)
         content.categoryIdentifier = NotificationCategoryIdentifier.alert(isCritical: alert.interruptionLevel == .critical,
             slug: alert.identifier.alertIdentifier, managerIdentifier: alert.identifier.managerIdentifier).rawValue
 

@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
@@ -10,10 +11,15 @@ with tempfile.TemporaryDirectory(prefix="hiro-extension-policy-") as directory:
     shutil.copy(root / "HiroExtensionsTests/Package.swift", package)
     (package / "Sources").mkdir()
     shutil.copy(root / "HiroExtensions/LowGlucoseAlarmPolicy.swift", package / "Sources")
-    shutil.copy(root / "HiroExtensions/LogArchive.swift", package / "Sources")
     shutil.copy(root / "HiroExtensions/DeliveryConfirmationWindow.swift", package / "Sources")
     shutil.copy(root / "HiroExtensions/AttestationRecovery.swift", package / "Sources")
     for name in ["GlucoseRatePolicy.swift", "AlarmHandoff.swift", "CompactChartPolicy.swift", "AlarmControlsPolicy.swift"]:
         shutil.copy(root / "HiroExtensions" / name, package / "Sources")
     shutil.copytree(root / "HiroExtensionsTests/Tests", package / "Tests")
+    if sys.platform == "linux":
+        # NSFileCoordinator is Apple-only. Keep the archive tests mandatory on macOS.
+        print("Skipping LogArchiveTests on Linux (NSFileCoordinator unavailable)", flush=True)
+        (package / "Tests/LogArchiveTests.swift").unlink()
+    else:
+        shutil.copy(root / "HiroExtensions/LogArchive.swift", package / "Sources")
     raise SystemExit(subprocess.call(["swift", "test", "--package-path", str(package)]))

@@ -24,17 +24,57 @@ import Testing
         }
         #expect(issued.count == 1 && issued[0].identifier == HiroRapidGlucosePreferences.identifier(.rise))
         #expect(issued[0].interruptionLevel == .critical && issued[0].sound != nil)
-        HiroRapidGlucosePreferences.pause(issued[0].identifier, now: origin.addingTimeInterval(180), defaults: defaults)
+        let controls = HiroAlarmControls(defaults: defaults)
+        let id = issued[0].identifier
+        controls.pause(manager: id.managerIdentifier, identifier: id.alertIdentifier, now: origin.addingTimeInterval(180))
         let point = sample(140, 240)
         alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
         #expect(issued.count == 1 && retracted == [HiroRapidGlucosePreferences.identifier(.rise)])
-        #expect(defaults.object(forKey: HiroRapidGlucosePreferences.pauseKey(.fall)) == nil)
+        let fall = HiroRapidGlucosePreferences.identifier(.fall)
+        #expect(controls.pauseUntil(manager: fall.managerIdentifier, identifier: fall.alertIdentifier, now: point.dateString) == nil)
         for (i, value) in [160, 165, 170, 175].enumerated() {
             let point = sample(value, 1200 + Double(i)*60)
             alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
         }
         #expect(issued.count == 2)
     }
+    @Test("a declined rate alert retries on fresh evidence without a second producer timer")
+    func retryAfterRejection() {
+        let (defaults, suite) = fixtureDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var clock = origin
+        var accepted: [Date] = []
+        var throttle = HiroAlertThrottle(controls: HiroAlarmControls(defaults: defaults))
+        let firstEligible = origin.addingTimeInterval(240)
+        let alarms = HiroRapidGlucoseAlarms(defaults: defaults, issue: { alert in
+            guard clock >= firstEligible else { return }
+            let id = alert.identifier
+            if throttle.admit(manager: id.managerIdentifier, identifier: id.alertIdentifier, now: clock) {
+                accepted.append(clock)
+            }
+        }, retract: { _ in })
+        for i in 0 ... 22 {
+            let point = sample(110 + i * 5, Double(i) * 60)
+            clock = point.dateString
+            alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: clock)
+        }
+        #expect(accepted == [firstEligible, firstEligible.addingTimeInterval(1020)])
+    }
+
+    @Test("an existing rapid pause survives upgrade and expires without extending")
+    func legacyPause() {
+        let (defaults, suite) = fixtureDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(origin.addingTimeInterval(240), forKey: "hiro.rapidGlucose.rise.pauseUntil")
+        var issued = 0
+        let alarms = HiroRapidGlucoseAlarms(defaults: defaults, issue: { _ in issued += 1 }, retract: { _ in })
+        for i in 0 ... 4 {
+            let point = sample(110 + i * 5, Double(i) * 60)
+            alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
+            #expect(issued == (i == 4 ? 1 : 0))
+        }
+    }
+
     @Test("current glucose limits are applied to live rapid-change alarms")
     func glucoseLimits() {
         let (defaults, suite) = fixtureDefaults()

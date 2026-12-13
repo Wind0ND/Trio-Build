@@ -97,26 +97,6 @@ enum PrivacyNotificationLifecycle {
         }
     }
 
-    /// Hand sound to the confirmed AlarmKit alarm without moving the visible
-    /// notification's deadline or reviving a retracted/replaced occurrence.
-    static func silencePending(identifier: String, occurrence: String, revision: UInt64,
-                              fireDate: Date, center: UNUserNotificationCenter) {
-        center.getPendingNotificationRequests { requests in
-            guard let request = requests.first(where: { $0.identifier == identifier }),
-                  request.content.userInfo[HiroAlertJournal.occurrenceKey] as? String == occurrence,
-                  let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
-            mutations.serialized {
-                let remaining = fireDate.timeIntervalSinceNow
-                guard remaining > 1, generations[identifier, default: 0] == revision,
-                      !cancelled.contains(identifier), !mutations.isRetiring(identifier) else { return }
-                content.sound = nil
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: remaining, repeats: false)
-                schedule(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger),
-                         center: center) { _, _ in }
-            }
-        }
-    }
-
     static func replace(_ request: UNNotificationRequest, revision: UInt64, center: UNUserNotificationCenter) {
         mutations.serialized {
         guard generations[request.identifier, default: 0] == revision, !cancelled.contains(request.identifier),

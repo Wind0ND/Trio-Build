@@ -86,8 +86,8 @@ final class TrioModalAlertScheduler: ObservableObject {
         }
         let identifiers = active.map(\.identifier)
         for identifier in identifiers {
-            let configured = HiroAlarmControls.shared.repeatInterval(manager: identifier.managerIdentifier,
-                identifier: identifier.alertIdentifier, fallback: duration)
+            let configured = HiroAlarmControls.isGlucose(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
+                ? HiroAlarmControls.glucoseRepeatInterval : duration
             responder?.requestSnooze(identifier: identifier, duration: configured)
         }
         active.removeAll()
@@ -203,9 +203,6 @@ struct TrioAlertBanner: View {
     @State private var presentedAt = Date()
     @State private var dragOffset: CGSize = .zero
 
-    private var quickSnooze: TimeInterval { HiroAlarmControls.shared.repeatInterval(
-        manager: alert.identifier.managerIdentifier, identifier: alert.identifier.alertIdentifier, fallback: BaseTrioAlertManager.quickSnooze) }
-
     private var content: LoopKit.Alert.Content? {
         _ = privateAlerts
         return TrioPrivacyAlert.inAppContent(alert.foregroundContent, for: alert,
@@ -276,7 +273,7 @@ struct TrioAlertBanner: View {
                 }
                 .onEnded { value in
                     if value.translation.height < -50 {
-                        onSnooze(quickSnooze)
+                        onSnooze(BaseTrioAlertManager.quickSnooze)
                     } else {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                             dragOffset = .zero
@@ -289,7 +286,7 @@ struct TrioAlertBanner: View {
             Task { await HiroAlertBannerAction.open(occurrence: occurrence, presentedIdentifier: alert.identifier) }
         }
         .contextMenu {
-            Button { onSnooze(quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }
+            Button { onSnooze(BaseTrioAlertManager.quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }
         }
     }
 

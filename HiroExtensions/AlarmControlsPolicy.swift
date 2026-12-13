@@ -8,7 +8,7 @@ final class HiroAlarmControls {
     }
     enum RingMode: Int { case inherit, timed, untilStopped }
     static let defaultRingDuration: TimeInterval = 120
-    static let glucoseRepeatInterval: TimeInterval = 15 * 60
+    static let glucoseRepeatInterval = HiroLowGlucoseAlarmPolicy.pauseDuration
 
     static let originalGlucoseFamilies: [Family] = [.urgentLow, .low, .forecastLow, .high, .carbs]
     static let rapidGlucoseFamilies: [Family] = [.rapidRise, .rapidFall]
@@ -28,10 +28,14 @@ final class HiroAlarmControls {
     }
     static let shared = HiroAlarmControls()
     static let bannersKey = "hiro.alarmControls.foregroundBanners"
-    static let changed = Notification.Name("hiro.alarmControls.changed")
-    let defaults: UserDefaults
+    private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
     static func key(_ family: Family, _ field: String) -> String { "hiro.alarmControls." + family.rawValue + "." + field }
+    private static let shortTempPrefix = "com.nightscout.medtrumkit.short-temp-cancel"
+    static func isProtectedShortTemp(manager: String, identifier: String) -> Bool {
+        manager == "Medtrum" && identifier.hasPrefix(shortTempPrefix)
+    }
+
     static func family(manager: String, identifier: String) -> Family {
         let parts = identifier.split(separator: ".")
         if parts.count >= 2, parts[0] == "glucose" {
@@ -49,7 +53,7 @@ final class HiroAlarmControls {
         if manager == "Trio.mealTimeReminder" { return .meal }
         if identifier == "background-keep-alive-stall" { return .data }
         let value = (manager + "." + identifier).lowercased()
-        if identifier.hasPrefix("com.nightscout.medtrumkit.short-temp-cancel") ||
+        if identifier.hasPrefix(shortTempPrefix) ||
             value.contains("delivery") || value.contains("occlusion") || value.contains("bolus") { return .pumpDelivery }
         if manager == "trio.aps" {
             return value.contains("loop") ? .loop : .algorithm
@@ -59,26 +63,24 @@ final class HiroAlarmControls {
         return .other
     }
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }
-    func ringDuration(manager: String, identifier: String, retainsProtection: Bool = false) -> TimeInterval? {
+    func ringDuration(manager: String, identifier: String) -> TimeInterval? {
         let family = Self.family(manager: manager, identifier: identifier)
         let mode = RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit
-        if retainsProtection && mode == .inherit { return nil }
+        if mode == .inherit && Self.isProtectedShortTemp(manager: manager, identifier: identifier) { return nil }
         return Self.duration(mode: mode, seconds: defaults.double(forKey: Self.key(family, "seconds")))
     }
-    func repeatInterval(manager: String, identifier: String, fallback: TimeInterval) -> TimeInterval {
-        customRepeat(manager: manager, identifier: identifier) ?? fallback
+
+    static func isGlucose(manager: String, identifier: String) -> Bool {
+        isGlucose(family(manager: manager, identifier: identifier))
     }
-    func customRepeat(manager: String, identifier: String) -> TimeInterval? {
-        Self.isGlucose(Self.family(manager: manager, identifier: identifier)) ? Self.glucoseRepeatInterval : nil
-    }
-    var sharedLowPauseLimit: TimeInterval { Self.glucoseRepeatInterval }
+
     private static let lock = NSLock()
     private let pausesKey = "hiro.alarmControls.pauses.v1"
     private func scope(_ manager: String, _ identifier: String) -> String { manager + "|" + identifier }
     func pause(manager: String, identifier: String, now: Date, until: Date? = nil,
                preservingStopAfter issuedAt: Date? = nil) {
-        guard let interval = customRepeat(manager: manager, identifier: identifier) else { return }
-        let deadline = until ?? now.addingTimeInterval(interval)
+        guard Self.isGlucose(manager: manager, identifier: identifier) else { return }
+        let deadline = until ?? now.addingTimeInterval(Self.glucoseRepeatInterval)
         guard deadline > now else { return }
         Self.lock.lock(); defer { Self.lock.unlock() }
         var pauses = (defaults.dictionary(forKey: pausesKey) as? [String: Date] ?? [:]).filter { $0.value > now.addingTimeInterval(-86_400) }
@@ -87,22 +89,55 @@ final class HiroAlarmControls {
         pauses[id] = max(pauses[id] ?? now, deadline)
         defaults.set(pauses, forKey: pausesKey)
     }
-    func pauseUntil(manager: String, identifier: String, now: Date) -> Date? {
-        guard customRepeat(manager: manager, identifier: identifier) != nil else { return nil }
-        Self.lock.lock(); defer { Self.lock.unlock() }
-        let deadline = (defaults.dictionary(forKey: pausesKey) as? [String: Date])?[scope(manager, identifier)]
-        return deadline.map { $0 > now ? $0 : nil } ?? nil
-    }
-    /// Called only by a producer that has freshly re-evaluated the original condition.
-    func repeatDue(manager: String, identifier: String, last: Date?, now: Date) -> Bool {
-        guard let interval = customRepeat(manager: manager, identifier: identifier), let last,
-              pauseUntil(manager: manager, identifier: identifier, now: now) == nil else { return false }
-        // An actual manual/timed stop is authoritative, including an early Stop of a long ring.
+    private func stopDeadline(manager: String, identifier: String) -> Date? {
         Self.lock.lock()
-        let deadline = (defaults.dictionary(forKey: pausesKey) as? [String: Date])?[scope(manager, identifier)]
-        Self.lock.unlock()
-        if let deadline, deadline > last { return now >= deadline }
+        defer { Self.lock.unlock() }
+        return (defaults.dictionary(forKey: pausesKey) as? [String: Date])?[scope(manager, identifier)]
+    }
+
+    func pauseUntil(manager: String, identifier: String, now: Date) -> Date? {
+        guard Self.isGlucose(manager: manager, identifier: identifier),
+              let deadline = stopDeadline(manager: manager, identifier: identifier), deadline > now else { return nil }
+        return deadline
+    }
+
+    /// Read the same deadline once for both the active pause and the elapsed Stop.
+    func glucoseDue(manager: String, identifier: String, last: Date?, now: Date) -> Bool {
+        if let deadline = stopDeadline(manager: manager, identifier: identifier) {
+            if deadline > now { return false }
+            if let last, deadline > last { return true }
+        }
+        guard let last else { return true }
         guard let duration = ringDuration(manager: manager, identifier: identifier) else { return false }
-        return now.timeIntervalSince(last) >= duration + interval
+        return now.timeIntervalSince(last) >= duration + Self.glucoseRepeatInterval
+    }
+}
+
+/// Owned by TrioAlertManager under its occurrence lock. Producers evaluate the
+/// condition, and only accepted issues advance this clock. The journal is audit-only.
+struct HiroAlertThrottle {
+    private struct Key: Hashable {
+        let manager: String
+        let identifier: String
+    }
+    private let controls: HiroAlarmControls
+    private var lastAccepted: [Key: Date] = [:]
+
+    init(controls: HiroAlarmControls = .shared) { self.controls = controls }
+
+    mutating func admit(manager: String, identifier: String, now: Date) -> Bool {
+        let key = Key(manager: manager, identifier: identifier)
+        let last = lastAccepted[key]
+        if HiroAlarmControls.isGlucose(manager: manager, identifier: identifier) {
+            guard controls.glucoseDue(manager: manager, identifier: identifier, last: last, now: now) else { return false }
+        } else if let last, now.timeIntervalSince(last) < 5 * 60 {
+            return false
+        }
+        lastAccepted[key] = now
+        return true
+    }
+
+    mutating func reset(manager: String, identifier: String) {
+        lastAccepted.removeValue(forKey: Key(manager: manager, identifier: identifier))
     }
 }

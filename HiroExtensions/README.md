@@ -13,6 +13,13 @@ Background execution remains conditional: timers, silent audio and user actions 
 
 Apple references: [interactive widgets/Live Activities](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities), [LiveActivityIntent](https://developer.apple.com/documentation/appintents/liveactivityintent).
 
+## Alarm maintenance (build 57)
+
+- `AlarmControlsPolicy.swift` owns duration and repeat timing. Both AlarmKit and the audio fallback pass the original manager and identifier. A nil duration means sustained ringing. The protected Medtrum default is derived there.
+- Glucose producers re-evaluate fresh evidence and retain condition state for priority and retraction. `TrioAlertManager` calls `HiroAlertThrottle.admit` under the occurrence lock after suppression checks. Only acceptance starts the clock. Stop deadlines survive restart. History files are unnecessary for this decision.
+- Meal alarms are one-shot. Preserve the system ID while ringing. Build 56 loop repeats may finish under their original anchor. New loop outages only use the normal escalation steps.
+- Run `python3 HiroExtensionsTests/run.py` and `python3 scripts/check_extension_boundaries.py`. The archive tests require macOS. Exercise host integration with the existing Hiro App test scope and verify both playback paths on iOS.
+
 ## Curve and recovery update
 
 The two optional curves are implemented in PrivacyKit, with independently persisted display references (defaults4/10 and5, editable1–30). They preserve six real grid slots, disconnect gaps and use bounded monotone cubic segments. References and geometry never change samples or clinical alarms. Old bars, marker style and six palettes remain available.
