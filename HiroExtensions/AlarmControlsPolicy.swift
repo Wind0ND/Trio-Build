@@ -1,5 +1,19 @@
 import Foundation
 
+/// This controls only the audible override. Alert evaluation has its own schedule.
+enum HiroFocusWindow: String, CaseIterable, Codable {
+    case off, day, night, always
+
+    func applies(isNight: Bool) -> Bool {
+        switch self {
+        case .off: return false
+        case .day: return !isNight
+        case .night: return isNight
+        case .always: return true
+        }
+    }
+}
+
 /// Original extension settings, independent of upstream Codable alert models.
 final class HiroAlarmControls {
     enum Family: String, CaseIterable, Codable {
@@ -69,20 +83,21 @@ final class HiroAlarmControls {
     static func focusKey(_ family: Family) -> String { key(family, "overrideFocus") }
     static func eventKey(_ event: String) -> String { "hiro.alarmControls.event." + event + ".overrideFocus" }
 
-    static func defaultFocus(_ family: Family) -> Bool {
-        [.rapidRise, .rapidFall, .meal].contains(family)
+    static func defaultFocus(_ family: Family) -> HiroFocusWindow {
+        [.rapidRise, .rapidFall, .meal].contains(family) ? .always : .off
     }
 
-    func overridesFocus(_ family: Family) -> Bool {
-        (defaults.object(forKey: Self.focusKey(family)) as? Bool) ?? Self.defaultFocus(family)
+    func overridesFocus(_ family: Family, isNight: Bool) -> Bool {
+        let window = defaults.string(forKey: Self.focusKey(family)).flatMap(HiroFocusWindow.init(rawValue:))
+        return (window ?? Self.defaultFocus(family)).applies(isNight: isNight)
     }
 
-    func focusOverride(event: String) -> Bool? {
-        defaults.object(forKey: Self.eventKey(event)) as? Bool
+    func focusOverride(event: String, isNight: Bool) -> Bool? {
+        defaults.string(forKey: Self.eventKey(event)).flatMap(HiroFocusWindow.init(rawValue:))?.applies(isNight: isNight)
     }
 
-    func useSystemAlarm(_ family: Family) -> Bool {
-        overridesFocus(family) && !isSilent(family)
+    func useSystemAlarm(_ family: Family, isNight: Bool) -> Bool {
+        overridesFocus(family, isNight: isNight) && !isSilent(family)
     }
 
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }

@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Day starts at %1$@ and night at %2$@. Outside the chosen period, notifications follow iOS settings. This does not change when the alarm is enabled." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白天从 %1$@ 开始，夜间从 %2$@ 开始。只有在警报已启用且处于所选时段时才覆盖专注模式。其他时段的通知遵循 iOS 设置。"
+          }
+        }
+      }
+    },
+    "These settings sync with the corresponding Trio glucose alarms." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里与 Trio 中对应的血糖警报设置同步。"
+          }
+        }
+      }
+    },
+    "Enabled period" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用时段"
+          }
+        }
+      }
+    },
     "Altitude Out of Range" : {
       "localizations" : {
         "zh-Hans" : {
@@ -786,7 +816,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统接受安排时间"
+            "value" : "系统安排时间"
           }
         }
       }

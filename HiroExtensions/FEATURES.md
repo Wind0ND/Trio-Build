@@ -6,7 +6,7 @@
 
 | 定制功能 | 独立所有者 | 扩展入口 | 宿主必要接入 |
 | --- | --- | --- | --- |
-| 逐项覆盖专注模式 | AlarmControlsPolicy、AlarmControlsSettingsView、AlarmControlsIntegration | 扩展 → 闹钟设置 → 类别 | 血糖复用原警报的日夜配置。设备按稳定事件标识保存选择，未设置时沿用原等级和声音。 |
+| 逐项覆盖专注模式 | AlarmControlsPolicy、AlarmControlsSettingsView、AlarmControlsIntegration | 扩展 → 闹钟设置 → 类别 | 穿透时段独立于启用时段，按预定响铃时间和原有昼夜分界判断。设备按稳定事件标识保存选择，未设置时沿用原等级和声音。 |
 | 响铃横幅 | HiroAlertBannerAction、TrioApp、CriticalAlertAlarmScheduler | 停止并查看、实时活动 | 普通打开 App 不会停止闹钟。无目标的实时活动回调仅匹配唯一正在响铃且有效的记录。 |
 | 移宇泵输注进度 | PeripheralManager、StateSyncer、MedtrumDoseProgressReporter | 治疗记录、首页 | 完整查询关联查询开始时的输注。实时进度及提前到达的完成报文保持有效。回归用例在 DeliveryRecoveryTests。 |
 | 治疗页提交与泵进度 | TreatmentsStateModel、BolusStatus | 治疗记录、首页 | 以本次指令结果结束等待。计算刷新独立运行。剂量和进度仅取当前泵状态。 |

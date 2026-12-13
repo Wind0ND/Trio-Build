@@ -7,6 +7,44 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
+    @Test("legacy glucose flags survive while night-only Focus leaves daytime evaluation on")
+    func glucoseFocusWindow() throws {
+        var alarm = GlucoseAlert(type: .high)
+        for enabled in [false, true] {
+            alarm.overridesSilenceAndDND = enabled
+            let legacy = try JSONEncoder().encode(alarm)
+            let decoded = try JSONDecoder().decode(GlucoseAlert.self, from: legacy)
+            #expect(decoded.focusWindow == (enabled ? HiroFocusWindow.always : HiroFocusWindow.off))
+        }
+        alarm.focusWindow = .night
+        let data = try JSONEncoder().encode(alarm)
+        let restored = try JSONDecoder().decode(GlucoseAlert.self, from: data)
+        #expect(restored.shouldEvaluate)
+        #expect(restored.activeOption == .always)
+        #expect(!restored.focusWindow.applies(isNight: false))
+        #expect(restored.focusWindow.applies(isNight: true))
+        #expect(restored.id == alarm.id)
+        #expect(restored.thresholdMgDL == alarm.thresholdMgDL)
+        #expect(restored.playsSound == alarm.playsSound)
+    }
+
+    @Test("scheduled alerts select the window at their fire time, including midnight")
+    func scheduledFocusBoundaries() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let configuration = GlucoseAlertConfiguration(dayStart: TimeOfDay(hour: 7, minute: 30),
+                                                      nightStart: TimeOfDay(hour: 21, minute: 15))
+        func check(_ hour: Int, _ minute: Int) -> Bool {
+            let fire = Date(timeIntervalSince1970: Double(hour * 3600 + minute * 60))
+            return HiroFocusWindow.night.applies(isNight: configuration.isNight(at: fire, calendar: utc))
+        }
+        #expect(!check(21, 14))
+        #expect(check(21, 15))
+        #expect(check(0, 0))
+        #expect(check(7, 29))
+        #expect(!check(7, 30))
+    }
+
     @MainActor @Test("only a unique ringing and scheduled alarm matches a Live Activity tap")
     func ringingActivity() {
         let identifier = Alert.Identifier(managerIdentifier: "Trio", alertIdentifier: "glucose.high.fixture")

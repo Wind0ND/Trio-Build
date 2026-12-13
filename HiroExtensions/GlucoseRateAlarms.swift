@@ -97,9 +97,10 @@ final class HiroRapidGlucoseAlarms {
                 String(format: "%+.2f", rate), unit, Decimal(signal.sample.mgDL).formatted(withUnits: units))
             let content = Alert.Content(title: title, body: body, acknowledgeActionButtonLabel: String(localized: "OK"))
             let tone = direction == .rise ? GlucoseAlertType.high.defaultSoundFilename : GlucoseAlertType.low.defaultSoundFilename
+            let isNight = GlucoseAlertsStore.shared.configuration.isNight(at: now)
+            let overridesFocus = controls.overridesFocus(direction == .rise ? .rapidRise : .rapidFall, isNight: isNight)
             issue(Alert(identifier: identifier, foregroundContent: content, backgroundContent: content,
-                trigger: .immediate, interruptionLevel: controls.overridesFocus(direction == .rise ? .rapidRise : .rapidFall)
-                    ? .critical : .timeSensitive, sound: .sound(name: tone)))
+                trigger: .immediate, interruptionLevel: overridesFocus ? .critical : .timeSensitive, sound: .sound(name: tone)))
         }
     }
 }

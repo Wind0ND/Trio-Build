@@ -338,6 +338,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         // passed through with the level and sound its producer chose.
         var effective: Alert
         var focusOverride: Bool?
+        let isNight = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
         if let entry = AlertCatalogRegistry.lookup(alert.identifier) {
             // Tier comes from the catalog, never from the post-override
             // level: a Time-Sensitive alarm with "Override Silence & Focus"
@@ -350,20 +351,19 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 return
             }
             // nil = every variant in the tier disabled, user opted out.
-            let isNight = GlucoseAlertsStore.shared.configuration.isNight(at: now)
-            guard let config = DeviceAlertsStore.shared.config(for: tier, at: now, isNight: isNight) else {
+            guard let config = DeviceAlertsStore.shared.config(for: tier, at: fireDate, isNight: isNight) else {
                 debug(.alerts, "Alert \(alert.identifier.value) dropped, all variants in tier \(tier) disabled")
                 return
             }
             effective = Self.applyDeviceSeverityConfig(config, entry: entry, to: alert)
-            focusOverride = HiroAlarmControls.shared.focusOverride(event: AlertCatalogRegistry.focusID(for: entry))
+            focusOverride = HiroAlarmControls.shared.focusOverride(event: AlertCatalogRegistry.focusID(for: entry), isNight: isNight)
         } else {
             effective = alert
             let id = alert.identifier
             let family = HiroAlarmControls.family(manager: id.managerIdentifier, identifier: id.alertIdentifier)
             if !HiroAlarmControls.isGlucose(family), family != .meal,
                !HiroAlarmControls.isProtectedShortTemp(manager: id.managerIdentifier, identifier: id.alertIdentifier) {
-                focusOverride = HiroAlarmControls.shared.focusOverride(event: "uncatalogued." + family.rawValue)
+                focusOverride = HiroAlarmControls.shared.focusOverride(event: "uncatalogued." + family.rawValue, isNight: isNight)
             }
         }
 

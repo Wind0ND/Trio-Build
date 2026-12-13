@@ -9,23 +9,33 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         body(HiroAlarmControls(defaults: defaults), defaults)
     }
-    @Test("Focus preferences preserve the original channels and honor Off") func focus() {
+    @Test("Focus windows are independent of tone and preserve default channels") func focus() {
         fixture { controls, defaults in
-            #expect(controls.useSystemAlarm(.rapidRise))
-            #expect(controls.useSystemAlarm(.rapidFall))
-            #expect(controls.useSystemAlarm(.meal))
-            #expect(!controls.useSystemAlarm(.data))
-            defaults.set(false, forKey: HiroAlarmControls.focusKey(.rapidFall))
-            #expect(!controls.useSystemAlarm(.rapidFall))
-            #expect(controls.useSystemAlarm(.rapidRise))
-            defaults.set(true, forKey: HiroAlarmControls.focusKey(.data))
-            #expect(controls.useSystemAlarm(.data))
+            for night in [false, true] {
+                #expect(controls.useSystemAlarm(.rapidRise, isNight: night))
+                #expect(controls.useSystemAlarm(.rapidFall, isNight: night))
+                #expect(controls.useSystemAlarm(.meal, isNight: night))
+                #expect(!controls.useSystemAlarm(.data, isNight: night))
+                #expect(controls.focusOverride(event: "one", isNight: night) == nil)
+            }
+            for mode in HiroFocusWindow.allCases {
+                defaults.set(mode.rawValue, forKey: HiroAlarmControls.focusKey(.rapidFall))
+                defaults.set(mode.rawValue, forKey: HiroAlarmControls.eventKey("one"))
+                for night in [false, true] {
+                    let expected = mode == .always || (night ? mode == .night : mode == .day)
+                    #expect(controls.useSystemAlarm(.rapidFall, isNight: night) == expected)
+                    #expect(controls.useSystemAlarm(.rapidRise, isNight: night))
+                    #expect(controls.focusOverride(event: "one", isNight: night) == expected)
+                    #expect(controls.focusOverride(event: "two", isNight: night) == nil)
+                }
+            }
+            defaults.set("", forKey: HiroAlarmControls.eventKey("one"))
+            #expect(controls.focusOverride(event: "one", isNight: false) == nil)
+            defaults.set("night", forKey: HiroAlarmControls.focusKey(.data))
+            #expect(!controls.useSystemAlarm(.data, isNight: false))
+            #expect(controls.useSystemAlarm(.data, isNight: true))
             defaults.set(HiroAlarmControls.RingMode.off.rawValue, forKey: HiroAlarmControls.key(.data, "ringMode"))
-            #expect(!controls.useSystemAlarm(.data))
-            #expect(controls.focusOverride(event: "one") == nil)
-            defaults.set(false, forKey: HiroAlarmControls.eventKey("one"))
-            #expect(controls.focusOverride(event: "one") == false)
-            #expect(controls.focusOverride(event: "two") == nil)
+            #expect(!controls.useSystemAlarm(.data, isNight: true))
         }
     }
 

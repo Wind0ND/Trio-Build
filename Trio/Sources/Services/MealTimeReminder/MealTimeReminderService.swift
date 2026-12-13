@@ -106,7 +106,8 @@ protocol MealTimeReminderService: AnyObject {
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *) {
                 // AlarmKit always plays a sound. A silent reminder uses the visual alert path below.
-                while fireDate > Date(), HiroAlarmControls.shared.useSystemAlarm(.meal) {
+                let isNight = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
+                while fireDate > Date(), HiroAlarmControls.shared.useSystemAlarm(.meal, isNight: isNight) {
                     let displayRevision = privacyRevision
                     let remaining = fireDate.timeIntervalSinceNow
                     let alarmID: UUID?

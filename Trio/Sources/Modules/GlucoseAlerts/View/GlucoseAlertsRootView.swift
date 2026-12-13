@@ -337,6 +337,7 @@ extension GlucoseAlerts {
                     HStack(spacing: 4) {
                         Image(systemName: "bell.badge.fill")
                         Text("Overrides Focus")
+                        if alarm.focusWindow != .always { Text(alarm.focusWindow.title) }
                     }
                 }
             }

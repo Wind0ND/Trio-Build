@@ -56,7 +56,7 @@ public final class BackgroundKeepAlive: ObservableObject {
     /// The app owns AlarmKit. A nil date withdraws only its freshness alarm.
     public typealias SystemReminder = @MainActor (Date?, Date?, String) async -> Bool
     private var systemReminder: SystemReminder?
-    private var reminderOverridesFocus: () -> Bool = { false }
+    private var reminderOverridesFocus: (Date) -> Bool = { _ in false }
     private var reminderSoundEnabled: () -> Bool = { true }
     private var currentSourceID = UserDefaults.standard.string(forKey: "backgroundKeepAlive.sourceID")
     private var windows = PeriodicAudioWindows()
@@ -134,7 +134,7 @@ public final class BackgroundKeepAlive: ObservableObject {
                           interruptionDelivered: ((Date, Date) -> Void)? = nil,
                           sensorWarmup: (() -> DateInterval?)? = nil,
                           reminderSoundEnabled: @escaping () -> Bool = { true },
-                          reminderOverridesFocus: @escaping () -> Bool = { false },
+                          reminderOverridesFocus: @escaping (Date) -> Bool = { _ in false },
                           systemReminder: SystemReminder? = nil) {
         self.hasSource = hasSource
         self.latestStoredSample = latestStoredSample
@@ -412,7 +412,8 @@ public final class BackgroundKeepAlive: ObservableObject {
         let privacyChanged = reminderIsPrivate.map { $0 != isPrivate } ?? false
         let audible = reminderSoundEnabled()
         let snoozeUntil = defaults.object(forKey: Self.globalSnoozeUntilKey) as? Date
-        let useAlarm = audible && reminderOverridesFocus()
+        let fireDate = KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: snoozeUntil)
+        let useAlarm = audible && reminderOverridesFocus(max(fireDate, now))
         let channelChanged = reminderUsesAlarm.map { $0 != useAlarm } ?? false
         if privacyChanged || channelChanged || reminderSnoozeUntil != snoozeUntil || reminderAudible != audible {
             reminderDeadline = nil
@@ -430,7 +431,6 @@ public final class BackgroundKeepAlive: ObservableObject {
         }
         reminderDeadline = deadline
         clearedReminder = false
-        let fireDate = KeepAliveReminderPolicy.fireDate(deadline: deadline, snoozeUntil: snoozeUntil)
         reminderWriter.set(.init(deadline: deadline, privateTitle: privateTitle, sourceID: currentSourceID, fireDate: fireDate,
                                  audible: audible, useAlarm: useAlarm),
                            force: reminderOutcome == .failed)
@@ -466,7 +466,7 @@ public final class BackgroundKeepAlive: ObservableObject {
               sourceIdentifier == nil || plan.sourceID == sourceIdentifier?(),
               plan.privateTitle == privateReminderTitle?(),
               plan.audible == reminderSoundEnabled(),
-              plan.useAlarm == (plan.audible && reminderOverridesFocus()),
+              plan.useAlarm == (plan.audible && reminderOverridesFocus(max(fireDate, Date()))),
               let current = policy.interruptionDeadline,
               KeepAliveReminderPolicy.canApply(planned: deadline, current: current, now: Date()) else { return }
 

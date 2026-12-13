@@ -189,7 +189,7 @@ private extension AlertCatalogRegistry {
 
 // MARK: - Tandem (Mobi)
 
-private extension AlertCatalogRegistry {
+extension AlertCatalogRegistry {
     /// Manager identifier matches `TandemPumpManager.pluginIdentifier`, which TandemKit issues
     /// alerts under so acknowledgements reach its registered responder.
     ///
@@ -207,7 +207,7 @@ private extension AlertCatalogRegistry {
     /// forwarding (`forwardCGMAlerts`), they duplicate Trio's own glucose alarms, and the
     /// glucose-threshold ones have no device concept to collapse onto — so they pass through at
     /// the level TandemKit set, uncatalogued, until there is a concept that fits them.
-    static let tandemEntries: [Alert.CatalogEntry] = [
+    private static let tandemEntries: [Alert.CatalogEntry] = [
         // Alarms: delivery is stopped or compromised.
         addEntry("TandemPumpManager", "alarm.occlusion", .critical, "Occlusion", "Delivery", .occlusion),
         addEntry("TandemPumpManager", "alarm.emptyCartridge", .critical, "Cartridge Empty", "Reservoir", .reservoirEmpty),
@@ -330,7 +330,7 @@ private extension AlertCatalogRegistry {
             ?? tandemEntries.first { $0.identifier.alertIdentifier == "\(category).other" }
     }
 
-    static func tandemEntry(for identifier: Alert.Identifier) -> Alert.CatalogEntry? {
+    private static func tandemEntry(for identifier: Alert.Identifier) -> Alert.CatalogEntry? {
         guard let template = tandemTemplate(for: identifier) else { return nil }
         return Alert.CatalogEntry(
             identifier: identifier,

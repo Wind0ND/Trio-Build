@@ -118,10 +118,9 @@ struct GlucoseAlertEditorView: View {
             if working.type != .urgentLow {
                 Toggle(String(localized: "Enabled"), isOn: $working.isEnabled)
             }
-            Toggle(
-                String(localized: "Override Silence & Focus Mode"),
-                isOn: $working.overridesSilenceAndDND
-            )
+            HiroFocusPicker(title: String(localized: "Override Silence & Focus Mode"), selection: $working.focusWindow)
+            HiroFocusWindowHelp(configuration: store.configuration)
+                .font(.footnote).foregroundStyle(.secondary)
         }.listRowBackground(Color.chart)
     }
 

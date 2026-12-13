@@ -236,7 +236,10 @@ extension Notification.Name {
                             interruptionDelivered: { HiroAlertJournal.shared.dataInterruption(deadline: $0, deliveredAt: $1) },
                             sensorWarmup: { source.flatMap { CGMWarmup.confirmed(for: $0) } },
                             reminderSoundEnabled: { !HiroAlarmControls.shared.isSilent(.data) },
-                            reminderOverridesFocus: { HiroAlarmControls.shared.overridesFocus(.data) },
+                            reminderOverridesFocus: { fireDate in
+                                let night = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
+                                return HiroAlarmControls.shared.overridesFocus(.data, isNight: night)
+                            },
                             systemReminder: HiroDataAlarm.replace
                         )
                         BackgroundKeepAlive.shared.setBackground(scenePhase == .background)

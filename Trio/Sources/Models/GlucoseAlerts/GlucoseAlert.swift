@@ -29,6 +29,27 @@ struct GlucoseAlert: Identifiable, Codable, Equatable {
     /// in-process `CriticalAlertAudioPlayer` fallback for builds without the
     /// Critical Alerts entitlement.
     var overridesSilenceAndDND: Bool
+    // Keep the original boolean for existing alarms and older builds. The
+    // optional time qualifier does not change when the condition is evaluated.
+    private var overridePeriod: ActiveOption?
+    var focusWindow: HiroFocusWindow {
+        get {
+            guard overridesSilenceAndDND else { return .off }
+            switch overridePeriod ?? .always {
+            case .day: return .day
+            case .night: return .night
+            case .always: return .always
+            }
+        }
+        set {
+            overridesSilenceAndDND = newValue != .off
+            switch newValue {
+            case .day: overridePeriod = .day
+            case .night: overridePeriod = .night
+            case .always, .off: overridePeriod = nil
+            }
+        }
+    }
     var activeOption: ActiveOption
     /// Per-alarm snooze. Distinct from the global mute on `AlertMuter`.
     var snoozedUntil: Date?
@@ -73,6 +94,7 @@ struct GlucoseAlert: Identifiable, Codable, Equatable {
         case soundFilename
         case playsSound
         case overridesSilenceAndDND
+        case overridePeriod
         case activeOption
         case snoozedUntil
     }
@@ -91,6 +113,7 @@ struct GlucoseAlert: Identifiable, Codable, Equatable {
             Bool.self,
             forKey: .overridesSilenceAndDND
         ) ?? type.defaultOverridesSilenceAndDND
+        overridePeriod = try container.decodeIfPresent(ActiveOption.self, forKey: .overridePeriod)
         activeOption = try container.decodeIfPresent(ActiveOption.self, forKey: .activeOption) ?? .always
         snoozedUntil = try container.decodeIfPresent(Date.self, forKey: .snoozedUntil)
     }

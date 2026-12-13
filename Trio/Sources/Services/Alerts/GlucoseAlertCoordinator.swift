@@ -435,7 +435,7 @@ final class GlucoseAlertCoordinator: Injectable {
             foregroundContent: content,
             backgroundContent: content,
             trigger: .immediate,
-            interruptionLevel: alarm.overridesSilenceAndDND ? .critical : .timeSensitive,
+            interruptionLevel: alarm.focusWindow.applies(isNight: configurationSnapshot.isNight(at: now)) ? .critical : .timeSensitive,
             sound: alarm.playsSound ? .sound(name: alarm.soundFilename) : nil
         )
         trioAlertManager.issueAlert(alert)

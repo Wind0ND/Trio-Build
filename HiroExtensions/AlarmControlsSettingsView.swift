@@ -112,11 +112,48 @@ private struct HiroAlarmTimingRow: View {
     }
 }
 
+extension HiroFocusWindow {
+    var title: String {
+        switch self {
+        case .off: return String(localized: "Off")
+        case .day: return ActiveOption.day.displayName
+        case .night: return ActiveOption.night.displayName
+        case .always: return ActiveOption.always.displayName
+        }
+    }
+}
+
+struct HiroFocusPicker: View {
+    let title: String
+    @Binding var selection: HiroFocusWindow
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            ForEach(HiroFocusWindow.allCases, id: \.self) { window in
+                Text(window.title).tag(window)
+            }
+        }
+    }
+}
+
+struct HiroFocusWindowHelp: View {
+    let configuration: GlucoseAlertConfiguration
+
+    private func clock(_ time: TimeOfDay) -> String {
+        String(format: "%02d:%02d", time.hour, time.minute)
+    }
+
+    var body: some View {
+        Text(String(format: String(localized: "Day starts at %1$@ and night at %2$@. Outside the chosen period, notifications follow iOS settings. This does not change when the alarm is enabled."),
+                    clock(configuration.dayStart), clock(configuration.nightStart)))
+    }
+}
+
 private struct HiroFocusSection: View {
     let family: HiroAlarmControls.Family
     @ObservedObject private var glucose = GlucoseAlertsStore.shared
     @ObservedObject private var devices = DeviceAlertsStore.shared
-    @AppStorage private var directFocus: Bool
+    @AppStorage private var directFocus: HiroFocusWindow
 
     init(family: HiroAlarmControls.Family) {
         self.family = family
@@ -127,34 +164,42 @@ private struct HiroFocusSection: View {
         glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
     }
 
+    private func nativeSelection(_ alarm: GlucoseAlert) -> Binding<HiroFocusWindow> {
+        Binding(get: {
+            glucose.alerts.first { $0.id == alarm.id }?.focusWindow ?? alarm.focusWindow
+        }, set: { window in
+            guard var current = glucose.alerts.first(where: { $0.id == alarm.id }) else { return }
+            current.focusWindow = window
+            glucose.update(current)
+        })
+    }
+
     var body: some View {
         if HiroAlarmControls.isGlucose(family) {
             Section {
                 ForEach(native) { alarm in
-                    Toggle(isOn: Binding(get: {
-                        glucose.alerts.first { $0.id == alarm.id }?.overridesSilenceAndDND ?? alarm.overridesSilenceAndDND
-                    }, set: { enabled in
-                        guard var current = glucose.alerts.first(where: { $0.id == alarm.id }) else { return }
-                        current.overridesSilenceAndDND = enabled
-                        glucose.update(current)
-                    })) {
-                        VStack(alignment: .leading) {
-                            Text(alarm.displayName)
-                            Text(alarm.activeOption.displayName).font(.caption).foregroundStyle(.secondary)
-                            if !alarm.shouldEvaluate { Text("Disabled").font(.caption) }
-                            else if !alarm.playsSound { Text("Sound is off").font(.caption) }
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HiroFocusPicker(title: alarm.displayName, selection: nativeSelection(alarm))
+                        HStack {
+                            Text("Enabled period")
+                            Text(alarm.activeOption.displayName)
+                            if !alarm.shouldEvaluate { Text("Disabled") }
+                            else if !alarm.playsSound { Text("Sound is off") }
+                        }.font(.caption).foregroundStyle(.secondary)
                     }
                 }
             } header: {
-                Text("Override Silence & Focus Mode")
+                VStack(alignment: .leading) {
+                    Text("Trio glucose alarms")
+                    Text("Override Silence & Focus Mode")
+                }
             } footer: {
-                Text("These switches use your existing Trio glucose alarms, including separate day and night settings.")
+                Text("These settings sync with the corresponding Trio glucose alarms.")
             }
         }
         if [.meal, .data, .rapidRise, .rapidFall].contains(family) {
             Section {
-                Toggle("Override Silence & Focus Mode", isOn: $directFocus)
+                HiroFocusPicker(title: String(localized: "Override Silence & Focus Mode"), selection: $directFocus)
                     .onChange(of: directFocus) { _, _ in
                         if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
                     }
@@ -172,21 +217,23 @@ private struct HiroFocusSection: View {
                     if let tier = DeviceAlertSeverity(level: entry.interruptionLevel) {
                         let now = Date()
                         let config = devices.config(for: tier, at: now, isNight: glucose.configuration.isNight(at: now))
-                        HiroEventFocusToggle(event: AlertCatalogRegistry.focusID(for: entry),
-                            title: title(entry), source: entry.identifier.managerIdentifier,
-                            inherited: tier == .critical || config?.overridesSilenceAndDND == true,
-                            muted: config?.playsSound != true)
+                        HiroEventFocusPicker(event: AlertCatalogRegistry.focusID(for: entry),
+                            title: title(entry), source: entry.identifier.managerIdentifier, muted: config?.playsSound != true)
                     }
                 }
                 if family != .loop {
-                    HiroEventFocusToggle(event: "uncatalogued." + family.rawValue,
-                        title: String(localized: "Unlisted events"), source: "", inherited: nil, muted: false)
+                    HiroEventFocusPicker(event: "uncatalogued." + family.rawValue,
+                        title: String(localized: "Unlisted events"), source: "", muted: false)
                 }
             } header: {
                 Text("Override Silence & Focus Mode")
             } footer: {
                 Text("Events follow Device Alarms until changed. Enable Play Sound for the applicable period. Changes apply to new alerts.")
             }
+        }
+        Section {
+            HiroFocusWindowHelp(configuration: glucose.configuration)
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -199,41 +246,30 @@ private struct HiroFocusSection: View {
     }
 }
 
-private struct HiroEventFocusToggle: View {
+private struct HiroEventFocusPicker: View {
     let title: String
     let source: String
-    let inherited: Bool?
     let muted: Bool
-    @AppStorage private var overrideFocus: Bool?
+    @AppStorage private var selection: String
 
-    init(event: String, title: String, source: String, inherited: Bool?, muted: Bool) {
+    init(event: String, title: String, source: String, muted: Bool) {
         self.title = title
         self.source = source
-        self.inherited = inherited
         self.muted = muted
-        _overrideFocus = AppStorage(HiroAlarmControls.eventKey(event))
+        _selection = AppStorage(wrappedValue: "", HiroAlarmControls.eventKey(event))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let inherited {
-                Toggle(isOn: Binding(get: { overrideFocus ?? inherited }, set: { overrideFocus = $0 })) {
-                    VStack(alignment: .leading) {
-                        Text(title)
-                        Text(source).font(.caption).foregroundStyle(.secondary)
-                        if muted { Text("Sound is off").font(.caption) }
-                    }
-                }
-                if overrideFocus != nil {
-                    Button("Use device settings") { overrideFocus = nil }
-                        .font(.caption).buttonStyle(.borderless)
-                }
-            } else {
-                Picker(title, selection: $overrideFocus) {
-                    Text("Default").tag(nil as Bool?)
-                    Text("On").tag(true as Bool?)
-                    Text("Off").tag(false as Bool?)
-                }
+        Picker(selection: $selection) {
+            Text("Default").tag("")
+            ForEach(HiroFocusWindow.allCases, id: \.self) { window in
+                Text(window.title).tag(window.rawValue)
+            }
+        } label: {
+            VStack(alignment: .leading) {
+                Text(title)
+                if !source.isEmpty { Text(source).font(.caption).foregroundStyle(.secondary) }
+                if muted { Text("Sound is off").font(.caption) }
             }
         }
     }
