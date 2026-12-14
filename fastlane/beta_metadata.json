@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Fixes a treatment screen that could keep waiting after meal and bolus entry when recalculation failed. Prevents stale Medtrum status snapshots from closing a newer bolus and shows pump-reported progress. Recognizes supported Ottai M8 package codes, and asks you to select between nearby sensors. Adds day, night, all-day and off options for individual Focus overrides, Chinese alert translations and targeted dismissal when opening an identifiable ringing alarm. Check pump and treatment history before repeating an entry."
+    "whats_new": "Improves progress checks after reconnecting and keeps existing reminders during temporary read failures. Related entries now save together. Watch confirmations use the exact value submitted and distinguish progress from a final reply. Improves background recovery, Live Activity cleanup and log export. If a result is unclear, check the phone and device history before submitting again."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "修复同时提交餐食和大剂量后，计算无法刷新时治疗页可能一直等待的问题。修复移宇泵旧状态可能提前结束新输注进度的问题，按泵回报显示进度。补充欧态 M8 包装码识别和多设备选择，可为每项警报选择仅白天、仅夜间、全天或不覆盖专注模式，补全警报中文。打开可识别的响铃横幅可停止对应闹钟。请核对泵历史和治疗记录，避免重复提交。"
+    "whats_new": "改进设备重连后的进度确认与提醒保护。多项记录会一起保存，保存失败时停止后续操作。统一手表显示与提交的数值，区分处理中、已完成和未收到确认。优化后台恢复、实时活动关闭和日志导出。若结果未确认，请先核对手机和设备记录，避免重复提交。"
   }
 }

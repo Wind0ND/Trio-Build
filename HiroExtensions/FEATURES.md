@@ -6,6 +6,11 @@
 
 | 定制功能 | 独立所有者 | 扩展入口 | 宿主必要接入 |
 | --- | --- | --- | --- |
+| 移宇恢复和短时保护 | MedtrumPumpManager、StateSyncer、BasalPulseAlarms | 泵状态、临时基础率 | 写出时复核本次指令，重启后保留无法确认的输注。取消配套段先持久化，系统闹钟读取失败保留原票据并关闭自动写入许可。 |
+| 餐食与组合请求 | CarbsStorage、TreatmentsStateModel、HomeStateModel+QuickPickTreatments | 治疗页、首页、手表 | 同一次保存提交主记录和全部延迟记录，失败回滚。治疗页仅在确认取消后撤销对应提醒。 |
+| 传感器数据质量与校准 | FetchGlucoseManager、GlucoseAlertCoordinator、CalibrationService | 设备、校准、警报 | 以实际计算输入复核数据时效和噪声，手工点不刷新趋势，Libre 校准绑定本次原始样本。 |
+| 手表操作确认 | WatchBolusSteps、WatchRequestReceipt、AppleWatchManager | Watch、手机 | 整数步数生成唯一确认值，回执按请求配对，旧手机超时后限制无标识回执。切换发送目标时清除旧上传队列。 |
+| 实时活动与诊断导出 | LiveActivityLifecycle、LogExport | 实时活动、日志 | 停用或撤权时独立清理同类型活动，分片过滤后再编码。 |
 | 逐项覆盖专注模式 | AlarmControlsPolicy、AlarmControlsSettingsView、AlarmControlsIntegration | 扩展 → 闹钟设置 → 类别 | 穿透时段独立于启用时段，按预定响铃时间和原有昼夜分界判断。设备按稳定事件标识保存选择，未设置时沿用原等级和声音。 |
 | 响铃横幅 | HiroAlertBannerAction、TrioApp、CriticalAlertAlarmScheduler | 停止并查看、实时活动 | 普通打开 App 不会停止闹钟。无目标的实时活动回调仅匹配唯一正在响铃且有效的记录。 |
 | 移宇泵输注进度 | PeripheralManager、StateSyncer、MedtrumDoseProgressReporter | 治疗记录、首页 | 完整查询关联查询开始时的输注。实时进度及提前到达的完成报文保持有效。回归用例在 DeliveryRecoveryTests。 |
