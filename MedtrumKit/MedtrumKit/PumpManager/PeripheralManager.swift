@@ -79,13 +79,17 @@ class PeripheralManager: NSObject {
         return isInvalidated
     }
 
-    func writePacket(_ packet: any MedtrumBasePacketProtocol, validation: (() -> Bool)? = nil) -> MedtrumWriteResult<Any> {
+    typealias TransmissionGate = (_ submit: () -> Void) -> Bool
+
+    func writePacket(_ packet: any MedtrumBasePacketProtocol, validation: (() -> Bool)? = nil,
+                     transmissionGate: TransmissionGate? = nil) -> MedtrumWriteResult<Any> {
         commandGate.perform(isValid: { validation?() ?? true }) {
-            writePacketInSlot(packet, validation: validation)
+            writePacketInSlot(packet, validation: validation, transmissionGate: transmissionGate)
         } ?? .failure(error: .contextChanged)
     }
 
-    private func writePacketInSlot(_ packet: any MedtrumBasePacketProtocol, validation: (() -> Bool)?) -> MedtrumWriteResult<Any> {
+    private func writePacketInSlot(_ packet: any MedtrumBasePacketProtocol, validation: (() -> Bool)?,
+                                   transmissionGate: TransmissionGate?) -> MedtrumWriteResult<Any> {
         guard let characteristic = writeCharacteristic else {
             log.error("No write characteristic found... Device might be disconnected...")
             return .failure(error: .noWriteCharacteristic)
@@ -113,19 +117,28 @@ class PeripheralManager: NSObject {
             writeSequence = 0
         }
 
-        // Encoding must not create a gap between validation and the first transmitted fragment.
-        guard validation?() ?? true else {
+        func submit() {
+            for package in packages {
+                log.debug("Writing data: \(package.hexEncodedString())")
+                peripheral.writeValue(package, for: characteristic, type: .withResponse)
+            }
+        }
+        func sendIfCurrent() -> Bool {
+            guard validation?() ?? true else { return false }
+            if let transmissionGate { return transmissionGate(submit) }
+            submit()
+            return true
+        }
+        // The optional delivery lock covers submission only, never the wait for a response.
+        guard sendIfCurrent() else {
             stateLock.lock()
+            let pending = writeQueue
             writeQueue = nil
             currentPacket = nil
             writeResponse = nil
             stateLock.unlock()
-            writeQ.leave()
+            pending?.leave()
             return .failure(error: .contextChanged)
-        }
-        for package in packages {
-            log.debug("Writing data: \(package.hexEncodedString())")
-            peripheral.writeValue(package, for: characteristic, type: .withResponse)
         }
 
         // Wait for response or timeout timer...
@@ -194,9 +207,7 @@ extension PeripheralManager {
 
     // Connect step 2
     private func synchronize() {
-        let bolusAtQuery = pumpManager.flatMap { manager in
-            manager.deliveryLock.withLock { manager.state.bolusDose }
-        }
+        let bolusAtQuery = pumpManager?.bolusForStatusQuery
         let syncData = writePacket(SynchronizePacket())
 
         switch syncData {

@@ -29,6 +29,40 @@ extension MedtrumPumpManager {
         deliveryLock.withLock { state.shortTempBasal?.pulseBudget != nil || state.basalPulseContinuation != nil }
     }
 
+    /// Use the host's storage queue before taking the delivery lock. A failed
+    /// commit leaves both the prior plan and its alarm ownership intact.
+    func cancelPendingPulseCompanion(command: UUID) -> PumpManagerError? {
+        guard let persistBasalRecovery else { return .configuration(MedtrumWriteError.persistenceFailed) }
+        do {
+            try persistBasalRecovery { save in
+                try self.deliveryLock.withLock {
+                    guard self.submittingDelivery, self.isCurrentBasalPulsePump?() == true,
+                          !self.status.deliveryIsUncertain, !self.state.patchSessionEnded,
+                          self.state.pumpState.isDelivering, self.state.basalState == .active,
+                          self.state.basalDose.type != .tempBasal, self.state.shortTempBasal == nil,
+                          self.state.pendingTempBasal == nil, !self.state.awaitingBasalReply,
+                          self.state.bolusState == .noBolus, !self.state.awaitingBolusReply,
+                          let parent = self.state.basalPulseContinuation,
+                          parent.commandID == command, parent.pulseBudget != nil, parent.automaticPulse == true,
+                          parent.sessionID == self.state.patchId, parent.sessionStartedAt == self.state.patchActivatedAt
+                    else { throw MedtrumWriteError.contextChanged }
+                    var candidate = self.state.rawValue
+                    candidate.removeValue(forKey: "basalPulseContinuation")
+                    try save(candidate)
+                    self.state.basalPulseContinuation = nil
+                    self.deliveryGeneration = UUID()
+                    self.notifyStateDidChange()
+                }
+            }
+        } catch MedtrumWriteError.contextChanged {
+            return .configuration(MedtrumWriteError.contextChanged)
+        } catch {
+            return .configuration(MedtrumWriteError.persistenceFailed)
+        }
+        retireShortTempBasalAlarm?(command)
+        return nil
+    }
+
     public var lastBasalPulseAt: Date? {
         deliveryLock.withLock {
             guard state.lastBasalPulseSessionID == state.patchId,
@@ -188,7 +222,10 @@ extension MedtrumPumpManager {
         guard valid(), let end = pending.pulseCompanionEnd, let rate = companionRate,
               end > Date(), !pending.clockMappingChanged(at: Date()), shortTempRateAllowed(rate, automatic: true),
               rate <= basalPulseCurrentRate || Date().timeIntervalSince(pending.requestedAt) <= 4.5 * 60 else {
-            deliveryLock.withLock { state.basalPulseContinuation = nil; pulseContinuationInFlight = false }
+            deliveryLock.withLock {
+                if state.basalPulseContinuation?.commandID == pending.commandID { state.basalPulseContinuation = nil }
+                pulseContinuationInFlight = false
+            }
             finishEndedShortTempBasal(pending)
             return
         }
@@ -196,12 +233,13 @@ extension MedtrumPumpManager {
         let duration = ceil(remaining / 60) * 60
         let callback: (PumpManagerError?) -> Void = { [weak self] error in
             guard let self else { return }
-            self.deliveryLock.withLock {
+            let ownsParent = self.deliveryLock.withLock {
                 self.pulseContinuationInFlight = false
-                if error == nil, self.state.basalPulseContinuation?.commandID == pending.commandID {
-                    self.state.basalPulseContinuation = nil
-                }
+                guard self.state.basalPulseContinuation?.commandID == pending.commandID else { return false }
+                if error == nil { self.state.basalPulseContinuation = nil }
+                return true
             }
+            guard ownsParent else { return }
             if error == nil { self.finishEndedShortTempBasal(pending) }
             else if let report = self.reportBasalPulseCompanionFailure { report(pending.commandID) }
             else { self.emitAlert(alertType: .basalPulseContinuationFailed) }
@@ -286,18 +324,8 @@ extension MedtrumPumpManager {
             return intent.commandID
         }
         if let shifted { reportShortTempBasalFailure?(shifted) }
-        let command: UUID? = deliveryLock.withLock {
-            guard persistPendingDelivery != nil, shortTempBasalMonitoringEnabled, !state.patchSessionEnded,
-                  bluetooth != nil, let intent = state.shortTempBasal,
-                  intent.deadlineHasPassed(at: Date()) || intent.clockMappingChanged(at: Date()),
-                  ProcessInfo.processInfo.systemUptime >= shortTempBasalNextAttemptUptime,
-                  !shortTempBasalCheckInFlight else { return nil }
-            shortTempBasalCheckInFlight = true
-            shortTempBasalNextAttempt = Date().addingTimeInterval(30)
-            shortTempBasalNextAttemptUptime = ProcessInfo.processInfo.systemUptime + 30
-            return intent.commandID
-        }
-        guard let command else { return }
+        guard persistPendingDelivery != nil, bluetooth != nil,
+              let command = reserveDeadlineCheck(at: Date(), uptime: ProcessInfo.processInfo.systemUptime) else { return }
         let syncStarted = Date()
         syncPumpData { [weak self] syncedAt in
             guard let self else { return }
@@ -325,15 +353,34 @@ extension MedtrumPumpManager {
         }
     }
 
+    /// Clock changes are reported immediately, but only a due cancellation
+    /// can consume a retry slot. A different command has its own first attempt.
+    func reserveDeadlineCheck(at now: Date, uptime: TimeInterval) -> UUID? {
+        deliveryLock.withLock {
+            guard shortTempBasalMonitoringEnabled, !state.patchSessionEnded,
+                  let intent = state.shortTempBasal, !shortTempBasalCheckInFlight,
+                  intent.deadlineHasPassed(at: now, uptime: uptime),
+                  shortTempBasalLastAttemptCommand != intent.commandID || uptime >= shortTempBasalNextAttemptUptime
+            else { return nil }
+            shortTempBasalCheckInFlight = true
+            shortTempBasalLastAttemptCommand = intent.commandID
+            shortTempBasalNextAttempt = now.addingTimeInterval(30)
+            shortTempBasalNextAttemptUptime = uptime + 30
+            return intent.commandID
+        }
+    }
+
     /// A recovered pump start may move the real deadline past the initial pending-intent check.
-    func deferShortTempBasalUntilDeadline(command: UUID, now: Date) -> Bool {
+    func deferShortTempBasalUntilDeadline(command: UUID, now: Date,
+                                         uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         deliveryLock.withLock {
             guard let intent = state.shortTempBasal, intent.commandID == command,
                   intent.confirmedStart != nil, !intent.accountingUnresolved,
-                  !intent.deadlineHasPassed(at: now), !intent.clockMappingChanged(at: now) else { return false }
+                  !intent.deadlineHasPassed(at: now, uptime: uptime) else { return false }
             shortTempBasalNextAttempt = min(shortTempBasalNextAttempt, intent.targetEnd)
-            shortTempBasalNextAttemptUptime = min(shortTempBasalNextAttemptUptime,
-                ProcessInfo.processInfo.systemUptime + max(0, intent.targetEnd.timeIntervalSince(now)))
+            let wallDeadline = uptime + max(0, intent.targetEnd.timeIntervalSince(now))
+            shortTempBasalNextAttemptUptime = min(shortTempBasalNextAttemptUptime, wallDeadline,
+                intent.deadlineUptime ?? wallDeadline)
             return true
         }
     }

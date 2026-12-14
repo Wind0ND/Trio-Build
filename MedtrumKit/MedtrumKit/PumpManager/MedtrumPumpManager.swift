@@ -51,10 +51,46 @@ public class MedtrumPumpManager: DeviceManager {
     var verifiedClockMapping: MedtrumFrozenClockMapping?
     var userBasalRecoveryOwner: UUID?
     var submittingDelivery = false
+    // In-memory only. A persisted intention, including one restored after a crash,
+    // does not establish that this device submitted the request.
+    private weak var submittedBolus: UnfinalizedDose?
+
+    var bolusForStatusQuery: UnfinalizedDose? {
+        deliveryLock.withLock { state.awaitingBolusReply ? nil : state.bolusDose }
+    }
+
+    func submitBolusIfCurrent(_ dose: UnfinalizedDose, session: MedtrumAutomaticBolusContext,
+                              submit: () -> Void) -> Bool {
+        deliveryLock.withLock {
+            guard submittingDelivery, state.awaitingBolusReply, state.bolusDose === dose,
+                  submittedBolus !== dose, state.bolusState == .inProgress, !status.deliveryIsUncertain,
+                  !state.patchSessionEnded, state.pumpState.isDelivering,
+                  session.sessionID == state.patchId, session.sessionStartedAt == state.patchActivatedAt,
+                  shortTempBasalMonitoringEnabled else { return false }
+            submit()
+            submittedBolus = dose
+            return true
+        }
+    }
+
+    func acceptsBolusReport(fullSync: Bool, completed: Bool) -> Bool {
+        deliveryLock.withLock {
+            guard let dose = state.bolusDose else { return false }
+            // Live progress can beat an ACK, but cannot precede submission.
+            if state.awaitingBolusReply { return !fullSync && submittedBolus === dose }
+            // An idle snapshot may contain the preceding bolus. A lost command or
+            // a restored intention needs independent progress before finalization.
+            if state.bolusDeliveryUncertain, completed, dose.deliveredUnits == 0 {
+                return !fullSync && submittedBolus === dose
+            }
+            return true
+        }
+    }
     var shortTempBasalTimer: DispatchSourceTimer?
     var shortTempBasalCheckInFlight = false
     var shortTempBasalNextAttempt = Date.distantPast
     var shortTempBasalNextAttemptUptime: TimeInterval = 0
+    var shortTempBasalLastAttemptCommand: UUID?
     var shortTempClockAlerted = Set<UUID>()
     var shortTempBasalLastVerifiedSync = Date.distantPast
     var shortTempBasalObservedSegment: BasalData?
@@ -504,6 +540,8 @@ public extension MedtrumPumpManager {
             let result = self.bluetooth.write(SetBolusPacket(bolusAmount: units), validation: {
                 (validation?() ?? true) &&
                     (activationType != .automatic || (!self.hasManualTempBasal && self.automaticBolusContext() == originalContext))
+            }, transmissionGate: { submit in
+                self.submitBolusIfCurrent(dose, session: originalContext, submit: submit)
             })
             self.deliveryLock.lock()
             defer { self.deliveryLock.unlock() }
@@ -653,7 +691,9 @@ public extension MedtrumPumpManager {
         }
         let shortMinutes = Int(duration / 60)
         let isShort = duration > 0 && ((!automatic && duration < .minutes(30)) || shortIntentTemplate != nil)
-        let interruptedPulse = deliveryLock.withLock { state.shortTempBasal?.commandID }
+        let (interruptedPulse, pendingCompanion) = deliveryLock.withLock {
+            (state.shortTempBasal?.commandID, state.basalPulseContinuation?.commandID)
+        }
         let protectiveInterrupt = automatic && hasActiveBasalPulse &&
             MedtrumBasalPulsePlan.permitsProtectiveInterruption(rate: unitsPerHour, duration: duration,
                 scheduledRate: state.currentBaseBasalRate, pulseRate: state.shortTempBasal?.rate ?? state.basalDose.value)
@@ -725,6 +765,14 @@ public extension MedtrumPumpManager {
         log.info("Setting temp basal at \(unitsPerHour)U/hr for \(duration)s")
 
         guard let finish = reserveDeliveryCommand(completion) else { return }
+        // Between the main segment and its companion there is no physical temp
+        // to cancel. Retire exactly this pending plan before reporting success.
+        if protectiveInterrupt, duration == 0, continuationOf == nil, interruptedPulse == nil,
+           let pendingCompanion {
+            guard writeValidation() else { finish(.configuration(MedtrumWriteError.contextChanged)); return }
+            finish(cancelPendingPulseCompanion(command: pendingCompanion))
+            return
+        }
         ensureConnectedAndActive { error in
             if let error {
                 finish(.communication(error))
@@ -799,6 +847,10 @@ public extension MedtrumPumpManager {
             }
 
             guard duration >= .ulpOfOne else {
+                if automatic, self.deliveryLock.withLock({ self.state.basalPulseContinuation != nil }) {
+                    finish(.configuration(MedtrumWriteError.contextChanged))
+                    return
+                }
                 finish(nil)
                 return
             }

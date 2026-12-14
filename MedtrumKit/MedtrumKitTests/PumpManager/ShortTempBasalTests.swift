@@ -121,6 +121,80 @@ final class ShortTempBasalTests: XCTestCase {
         XCTAssertNil(state.basalPulseContinuation)
     }
 
+    private func pendingCompanionManager() throws -> MedtrumPumpManager {
+        let state = makeState()
+        state.basalState = .active
+        state.basalDose = UnfinalizedDose(basalRate: 1, insulinType: nil, startDate: start)
+        state.shortTempBasal = nil
+        var parent = try XCTUnwrap(MedtrumShortTempBasal(sessionID: state.patchId,
+            sessionStartedAt: state.patchActivatedAt!, commandID: command, rate: 6,
+            minutes: 1, requestedAt: Date().addingTimeInterval(-65), automatic: true))
+        parent.pulseBudget = 0.1
+        parent.pulseCompanionRate = 0
+        parent.pulseCompanionEnd = Date().addingTimeInterval(1200)
+        state.basalPulseContinuation = parent
+        let manager = MedtrumPumpManager(state: state, bluetooth: nil)
+        manager.isCurrentBasalPulsePump = { true }
+        manager.automaticBasalPulseEnabled = { true }
+        manager.persistPendingDelivery = {}
+        return manager
+    }
+
+    func testZeroDurationInterruptRetiresPendingCompanionBeforeSuccessAndSurvivesRestart() throws {
+        let manager = try pendingCompanionManager()
+        var saved: MedtrumPumpState?
+        var retired: [UUID] = []
+        manager.persistBasalRecovery = { transaction in
+            try transaction { raw in saved = MedtrumPumpState(rawValue: raw) }
+        }
+        manager.retireShortTempBasalAlarm = { retired.append($0) }
+        var finishArming: ((Bool) -> Void)?
+        manager.armShortTempBasalAlarm = { _, _, completion in finishArming = completion }
+        manager.reportBasalPulseCompanionFailure = { _ in XCTFail("A retired parent cannot be retried") }
+        manager.servicePulseCompanion()
+        XCTAssertNotNil(finishArming)
+        let done = expectation(description: "Local plan removed durably before cancellation returns")
+        manager.enactGuardedAutomaticTempBasal(unitsPerHour: 0, duration: 0, isValid: { true }) { error in
+            XCTAssertNil(error)
+            XCTAssertNotNil(saved)
+            XCTAssertNil(saved?.basalPulseContinuation)
+            XCTAssertEqual(retired, [self.command])
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        finishArming?(true)
+        XCTAssertFalse(manager.hasActiveBasalPulse)
+        XCTAssertNil(manager.state.pendingTempBasal)
+        XCTAssertFalse(manager.pulseContinuationInFlight)
+        let restored = MedtrumPumpManager(state: try XCTUnwrap(saved), bluetooth: nil)
+        XCTAssertFalse(restored.hasActiveBasalPulse)
+        XCTAssertTrue(restored.shortTempAlarmRequests.isEmpty)
+    }
+
+    func testInterruptedCompanionKeepsProtectionOnPersistenceFailureOrChangedOwner() throws {
+        for changedOwner in [false, true] {
+            let manager = try pendingCompanionManager()
+            let original = manager.state.basalPulseContinuation
+            manager.retireShortTempBasalAlarm = { _ in XCTFail("Cannot retire before committing") }
+            manager.persistBasalRecovery = { [weak manager] transaction in
+                if changedOwner { manager?.isCurrentBasalPulsePump = { false } }
+                try transaction { _ in
+                    if changedOwner { XCTFail("Cannot save for a detached pump") }
+                    throw CocoaError(.fileWriteUnknown)
+                }
+            }
+            let done = expectation(description: "Cancellation must not report success")
+            manager.enactGuardedAutomaticTempBasal(unitsPerHour: 0, duration: 0, isValid: { true }) { error in
+                if let error, case .configuration = error {} else { XCTFail("Expected protected refusal") }
+                done.fulfill()
+            }
+            wait(for: [done], timeout: 2)
+            XCTAssertEqual(manager.state.basalPulseContinuation, original)
+            XCTAssertTrue(manager.hasActiveBasalPulse)
+            XCTAssertFalse(manager.submittingDelivery)
+        }
+    }
+
     func testPulseCapabilityRequiresKnownModelAndNonProvisionalActiveSession() {
         let state = makeState()
         state.pumpSN = Data([18, 187, 192, 52])
@@ -590,5 +664,32 @@ final class ShortTempBasalTests: XCTestCase {
         XCTAssertEqual(manager.shortTempBasalNextAttempt, start.addingTimeInterval(303))
         XCTAssertFalse(state.shortTempBasal?.cancellationFailed ?? true)
         XCTAssertFalse(manager.deferShortTempBasalUntilDeadline(command: command, now: start.addingTimeInterval(303)))
+    }
+
+    func testClockRollbackCannotSpendRetryWindowBeforeMonotonicDeadline() throws {
+        let state = makeState()
+        let intent = try XCTUnwrap(MedtrumShortTempBasal(sessionID: state.patchId,
+            sessionStartedAt: state.patchActivatedAt!, commandID: command, rate: 6, minutes: 1,
+            requestedAt: start)?.preparedForWrite(at: start, uptime: 100))
+        state.shortTempBasal = intent
+        let manager = MedtrumPumpManager(state: state, bluetooth: nil)
+        XCTAssertTrue(intent.clockMappingChanged(at: start.addingTimeInterval(42), uptime: 150))
+        XCTAssertNil(manager.reserveDeadlineCheck(at: start.addingTimeInterval(42), uptime: 150))
+        XCTAssertEqual(manager.reserveDeadlineCheck(at: start.addingTimeInterval(52), uptime: 160), command)
+        manager.shortTempBasalCheckInFlight = false
+        XCTAssertNil(manager.reserveDeadlineCheck(at: start.addingTimeInterval(53), uptime: 161))
+        XCTAssertEqual(manager.reserveDeadlineCheck(at: start.addingTimeInterval(82), uptime: 190), command)
+    }
+
+    func testRecoveredStartAfterRollbackRespectsUpdatedMonotonicDeadline() throws {
+        let state = makeState()
+        let intent = try XCTUnwrap(state.shortTempBasal?.preparedForWrite(at: start, uptime: 100))
+        state.shortTempBasal = intent
+        let manager = MedtrumPumpManager(state: state, bluetooth: nil)
+        let now = start.addingTimeInterval(292)
+        XCTAssertEqual(manager.reserveDeadlineCheck(at: now, uptime: 400), command)
+        state.shortTempBasal = intent.confirmed(startedAt: start.addingTimeInterval(3), observedAt: start.addingTimeInterval(4))
+        XCTAssertTrue(manager.deferShortTempBasalUntilDeadline(command: command, now: now, uptime: 400))
+        XCTAssertEqual(manager.shortTempBasalNextAttemptUptime, 403)
     }
 }

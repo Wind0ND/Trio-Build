@@ -21,6 +21,17 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertTrue(state.bolusDose === dose)
         XCTAssertTrue(state.awaitingBolusReply)
         XCTAssertEqual(dose.deliveredUnits, 0)
+        manager.submittingDelivery = true
+        let beforeWrite = manager.captureBasalSyncContext()
+        XCTAssertNil(beforeWrite.bolusAtQuery)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+                         duringReconnect: false, fullSync: false)
+        XCTAssertTrue(state.bolusDose === dose, "A stale live report must not complete an unsent request")
+        var writes = 0
+        let session = manager.automaticBolusContext()
+        XCTAssertTrue(manager.submitBolusIfCurrent(dose, session: session) { writes += 1 })
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { writes += 1 })
+        XCTAssertEqual(writes, 1)
         let reporter = try XCTUnwrap(manager.createBolusProgressReporter(reportingOn: .main))
         packet = SynchronizePacketResponse(state: .active, activeAlarms: [])
         packet.bolus = BolusData(type: 0, completed: false, delivered: 0.3)
@@ -40,6 +51,72 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertNil(state.bolusDose)
         XCTAssertFalse(state.awaitingBolusReply)
         XCTAssertEqual(dose.deliveredUnits, 3)
+    }
+
+    func testPendingBolusSurvivesRestartAndRepeatedIdleCompletionUntilCurrentProgress() throws {
+        let (original, basal) = fixture()
+        original.state.pendingTempBasal = nil
+        original.state.basalDeliveryUncertain = false
+        original.state.bolusDose = UnfinalizedDose(decisionId: UUID(), units: 3, duration: 120,
+            activationType: .manualRecommendationAccepted, insulinType: nil)
+        original.state.awaitingBolusReply = true
+        // The host has saved the intention, but submission has not occurred.
+        let restored = MedtrumPumpManager(state: MedtrumPumpState(rawValue: original.rawState), bluetooth: nil)
+        let dose = try XCTUnwrap(restored.state.bolusDose)
+        XCTAssertTrue(restored.status.deliveryIsUncertain)
+        XCTAssertFalse(restored.state.awaitingBolusReply)
+        var packet = response(restored, basal)
+        for amount in [1.5, 3.0] {
+            packet.bolus = BolusData(type: 0, completed: true, delivered: amount)
+            StateSyncer.sync(syncResponse: packet, state: restored.state, pumpManager: restored,
+                duringReconnect: true, fullSync: true, bolusAtQuery: restored.bolusForStatusQuery)
+            StateSyncer.sync(syncResponse: packet, state: restored.state, pumpManager: restored,
+                duringReconnect: false, fullSync: true, recoveryQuery: restored.captureBasalSyncContext())
+            XCTAssertTrue(restored.status.deliveryIsUncertain)
+            XCTAssertTrue(restored.state.bolusDose === dose)
+            XCTAssertEqual(dose.deliveredUnits, 0)
+        }
+        packet.bolus = BolusData(type: 0, completed: false, delivered: 0.3)
+        StateSyncer.sync(syncResponse: packet, state: restored.state, pumpManager: restored,
+            duringReconnect: false, fullSync: false)
+        XCTAssertEqual(dose.deliveredUnits, 0.3)
+        XCTAssertTrue(restored.status.deliveryIsUncertain)
+        packet.bolus = BolusData(type: 0, completed: true, delivered: 3)
+        StateSyncer.sync(syncResponse: packet, state: restored.state, pumpManager: restored,
+            duringReconnect: true, fullSync: true, bolusAtQuery: restored.bolusForStatusQuery)
+        XCTAssertNil(restored.state.bolusDose)
+        XCTAssertFalse(restored.status.deliveryIsUncertain)
+        XCTAssertEqual(dose.deliveredUnits, 3)
+    }
+
+    func testSnapshotStartedWhileWaitingForSubmissionCannotFinishAfterAck() throws {
+        let (manager, basal) = fixture()
+        let state = manager.state
+        state.pendingTempBasal = nil
+        state.basalDeliveryUncertain = false
+        let dose = UnfinalizedDose(decisionId: nil, units: 3, duration: 120,
+            activationType: .manualRecommendationAccepted, insulinType: nil)
+        state.bolusDose = dose
+        state.awaitingBolusReply = true
+        manager.submittingDelivery = true
+        let query = manager.captureBasalSyncContext()
+        let session = manager.automaticBolusContext()
+        state.cancelingBolusSince = Date()
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { XCTFail("Cancellation won") })
+        state.cancelingBolusSince = nil
+        let patch = state.patchId
+        state.patchId = Data([1, 0, 0, 0])
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { XCTFail("Wrong session") })
+        state.patchId = patch
+        XCTAssertTrue(manager.submitBolusIfCurrent(dose, session: session) {})
+        state.awaitingBolusReply = false
+        manager.submittingDelivery = false
+        var packet = response(manager, basal)
+        packet.bolus = BolusData(type: 0, completed: true, delivered: 1.5)
+        StateSyncer.sync(syncResponse: packet, state: state, pumpManager: manager,
+            duringReconnect: false, fullSync: true, recoveryQuery: query)
+        XCTAssertTrue(state.bolusDose === dose)
+        XCTAssertEqual(dose.deliveredUnits, 0)
     }
 
     func testReconnectAcceptsOnlyTheDoseObservedWhenTheQueryStarted() {

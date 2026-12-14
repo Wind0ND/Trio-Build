@@ -119,7 +119,7 @@ extension MedtrumPumpManager {
 
     func captureBasalSyncContext() -> MedtrumBasalSyncContext {
         deliveryLock.withLock {
-            MedtrumBasalSyncContext(generation: deliveryGeneration, bolusAtQuery: state.bolusDose, sessionID: state.patchId,
+            MedtrumBasalSyncContext(generation: deliveryGeneration, bolusAtQuery: bolusForStatusQuery, sessionID: state.patchId,
                 sessionStart: state.patchActivatedAt,
                 pending: state.pendingTempBasal.map(MedtrumPendingBasalSignature.init),
                 uncertain: state.basalDeliveryUncertain,

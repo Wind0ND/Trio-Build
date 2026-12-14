@@ -312,13 +312,16 @@ enum StateSyncer {
         // can legitimately finish the current dose before the write returns.
         let queriedDose = recoveryQuery?.bolusAtQuery ?? bolusAtQuery
         if !fullSync || queriedDose === state.bolusDose {
-            if let bolusProgress = syncResponse.bolus {
+            if let bolusProgress = syncResponse.bolus,
+               pumpManager.acceptsBolusReport(fullSync: fullSync, completed: bolusProgress.completed),
+               !fullSync || !state.bolusDeliveryUncertain ||
+                   basalRecoverySessionIsCurrent(syncResponse, state: state, requiresDelivery: false) {
                 pumpManager.updateBolusProgress(
                     delivered: bolusProgress.delivered,
                     completed: bolusProgress.completed,
                     useEstimatedEndDate: duringReconnect
                 )
-            } else if duringReconnect {
+            } else if duringReconnect, !state.awaitingBolusReply {
                 pumpManager.checkBolusDone()
             }
         }
