@@ -7,6 +7,42 @@ import UIKit
 import PrivacyKit
 import OttaiKit
 
+/// A disabled session invalidates even snapshots that resume after the user turns activities back on.
+@MainActor final class LiveActivityLifecycle {
+    typealias Authorization = @MainActor () -> Bool
+    private var generation: UInt64 = 0
+    private var cleanup: Task<Void, Never>?
+
+    func prepare(
+        userEnabled: @escaping Authorization,
+        systemEnabled: @escaping Authorization,
+        endAll: @escaping @MainActor () async -> Void
+    ) async -> Authorization? {
+        guard userEnabled(), systemEnabled() else {
+            generation &+= 1
+            if cleanup == nil {
+                cleanup = Task { @MainActor in
+                    await endAll()
+                    self.cleanup = nil
+                }
+            }
+            await cleanup?.value
+            return nil
+        }
+
+        let session = generation
+        // Do not adopt a system activity while an earlier shutdown is still ending it.
+        await cleanup?.value
+        let authorized: Authorization = { self.generation == session && userEnabled() && systemEnabled() }
+        return authorized() ? authorized : nil
+    }
+
+    static func targets<Handle>(current: Handle?, existing: [Handle], id: (Handle) -> String) -> [Handle] {
+        var seen = Set<String>()
+        return ((current.map { [$0] } ?? []) + existing).filter { seen.insert(id($0)).inserted }
+    }
+}
+
 @available(iOS 16.2, *) private struct ActiveActivity {
     let activity: Activity<LiveActivityAttributes>
 
@@ -70,6 +106,7 @@ final class LiveActivityData: ObservableObject {
 
     /// The current active live activity.
     private var currentActivity: ActiveActivity?
+    @MainActor private lazy var lifecycle = LiveActivityLifecycle()
 
     private var data = LiveActivityData()
     private var recoveredGridReceipt: (measuredAt: Date, receivedAt: Date)?
@@ -228,7 +265,9 @@ final class LiveActivityData: ObservableObject {
     }
 
     private func loadInitialData() {
-        Task {
+        Task { @MainActor in
+            // Clean up activities left by the previous process even if the first Core Data fetch fails.
+            _ = await self.prepareActivity()
             await self.loadGlucose()
             await self.loadOverrides()
             await self.loadTempTarget()
@@ -237,17 +276,24 @@ final class LiveActivityData: ObservableObject {
         }
     }
 
-    /// Monitors live activity authorization changes and updates the `systemEnabled` flag.
+    /// Reconcile immediately on revocation, even if there are no more CGM updates.
     private func monitorForLiveActivityAuthorizationChanges() {
-        Task {
+        Task { @MainActor [weak self, activityAuthorizationInfo] in
             for await activityState in activityAuthorizationInfo.activityEnablementUpdates {
-                if activityState != systemEnabled {
-                    await MainActor.run {
-                        systemEnabled = activityState
-                    }
-                }
+                guard let self else { return }
+                guard activityState != self.systemEnabled else { continue }
+                self.systemEnabled = activityState
+                await self.pushCurrentContent()
             }
         }
+    }
+
+    @MainActor private func prepareActivity() async -> LiveActivityLifecycle.Authorization? {
+        await lifecycle.prepare(
+            userEnabled: { self.settings.useLiveActivity },
+            systemEnabled: { self.systemEnabled && self.activityAuthorizationInfo.areActivitiesEnabled },
+            endAll: { await self.endActivity() }
+        )
     }
 
     /// Pushes an update to the live activity with the specified content state.
@@ -257,18 +303,14 @@ final class LiveActivityData: ObservableObject {
     ///
     /// - Parameter state: The new content state to push to the live activity.
     @MainActor private func pushUpdate(_ state: LiveActivityAttributes.ContentState,
-                                      isAuthorized: @escaping @MainActor () -> Bool = { true }) async {
+                                      isAuthorized: @escaping @MainActor () -> Bool) async {
         guard isAuthorized() else { return }
         // Reject an older queued update after the user switches display mode.
         guard (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
-        if !settings.useLiveActivity || !systemEnabled {
-            await endActivity(isAuthorized: isAuthorized)
-            return
-        }
-
         if currentActivity == nil {
             // try to restore an existing activity
             currentActivity = Activity<LiveActivityAttributes>.activities
+                .filter { $0.activityState != .ended && $0.activityState != .dismissed }
                 .max { $0.attributes.startDate < $1.attributes.startDate }.map {
                     ActiveActivity(activity: $0)
                 }
@@ -307,6 +349,7 @@ final class LiveActivityData: ObservableObject {
                     guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
                     debug(.liveActivity, "Updating Live Activity \(stillCurrent.activity.id)")
                     await stillCurrent.activity.update(content)
+                    guard isAuthorized(), self.currentActivity?.activity.id == stillCurrent.activity.id else { return }
                     recordPublication()
                 } else {
                     debug(.liveActivity, "Update skipped, activity changed during push")
@@ -381,7 +424,7 @@ final class LiveActivityData: ObservableObject {
                     state: state,
                     staleDate: state.privacy?.staleDate ?? min(state.glucoseMeasuredAt ?? state.date ?? Date.now, Date.now).addingTimeInterval(300)
                 )
-                guard isAuthorized() else { return }
+                guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
                 await activity.update(updateContent)
                 debug(.liveActivity, "Set initial content for Live Activity \(activity.id)")
             } catch {
@@ -395,22 +438,17 @@ final class LiveActivityData: ObservableObject {
     /// Ends the current live activity and ensures that all unknown activities are terminated.
     @MainActor private func endActivity(isAuthorized: @escaping @MainActor () -> Bool = { true }) async {
         guard isAuthorized() else { return }
-        debug(.liveActivity, "Ending all Live Activities")
-
-        if let currentActivity {
-            debug(.liveActivity, "Ending Live Activity \(currentActivity.activity.id)")
-            await currentActivity.activity.end(nil, dismissalPolicy: .immediate)
+        // Freeze the typed snapshot before the first suspension. Never sweep a newly started activity.
+        let targets = LiveActivityLifecycle.targets(
+            current: currentActivity?.activity, existing: Activity<LiveActivityAttributes>.activities, id: \.id
+        )
+        for activity in targets {
             guard isAuthorized() else { return }
-            if self.currentActivity?.activity.id == currentActivity.activity.id { self.currentActivity = nil }
+            debug(.liveActivity, "Ending Live Activity \(activity.id)")
+            await activity.end(nil, dismissalPolicy: .immediate)
+            if currentActivity?.activity.id == activity.id { currentActivity = nil }
         }
-
-        for unknownActivity in Activity<LiveActivityAttributes>.activities {
-            guard isAuthorized() else { return }
-            debug(.liveActivity, "Ending untracked Live Activity \(unknownActivity.id)")
-            await unknownActivity.end(nil, dismissalPolicy: .immediate)
-        }
-
-        info(.liveActivity, "All Live Activities ended")
+        if !targets.isEmpty { info(.liveActivity, "All Live Activities ended") }
     }
 
     /// Restarts the live activity from a Live Activity Intent.
@@ -419,11 +457,13 @@ final class LiveActivityData: ObservableObject {
     /// exists,
     /// ending the current live activity, and starting a new one using the current state.
     @MainActor func restartActivityFromLiveActivityIntent() async {
-        await endActivity()
+        guard let authorized = await prepareActivity() else { return }
+        await endActivity(isAuthorized: authorized)
 
         while (currentActivity != nil && currentActivity!.activity.activityState != .ended) || Activity<LiveActivityAttributes>
             .activities.contains(where: { $0.activityState != .ended })
         {
+            guard authorized(), !Task.isCancelled else { return }
             debug(.liveActivity, "Waiting for Live Activity to end")
             try? await Task.sleep(nanoseconds: 200_000_000) // 0.2s sleep
         }
@@ -432,7 +472,8 @@ final class LiveActivityData: ObservableObject {
         debug(.liveActivity, "Waiting for iOS to clean up the ended Live Activity")
         try? await Task.sleep(nanoseconds: 1_000_000_000) // 1s additional delay
 
-        await pushCurrentContent()
+        guard authorized(), !Task.isCancelled else { return }
+        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized)
 
         info(.liveActivity, "Restarted Live Activity from shortcut")
     }
@@ -440,16 +481,18 @@ final class LiveActivityData: ObservableObject {
 
 @available(iOS 16.2, *) extension LiveActivityManager {
     @MainActor func refreshCurrentContent(isAuthorized: @escaping @MainActor () -> Bool) async {
+        guard isAuthorized(), let authorized = await prepareActivity() else { return }
         do {
             try await AuthorizedSnapshot.publish(fetch: { try await self.fetchAndMapGlucose() },
-                isAuthorized: isAuthorized, commit: { snapshot, authorized in
+                isAuthorized: { authorized() && isAuthorized() }, commit: { snapshot, authorized in
                     await self.pushContent(glucose: snapshot, isAuthorized: authorized)
                 })
         } catch { warning(.liveActivity, "Recovery snapshot fetch failed", error: error) }
     }
 
     @MainActor func pushCurrentContent() async {
-        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: { true })
+        guard let authorized = await prepareActivity() else { return }
+        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized)
     }
 
     /// Recovery snapshots stay local: they cannot trigger an observer-owned unguarded publication.

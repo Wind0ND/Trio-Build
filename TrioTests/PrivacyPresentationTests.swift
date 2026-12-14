@@ -8,6 +8,71 @@ import UIKit
 @testable import Trio
 
 @Suite("Private Live Activity payload") struct PrivacyPresentationTests {
+    @Test("A disabled cold start and a system revocation end all matching activities without CGM data")
+    @MainActor func disabledActivityCleanup() async {
+        let lifecycle = LiveActivityLifecycle()
+        var ended = [String]()
+        let coldStart = await lifecycle.prepare(userEnabled: { false }, systemEnabled: { true }) {
+            ended += LiveActivityLifecycle.targets(current: nil, existing: ["old", "orphan"], id: { $0 })
+        }
+        #expect(coldStart == nil)
+        #expect(ended == ["old", "orphan"])
+
+        ended.removeAll()
+        let revoked = await lifecycle.prepare(userEnabled: { true }, systemEnabled: { false }) {
+            ended += LiveActivityLifecycle.targets(current: "current", existing: ["orphan", "current"], id: { $0 })
+        }
+        #expect(revoked == nil)
+        #expect(ended == ["current", "orphan"])
+        let trackedOnly = LiveActivityLifecycle.targets(current: "local", existing: [String](), id: { $0 })
+        #expect(trackedOnly == ["local"])
+    }
+
+    @Test("A recovery snapshot cannot publish after revocation and re-enablement during its fetch")
+    @MainActor func revokedSnapshot() async throws {
+        let lifecycle = LiveActivityLifecycle()
+        var enabled = true
+        var published = false
+        let initial = await lifecycle.prepare(userEnabled: { true }, systemEnabled: { enabled }, endAll: {})
+        let authorized = try #require(initial)
+        try await AuthorizedSnapshot.publish(fetch: {
+            enabled = false
+            #expect(!authorized())
+            _ = await lifecycle.prepare(userEnabled: { true }, systemEnabled: { enabled }, endAll: {})
+            enabled = true
+            let current = await lifecycle.prepare(userEnabled: { true }, systemEnabled: { enabled }, endAll: {})
+            #expect(current?() == true)
+            return 1
+        }, isAuthorized: authorized, commit: { _, _ in published = true })
+        #expect(!published)
+        #expect(!authorized())
+    }
+
+    @Test("A rapid re-enable waits until the old activity has finished ending")
+    @MainActor func waitForActivityCleanup() async {
+        let lifecycle = LiveActivityLifecycle()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (pending, release) = AsyncStream<Void>.makeStream()
+        var finished = false
+        let shutdown = Task { @MainActor in
+            defer { signal.finish() }
+            _ = await lifecycle.prepare(userEnabled: { false }, systemEnabled: { true }) {
+                signal.finish()
+                for await _ in pending {}
+                finished = true
+            }
+        }
+        for await _ in started {}
+        let current = await lifecycle.prepare(userEnabled: {
+            release.finish()
+            return true
+        }, systemEnabled: { true }, endAll: {})
+        #expect(finished)
+        #expect(current?() == true)
+        release.finish()
+        await shutdown.value
+    }
+
     @Test("A manual entry cannot revive private CGM bars") func manualDoesNotRevive() {
         let now = Date()
         let sensor = GlucoseData(glucose: 100, date: now.addingTimeInterval(-600), direction: nil)

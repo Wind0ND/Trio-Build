@@ -472,6 +472,56 @@ import Testing
         #expect(watchRequests.withLock { $0 } == 0)
     }
 
+    @Test("Seven days of diagnostics produce one encoded line per retained event across all slices")
+    func diagnosticEncodingPerSlice() {
+        let window = DateInterval(start: Date(timeIntervalSince1970: 1_800_000_000), duration: 7 * 86_400)
+        let slices = LogFileWriter.slices(of: window)
+        let events = (0 ..< DiagnosticEventStore.maximumEvents).map { index in
+            DiagnosticEvent(timestamp: slices[index % slices.count].start, feature: "app", stage: "launch",
+                            outcome: "started", attempt: nil, count: index)
+        }
+        let lines = slices.flatMap { slice in
+            LogExport.diagnosticLines(events, in: slice, isLast: slice.end == window.end)
+        }
+        #expect(slices.count == 28)
+        #expect(lines.count == events.count)
+        #expect(Set(lines.map(\.text)).count == events.count)
+    }
+
+    @Test("Diagnostic endpoints, stable ties, allowlisting and redaction survive slicing")
+    func diagnosticSliceBoundaries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = DeviceLogStore(storageURL: directory.appendingPathComponent("logs/DeviceLog.sqlite"),
+                                   isProtectedDataAvailable: { true })
+        let window = DateInterval(start: Date(timeIntervalSince1970: 1_800_000_000), duration: 7 * 86_400)
+        let boundary = window.start.addingTimeInterval(LogFileWriter.sliceDuration)
+        func event(_ date: Date, _ count: Int) -> DiagnosticEvent {
+            DiagnosticEvent(timestamp: date, feature: "app", stage: "launch", outcome: "started", attempt: nil, count: count)
+        }
+        let events = [
+            event(window.end, 4), event(boundary, 3), event(window.start, 1), event(boundary, 2),
+            event(boundary, -1), event(window.start.addingTimeInterval(-0.001), 5), event(window.end.addingTimeInterval(0.001), 6)
+        ]
+        var stored = SensitiveValues()
+        stored.add("started", .apiSecret)
+        let export = LogExport(appLog: InMemoryLogSink(), deviceLogStore: store, pump: nil, cgm: nil,
+                               storedValues: stored, diagnosticEvents: { _ in events })
+        let files = try await export.writeLogs([.diagnostics], window: window, into: directory)
+        let text = try String(contentsOf: files[0], encoding: .utf8)
+        let header = try #require(text.components(separatedBy: "\n== Diagnostic Events ==").first)
+        let metadata = try #require(JSONSerialization.jsonObject(with: Data(header.utf8)) as? [String: Any])
+        #expect(metadata["eventCount"] as? Int == 4)
+        let counts = try text.split(separator: "\n").compactMap { line -> Int? in
+            guard let marker = line.range(of: " event ") else { return nil }
+            let json = try #require(JSONSerialization.jsonObject(with: Data(line[marker.upperBound...].utf8)) as? [String: Any])
+            #expect(json["outcome"] as? String == "<api-secret>")
+            return json["count"] as? Int
+        }
+        #expect(counts == [1, 3, 2, 4])
+        #expect(!text.contains("started"))
+    }
+
     @Test("Diagnostic sharing uses the same ZIP workflow with its own name") func diagnosticZip() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }

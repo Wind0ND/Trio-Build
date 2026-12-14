@@ -68,7 +68,7 @@ enum LogFileWriter {
     }
 
     // Sources may return their inclusive slice end; it belongs to the next slice
-    private static func contains(_ slice: DateInterval, _ date: Date, isLast: Bool) -> Bool {
+    static func contains(_ slice: DateInterval, _ date: Date, isLast: Bool) -> Bool {
         date >= slice.start && (date < slice.end || isLast && date == slice.end)
     }
 

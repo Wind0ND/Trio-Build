@@ -194,7 +194,7 @@ final class LogExport: Injectable {
     /// snapshot and no algorithm data; the only content is the allowlisted
     /// event stream plus schema/version/window metadata.
     private func writeDiagnosticLog(window: DateInterval, now: Date, into directory: URL) async throws -> URL {
-        let events = diagnosticEvents(window).filter(\.isValid)
+        let events = diagnosticEvents(window).filter { window.contains($0.timestamp) && $0.isValid }
         let header = try Self.diagnosticHeader(window: window, eventCount: events.count, exportedAt: now,
                                                earliestEvent: events.map(\.timestamp).min(), latestEvent: events.map(\.timestamp).max())
         let redactor = Redactor(exactValues: storedValues.values)
@@ -206,12 +206,18 @@ final class LogExport: Injectable {
             to: url,
             redactor: redactor,
             sectionTitle: "Diagnostic Events"
-        ) { _ in
-            events.map { event in
-                LogLine(date: event.timestamp, source: "event", text: event.jsonLine())
-            }
+        ) { slice in
+            Self.diagnosticLines(events, in: slice, isLast: slice.end >= window.end)
         }
         return url
+    }
+
+    // Use the writer's exact boundary rule before encoding, so each event is serialized just once.
+    static func diagnosticLines(_ events: [DiagnosticEvent], in slice: DateInterval, isLast: Bool) -> [LogLine] {
+        events.compactMap { event in
+            guard LogFileWriter.contains(slice, event.timestamp, isLast: isLast) else { return nil }
+            return LogLine(date: event.timestamp, source: "event", text: event.jsonLine())
+        }
     }
 
     private struct DiagnosticExportHeader: Encodable {
