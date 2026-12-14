@@ -7,6 +7,93 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Trio Alerts: GlucoseAlertCoordinator breach/retract") struct GlucoseAlertCoordinatorTests {
+    @Test("A sensor fault cannot fire or retract a level or rate alarm")
+    func ignoreSensorFaults() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let older: [GlucoseAlertCoordinator.AlertReading] = [
+            (now - 300, 140, false, 1), (now - 600, 120, false, 1), (now - 900, 100, false, 1)
+        ]
+        for fault: GlucoseAlertCoordinator.AlertReading in [(now, 38, false, 4), (now, 250, false, 3)] {
+            let input = GlucoseAlertCoordinator.readingInput([fault] + older, at: now)
+            #expect(input == nil)
+        }
+        let low = GlucoseAlertCoordinator.readingInput([(now, 39, false, 1)] + older, at: now)
+        #expect(low?.level == 39)
+        let stale = GlucoseAlertCoordinator.readingInput([(now - 721, 39, false, 1)], at: now)
+        #expect(stale == nil)
+    }
+
+    @Test("Manual values do not renew a sensor trend or supply its glucose limit")
+    func independentManualAndSensorClocks() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let trend: [GlucoseAlertCoordinator.AlertReading] = [
+            (now - 721, 140, false, 1), (now - 1021, 120, false, 2), (now - 1321, 100, false, 1)
+        ]
+        let valid = GlucoseAlertCoordinator.readingInput(trend, at: now - 721)
+        #expect(valid?.rate == 20)
+        #expect(valid?.evaluateRate == true)
+        let manual = GlucoseAlertCoordinator.readingInput([(now, 240, true, 0)] + trend, at: now)
+        #expect(manual?.level == 240)
+        #expect(manual?.evaluateRate == false)
+        #expect(manual?.rate == nil)
+        let interrupted = GlucoseAlertCoordinator.readingInput([
+            (now, 140, false, 2), (now - 300, 38, false, 4),
+            (now - 600, 100, false, 1), (now - 900, 80, false, 1)
+        ], at: now)
+        #expect(interrupted?.evaluateRate == false)
+        #expect(interrupted?.rate == nil)
+    }
+
+    @Test("The algorithm snapshot needs three usable readings in the same hour")
+    func algorithmGlucoseQuality() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        func sample(_ age: TimeInterval, _ noise: Int) -> BloodGlucose {
+            BloodGlucose(sgv: 140, date: 0, dateString: now - age, noise: noise)
+        }
+        let current = sample(0, 1)
+        let fault = sample(300, 3)
+        let older = sample(600, 2)
+        #expect(!BaseAPSManager.hasRequiredGlucose([current, fault, older], now: now))
+        #expect(!BaseAPSManager.hasRequiredGlucose([current, older, sample(3601, 1)], now: now))
+        #expect(BaseAPSManager.hasRequiredGlucose([current, older, sample(3600, 1)], now: now))
+        #expect(!BaseAPSManager.hasRequiredGlucose([sample(721, 1), sample(900, 1), sample(1200, 1)], now: now))
+        #expect(!BaseAPSManager.hasRequiredGlucose([sample(-301, 1), current, older], now: now))
+        // Raw-row validation remains mandatory before entering the explicit error branch.
+        #expect(BaseAPSManager.hasRequiredGlucose([fault, older], now: now))
+    }
+
+    @Test("A Libre calibration needs the original value of the latest accepted reading")
+    func rawCalibrationReference() throws {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let sample = BloodGlucose(sgv: 117, date: 0, dateString: now, unfiltered: 100, glucose: 117)
+        let reference = try #require(LibreCalibrationReference(sample))
+        let point = try #require(reference.point(meter: 110, matching: now, now: now))
+        #expect(point.x == 100)
+        #expect(point.y == 110)
+        #expect(reference.point(meter: 110, matching: now + 1, now: now) == nil)
+        #expect(reference.point(meter: 110, matching: now, now: now + 1201) == nil)
+        #expect(reference.point(meter: 110, matching: now, now: now - 1) == nil)
+        #expect(reference.point(meter: .nan, matching: now, now: now) == nil)
+        #expect(LibreCalibrationReference(BloodGlucose(sgv: 117, date: 0, dateString: now)) == nil)
+        var invalid = sample
+        invalid.noise = 3
+        #expect(LibreCalibrationReference(invalid) == nil)
+        invalid = sample
+        invalid.mbg = 117
+        #expect(LibreCalibrationReference(invalid) == nil)
+    }
+
+    @Test("Legacy zero-variance calibration retains one offset and never produces a NaN")
+    func calibrationFit() {
+        let first = Calibration(x: 100, y: 120)
+        let duplicate = BaseCalibrationService.coefficients([first, Calibration(x: 100, y: 130)])
+        #expect(duplicate.slope == 1)
+        #expect(duplicate.intercept == 20)
+        let normal = BaseCalibrationService.coefficients([first, Calibration(x: 120, y: 130)])
+        #expect(abs(normal.slope - 0.8) < 0.0001)
+        #expect(abs(normal.intercept - 37) < 0.0001)
+    }
+
     @Test("both current-low severities cap acknowledgement pauses at fifteen minutes", arguments: [GlucoseAlertType.low, .urgentLow])
     func currentLowPauseLimit(type: GlucoseAlertType) {
         let now = Date(timeIntervalSince1970: 100_000)

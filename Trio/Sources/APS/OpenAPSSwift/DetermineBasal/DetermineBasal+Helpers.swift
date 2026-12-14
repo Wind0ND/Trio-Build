@@ -230,7 +230,7 @@ extension DeterminationGenerator {
         targetGlucose: Decimal,
         minGlucose: Decimal,
         maxGlucose: Decimal,
-        noise: Int
+        glucoseStatus: GlucoseStatus
     ) -> (targets: AdjustedGlucoseTargets, threshold: Decimal) {
         var minGlucose = minGlucose
         var maxGlucose = maxGlucose
@@ -255,7 +255,7 @@ extension DeterminationGenerator {
         }
 
         // Raise target for noisy/CGM data
-        if noise >= 2 {
+        if glucoseStatus.noise >= 2 {
             let noisyCGMTargetMultiplier = max(1.1, profile.noisyCGMTargetMultiplier)
             minGlucose = min(200, minGlucose * noisyCGMTargetMultiplier).jsRounded()
             targetGlucose = min(200, targetGlucose * noisyCGMTargetMultiplier).jsRounded()

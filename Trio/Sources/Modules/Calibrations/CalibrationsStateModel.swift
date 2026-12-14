@@ -20,7 +20,6 @@ extension Calibrations {
         var units: GlucoseUnits = .mgdL
 
         let backgroundContext = CoreDataStack.shared.newTaskContext()
-        private let viewContext = CoreDataStack.shared.persistentContainer.viewContext
 
         override func subscribe() {
             units = settingsManager.settings.units
@@ -37,12 +36,14 @@ extension Calibrations {
             }
         }
 
-        /// - Returns: An array of NSManagedObjectIDs for glucose readings.
-        private func fetchGlucose() async throws -> [NSManagedObjectID] {
+        private func latestSensorDate() async throws -> Date? {
+            let recentSensor = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                NSPredicate.predicateFor20MinAgo, NSPredicate.cgmGlucose
+            ])
             let results = try await CoreDataStack.shared.fetchEntitiesAsync(
                 ofType: GlucoseStored.self,
                 onContext: backgroundContext,
-                predicate: glucoseStorage.activeReadings(matching: NSPredicate.predicateFor20MinAgo),
+                predicate: glucoseStorage.activeReadings(matching: recentSensor),
                 key: "date",
                 ascending: false,
                 fetchLimit: 1 /// We only need the last value
@@ -53,7 +54,9 @@ extension Calibrations {
                     throw CoreDataError.fetchError(function: #function, file: #file)
                 }
 
-                return glucoseResults.map(\.objectID)
+                guard let latest = glucoseResults.first, (latest.noise?.intValue ?? 0) < 3,
+                      latest.glucose > 0 else { return nil }
+                return latest.date
             }
         }
 
@@ -69,15 +72,9 @@ extension Calibrations {
                     glucose = newCalibration.asMgdL
                 }
 
-                let glucoseValuesIds = try await fetchGlucose()
-                let glucoseObjects: [GlucoseStored] = try await CoreDataStack.shared
-                    .getNSManagedObject(with: glucoseValuesIds, context: viewContext)
-
-                if let lastGlucose = glucoseObjects.first {
-                    let unfiltered = lastGlucose.glucose
-                    let calibration = Calibration(x: Double(unfiltered), y: Double(glucose))
-
-                    calibrationService.addCalibration(calibration)
+                if let latest = try await latestSensorDate(),
+                   calibrationService.addCalibration(meter: Double(glucose), matching: latest)
+                {
                     info(.cgm, "Calibration added: BG \(glucose) mg/dL")
                 } else {
                     debug(.cgm, "Calibration not added, no recent glucose")

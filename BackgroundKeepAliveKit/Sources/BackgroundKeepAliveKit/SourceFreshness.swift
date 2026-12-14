@@ -42,10 +42,15 @@ public final class KeepAliveSourceIdentity: @unchecked Sendable {
     private var value = ""
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
     public var id: String { lock.lock(); defer { lock.unlock() }; return value }
-    public func select(_ selection: String, replacing: Bool) {
+    public func select(_ selection: String, replacing: Bool, legacySelection: String? = nil) {
         lock.lock(); defer { lock.unlock() }
-        if !replacing, defaults.string(forKey: "hiro.freshness.selection") == selection,
-           let existing = defaults.string(forKey: "hiro.freshness.source") { value = existing; return }
+        if !replacing, let previous = defaults.string(forKey: "hiro.freshness.selection"),
+           previous == selection || previous == legacySelection,
+           let existing = defaults.string(forKey: "hiro.freshness.source") {
+            if previous != selection { defaults.set(selection, forKey: "hiro.freshness.selection") }
+            value = existing
+            return
+        }
         value = UUID().uuidString
         defaults.set(selection, forKey: "hiro.freshness.selection")
         defaults.set(value, forKey: "hiro.freshness.source")

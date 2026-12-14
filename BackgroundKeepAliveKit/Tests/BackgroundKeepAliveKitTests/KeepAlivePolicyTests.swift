@@ -3,6 +3,51 @@ import XCTest
 @testable import BackgroundKeepAliveKit
 
 final class KeepAlivePolicyTests: XCTestCase {
+    func testRelaunchAfterWarmupPreservesOriginalInterruptionDeadline() throws {
+        var first = KeepAlivePolicy()
+        first.beginMonitoring(at: now)
+        let warmup = DateInterval(start: now, duration: 420)
+        first.observeWarmup(warmup, now: now)
+        let encoded = try JSONEncoder().encode(XCTUnwrap(first.monitoringClock(sourceID: "aidex")))
+        let clock = try JSONDecoder().decode(KeepAlivePolicy.MonitoringClock.self, from: encoded)
+        for age: TimeInterval in [420, 720, 781] {
+            var restarted = KeepAlivePolicy()
+            restarted.restoreMonitoring(clock, sourceID: "aidex", now: now + age)
+            restarted.beginMonitoring(at: now + age)
+            restarted.observeWarmup(nil, now: now + age)
+            XCTAssertNil(restarted.latestSample)
+            XCTAssertEqual(restarted.interruptionDeadline, now + 780)
+            XCTAssertEqual(restarted.interruptionDue(at: now + age), age >= 780)
+            restarted.accept(now + 790, now: now + 790)
+            restarted.observeWarmup(nil, now: now + 790)
+            XCTAssertNil(restarted.monitoringClock(sourceID: "aidex"))
+            XCTAssertEqual(restarted.interruptionDeadline, now + 1150)
+        }
+    }
+
+    func testMonitoringClockDoesNotAssumeWarmupOnFaultReplacementOrClockRollback() {
+        var first = KeepAlivePolicy()
+        first.beginMonitoring(at: now)
+        let initialClock = first.monitoringClock(sourceID: "a")
+        var waiting = KeepAlivePolicy()
+        waiting.restoreMonitoring(initialClock, sourceID: "a", now: now + 300)
+        waiting.beginMonitoring(at: now + 300)
+        XCTAssertEqual(waiting.interruptionDeadline, now + 360)
+
+        first.observeWarmup(DateInterval(start: now, duration: 420), now: now)
+        let warmupClock = first.monitoringClock(sourceID: "a")
+        var fault = KeepAlivePolicy()
+        fault.restoreMonitoring(warmupClock, sourceID: "a", now: now + 400)
+        fault.observeWarmup(nil, now: now + 400)
+        XCTAssertTrue(fault.interruptionDue(at: now + 400))
+
+        var changed = KeepAlivePolicy()
+        changed.restoreMonitoring(warmupClock, sourceID: "b", now: now + 720)
+        XCTAssertNil(changed.interruptionDeadline)
+        changed.restoreMonitoring(warmupClock, sourceID: "a", now: now - 10)
+        XCTAssertNil(changed.interruptionDeadline)
+    }
+
     func testExpectedWarmupDoesNotManufactureGlucoseOrDelayRecovery() {
         for duration: TimeInterval in [7 * 60, 60 * 60, 120 * 60] {
             var policy = KeepAlivePolicy()

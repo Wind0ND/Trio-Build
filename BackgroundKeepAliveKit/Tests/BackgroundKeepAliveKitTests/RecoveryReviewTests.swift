@@ -3,6 +3,26 @@ import XCTest
 
 final class RecoveryReviewTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func testNativeSelectionMigratesInPlaceWithoutSharingAnotherSource() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = KeepAliveSourceIdentity(defaults: defaults)
+        original.select("xdrip/xdrip", replacing: false)
+        let firstID = original.id
+        let relaunched = KeepAliveSourceIdentity(defaults: defaults)
+        relaunched.select("xdrip/", replacing: false, legacySelection: "xdrip/xdrip")
+        XCTAssertEqual(relaunched.id, firstID)
+        let migrated = KeepAliveSourceIdentity(defaults: defaults)
+        migrated.select("xdrip/", replacing: false)
+        XCTAssertEqual(migrated.id, firstID)
+        migrated.select("nightscout/", replacing: false, legacySelection: "nightscout/nightscout")
+        XCTAssertNotEqual(migrated.id, firstID)
+        let secondID = migrated.id
+        migrated.select("nightscout/", replacing: true, legacySelection: "nightscout/nightscout")
+        XCTAssertNotEqual(migrated.id, secondID)
+    }
+
     func testSourceSwitchAndOldCallbacksCannotAdvanceFreshness() {
         var state = SourceFreshness()
         state.select("simulator")

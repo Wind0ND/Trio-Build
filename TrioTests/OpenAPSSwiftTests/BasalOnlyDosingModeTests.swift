@@ -6,6 +6,45 @@ import Testing
 #endif
 
 @Suite("Basal-only closed-loop mode") struct BasalOnlyDosingModeTests {
+    @Test("JS reference vectors for noise adjustment and the high-noise protection branch")
+    func algorithmNoisePropagation() throws {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let variables = TrioCustomOrefVariables(
+            average_total_data: 0, weightedAverage: 0, currentTDD: 0, past2hoursAverage: 0,
+            date: now, overridePercentage: 100, useOverride: false, duration: 0, unlimited: false,
+            overrideTarget: 0, smbIsOff: false, advancedSettings: false, isfAndCr: false, isf: false,
+            cr: false, smbIsScheduledOff: false, start: 0, end: 0, smbMinutes: 30, uamMinutes: 30
+        )
+        var profile = Profile()
+        profile.currentBasal = 1
+        profile.thresholdSetting = 60
+        let cases: [(Int, Decimal, Decimal, Decimal, Decimal)] = [
+            (1, 100, 1.3, 100, 70), (2, 100, 1.3, 130, 85), (2, 100, 1, 110, 75), (2, 180, 1.3, 200, 120)
+        ]
+        for (noise, target, multiplier, expected, threshold) in cases {
+            let reading = BloodGlucose(sgv: 140, date: 0, dateString: now, noise: noise)
+            let status = try #require(try DeterminationGenerator.getGlucoseStatus(glucoseReadings: [reading]))
+            profile.minBg = target
+            profile.maxBg = target
+            profile.noisyCGMTargetMultiplier = multiplier
+            let adjusted = DeterminationGenerator.adjustGlucoseTargets(
+                profile: profile, autosens: nil, trioCustomOrefVariables: variables, temptargetSet: false,
+                targetGlucose: target, minGlucose: target, maxGlucose: target, glucoseStatus: status
+            )
+            #expect(adjusted.targets.targetGlucose == expected)
+            #expect(adjusted.threshold == threshold)
+        }
+        let fault = BloodGlucose(sgv: 140, date: 0, dateString: now, noise: 3)
+        let status = try #require(try DeterminationGenerator.getGlucoseStatus(glucoseReadings: [fault]))
+        let protection = try DeterminationGenerator.handleTempBasalCases(
+            glucoseStatus: status, profile: profile,
+            currentTemp: TempBasal(duration: 20, rate: 2, temp: .absolute, timestamp: now),
+            currentTime: now, trioCustomOrefVariables: variables
+        )
+        #expect(protection?.rate == profile.currentBasal)
+        #expect(protection?.units == nil)
+    }
+
     @Test("Only Closed Loop uses pulses when the extended patch window is available")
     func extendedWindowOnlyChangesClosedSelection() {
         #expect(DosingMode.closed.effectiveForDevice(basalOnly: true, pulseAvailable: true) == .basalPulse)

@@ -61,6 +61,30 @@ struct KeepAlivePolicy {
     private var lastRefresh: Date?
     private var backgroundUptime: TimeInterval?
 
+    // Before the first accepted sample there is no sample snapshot to restore.
+    // Keep only the source-bound clock, never an invented reading or a delivery receipt.
+    struct MonitoringClock: Codable, Equatable {
+        let sourceID: String
+        let started: Date
+        let warmup: DateInterval?
+    }
+
+    func monitoringClock(sourceID: String?) -> MonitoringClock? {
+        guard let sourceID, let monitoringSince, latestSample == nil || warmup != nil else { return nil }
+        return MonitoringClock(sourceID: sourceID, started: monitoringSince, warmup: warmup)
+    }
+
+    mutating func restoreMonitoring(_ clock: MonitoringClock?, sourceID: String?, now: Date) {
+        guard monitoringSince == nil, let clock, clock.sourceID == sourceID, clock.started <= now else { return }
+        monitoringSince = clock.started
+        // Active warmup must still be confirmed by the driver. On normal expiry
+        // the driver no longer reports warmup; keep the original six-minute deadline.
+        if let window = clock.warmup, window.duration > 0, window.duration <= Self.maximumWarmup,
+           window.end <= now, window.end >= clock.started {
+            warmup = window
+        }
+    }
+
     mutating func beginMonitoring(at date: Date) {
         if monitoringSince == nil { monitoringSince = date }
     }

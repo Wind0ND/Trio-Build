@@ -75,6 +75,8 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     private let sensorStateLock = NSRecursiveLock()
 
     private var lifetime = Lifetime()
+    // Mutated on processQueue only. Completed one-shot requests must not live with the timer.
+    private var recoveryRequests = [UUID: AnyCancellable]()
     private let timer = DispatchTimer(timeInterval: 1.minutes.timeInterval)
     var cgmGlucoseSourceType: CGMType = .none
     var cgmGlucosePluginId: String = ""
@@ -119,39 +121,33 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     private func subscribe() {
         timer.publisher
             .receive(on: processQueue)
-            .flatMap { [self] _ -> AnyPublisher<SourceResult, Never> in
-                if let glucoseSource = self.glucoseSource {
-                    let owner = freshnessSourceID
-                    let revision = recoverySourceRevision
-                    return glucoseSource.fetch(self.timer).map { (glucose: $0, owner: owner, revision: revision) }.eraseToAnyPublisher()
-                } else {
-                    return Empty(completeImmediately: false).eraseToAnyPublisher()
+            .flatMap { [weak self] _ -> AnyPublisher<SourceResult, Never> in
+                guard let self else { return Empty<SourceResult, Never>().eraseToAnyPublisher() }
+                let (source, owner, revision) = self.sourceChangeLock.perform {
+                    (self.glucoseSource, self.freshnessSourceID, self.recoverySourceRevision)
                 }
+                guard let source else { return Empty<SourceResult, Never>().eraseToAnyPublisher() }
+                return source.fetch(self.timer)
+                    .map { (glucose: $0, owner: owner, revision: revision) }
+                    .eraseToAnyPublisher()
             }
-            .sink { result in
-                let glucose = result.glucose
-                debug(.cgm, "Glucose source returned \(glucose.count) readings")
-                Publishers.CombineLatest(
-                    Just(glucose),
-                    Just(self.glucoseStorage.syncDate())
-                )
-                .eraseToAnyPublisher()
-                .sink { newGlucose, syncDate in
-                    self.glucoseStoreAndHeartLock.wait()
-                    Task {
-                        do {
-                            try await self.glucoseStoreAndHeartDecision(
-                                syncDate: syncDate,
-                                glucose: newGlucose,
-                                isAuthorized: { self.recoverySourceRevision == result.revision }, sourceID: result.owner
-                            )
-                        } catch {
-                            warning(.cgm, "Storing glucose failed", error: error)
-                        }
-                        self.glucoseStoreAndHeartLock.signal()
+            .receive(on: processQueue)
+            .sink { [weak self] result in
+                guard let self, self.recoverySourceRevision == result.revision else { return }
+                debug(.cgm, "Glucose source returned \(result.glucose.count) readings")
+                self.glucoseStoreAndHeartLock.wait()
+                let syncDate = self.glucoseStorage.syncDate()
+                Task {
+                    defer { self.glucoseStoreAndHeartLock.signal() }
+                    do {
+                        try await self.glucoseStoreAndHeartDecision(
+                            syncDate: syncDate, glucose: result.glucose,
+                            isAuthorized: { self.recoverySourceRevision == result.revision }, sourceID: result.owner
+                        )
+                    } catch {
+                        warning(.cgm, "Storing glucose failed", error: error)
                     }
                 }
-                .store(in: &self.lifetime)
             }
             .store(in: &lifetime)
         timer.fire()
@@ -173,12 +169,15 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         }
         processQueue.async { [weak self] in
             guard let self, current(), let source = self.glucoseSource else { completion(false); return }
-            source.fetch(nil)
+            let token = UUID()
+            self.recoveryRequests[token] = source.fetch(nil)
                 .prefix(1)
                 .timeout(15, scheduler: self.processQueue)
                 .replaceEmpty(with: [])
                 .receive(on: self.processQueue)
-                .sink { glucose in
+                .sink(receiveCompletion: { [weak self] _ in
+                    self?.recoveryRequests[token] = nil
+                }, receiveValue: { glucose in
                     self.glucoseStoreAndHeartLock.wait()
                     let syncDate = self.glucoseStorage.syncDate()
                     Task {
@@ -192,8 +191,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
                             completion(false)
                         }
                     }
-                }
-                .store(in: &self.lifetime)
+                })
         }
     }
 
@@ -337,7 +335,12 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         let replacing = KeepAliveSourceIdentity.isReplacement(
             current: cgmManager.map { $0 as AnyObject }, proposed: newManager.map { $0 as AnyObject }
         )
-        freshnessIdentity.select(cgmGlucoseSourceType.rawValue + "/" + cgmGlucosePluginId, replacing: replacing)
+        let type = cgmGlucoseSourceType.rawValue
+        // Native selections historically passed their type as the plug-in ID on
+        // onboarding and an empty string on relaunch. Preserve either existing epoch.
+        let native = cgmGlucoseSourceType != .plugin
+        freshnessIdentity.select(type + "/" + (native ? "" : cgmGlucosePluginId), replacing: replacing,
+                                 legacySelection: native ? type + "/" + type : nil)
         // if changed, remove all calibrations
         if self.cgmGlucoseSourceType != cgmGlucoseSourceType || self.cgmGlucosePluginId != cgmGlucosePluginId {
             info(
@@ -445,7 +448,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         guard !fresh.isEmpty, isAuthorized() else { return storedBackfill.contains(where: Self.isValidStoredSample) }
         let stored = try await glucoseStorage.storeGlucose(fresh)
         guard !stored.isEmpty, isAuthorized() else { return storedBackfill.contains(where: Self.isValidStoredSample) }
-        reportAcceptedSamples(stored, sourceID: sourceID)
+        reportAcceptedSamples(stored, sourceID: sourceID, fresh: true)
         if settingsManager.settings.smoothGlucose {
             let context = CoreDataStack.shared.newTaskContext()
             context.name = "exponentialSmoothingGlucose"
@@ -470,16 +473,19 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         glucoseSource?.sourceInfo()
     }
 
-    private func reportAcceptedSamples(_ samples: [BloodGlucose], sourceID: String?) {
+    private func reportAcceptedSamples(_ samples: [BloodGlucose], sourceID: String?, fresh: Bool = false) {
         sourceChangeLock.lock()
         defer { sourceChangeLock.unlock() }
-        guard let sourceID, sourceID == freshnessSourceID,
-              let date = samples.filter(Self.isValidStoredSample)
-                .map(\.dateString).max() else { return }
-        if let manager = cgmManager as? HiroAiDEXCGMManager {
-            manager.recordAcceptedReadings(at: Set(samples.filter(Self.isValidStoredSample).map(\.dateString)))
+        guard let sourceID, sourceID == freshnessSourceID else { return }
+        let valid = samples.filter(Self.isValidStoredSample)
+        guard let latest = valid.max(by: { $0.dateString < $1.dateString }) else { return }
+        if fresh, cgmGlucoseSourceType == .plugin, cgmGlucosePluginId.contains("Libre") {
+            calibrationService.recordLibreSample(latest)
         }
-        BackgroundKeepAlive.reportStoredSample(at: date, sourceID: sourceID)
+        if let manager = cgmManager as? HiroAiDEXCGMManager {
+            manager.recordAcceptedReadings(at: Set(valid.map(\.dateString)))
+        }
+        BackgroundKeepAlive.reportStoredSample(at: latest.dateString, sourceID: sourceID)
     }
 
     private func overcalibrate(entries: [BloodGlucose]) -> [BloodGlucose] {

@@ -63,16 +63,17 @@ final class HiroRapidGlucoseAlarms {
     func consume(_ readings: [BloodGlucose], source: String, units: GlucoseUnits,
                  expectedInterval: TimeInterval?, now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
-        guard let latest = readings.filter({
-            $0.mbg == nil && !$0.isSimulated && ($0.noise ?? 0) < 3 && ($0.glucose ?? $0.sgv ?? 0) > 0
-        }).max(by: { $0.dateString < $1.dateString }) else { return }
+        // A fault at the head of a batch must not replay an older backfill point.
+        guard let latest = readings.lazy.filter({ $0.mbg == nil && !$0.isSimulated })
+            .max(by: { $0.dateString < $1.dateString }),
+            (latest.noise ?? 0) < 3, let glucose = latest.glucose ?? latest.sgv, glucose > 0 else { return }
         let sessionStart = latest.sessionStartDate ?? latest.activationDate
         let sessionOwner = source + "|" + (sessionStart.map { String($0.timeIntervalSince1970) } ?? "unknown")
             + "|" + (latest.transmitterID ?? "unknown")
         // Legacy remote sources may have no manager cadence; use their observed elapsed time.
         let observedInterval = policy.lastProcessedAt.map { latest.dateString.timeIntervalSince($0) } ?? 60
         let cadence = expectedInterval ?? max(45, min(300, observedInterval))
-        guard let update = policy.ingest(.init(date: latest.dateString, mgDL: Double(latest.glucose ?? latest.sgv!)),
+        guard let update = policy.ingest(.init(date: latest.dateString, mgDL: Double(glucose)),
             source: sessionOwner, now: now, expectedInterval: cadence,
             riseThreshold: HiroRapidGlucosePreferences.threshold(.rise, defaults: defaults) * 18,
             fallThreshold: HiroRapidGlucosePreferences.threshold(.fall, defaults: defaults) * 18,

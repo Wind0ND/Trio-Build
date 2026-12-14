@@ -97,6 +97,29 @@ import Testing
         #expect(issued == [HiroRapidGlucosePreferences.identifier(.rise), HiroRapidGlucosePreferences.identifier(.fall)])
     }
 
+    @Test("A batch ending in a sensor fault neither replays an old rise nor retracts a live alarm")
+    func faultAtBatchHead() {
+        let (defaults, suite) = fixtureDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var issued = 0
+        var retracted = 0
+        let alarms = HiroRapidGlucoseAlarms(defaults: defaults, issue: { _ in issued += 1 }, retract: { _ in retracted += 1 })
+        for (i, value) in [122, 124, 130].enumerated() {
+            let point = sample(value, Double(i) * 60)
+            alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
+        }
+        var fault = sample(38, 181)
+        fault.noise = 4
+        alarms.consume([fault, sample(135, 180)], source: "a", units: .mmolL, expectedInterval: 60, now: fault.dateString)
+        #expect(issued == 0)
+        alarms.consume([sample(135, 180)], source: "a", units: .mmolL, expectedInterval: 60, now: fault.dateString)
+        #expect(issued == 1)
+        var noisy = sample(150, 241)
+        noisy.noise = 3
+        alarms.consume([sample(110, 240), noisy], source: "a", units: .mmolL, expectedInterval: 60, now: noisy.dateString)
+        #expect(retracted == 0)
+    }
+
     @Test("a backfill batch cannot manufacture three minutes of live evidence") func batch() {
         let (defaults, suite) = fixtureDefaults(); defer { defaults.removePersistentDomain(forName: suite) }
         var issued = 0

@@ -199,6 +199,25 @@ final class GlucoseAlertCoordinator: Injectable {
 
     // MARK: - Reading-based evaluation
 
+    typealias AlertReading = (date: Date, glucose: Decimal, isManual: Bool, noise: Int)
+
+    /// A fault marker is evidence of an unavailable reading, never evidence of
+    /// either a threshold breach or a recovery. Do not replay the earlier value.
+    static func readingInput(_ readings: [AlertReading], at now: Date)
+        -> (level: Decimal, evaluateRate: Bool, rate: Decimal?)?
+    {
+        guard let latest = readings.first,
+              (0 ... readingFreshnessWindow).contains(now.timeIntervalSince(latest.date)),
+              latest.noise < 3, latest.glucose > 0 else { return nil }
+        // A fingerstick can inform level alarms, but cannot renew, cancel or
+        // supply a glucose limit for a trend from a different measurement.
+        guard !latest.isManual else { return (latest.glucose, false, nil) }
+        let sensor = readings.filter { !$0.isManual && latest.date.timeIntervalSince($0.date) <= rateWindow }
+        let contiguous = sensor.prefix { $0.noise < 3 && $0.glucose > 0 }
+        let rate = rateMgDLPer5Minutes(readings: contiguous.map { (date: $0.date, glucose: $0.glucose) })
+        return (latest.glucose, rate != nil || contiguous.count == sensor.count, rate)
+    }
+
     /// Two-stage: async-fetch the latest value (Core Data perform), then hop
     /// onto `evaluationQueue` to mutate `firingAlertIDs` safely.
     private func evaluateGlucoseAlarms() async {
@@ -208,19 +227,15 @@ final class GlucoseAlertCoordinator: Injectable {
             return
         }
         let readings = await fetchRecentReadings()
-        guard let latest = readings.first,
-              Date().timeIntervalSince(latest.date) <= Self.readingFreshnessWindow
-        else { return }
-        let rate = Self.rateMgDLPer5Minutes(
-            readings: readings.filter { !$0.isManual }.map { (date: $0.date, glucose: $0.glucose) }
-        )
+        let now = Date()
+        guard let input = Self.readingInput(readings, at: now) else { return }
         let snapshot = alertsSnapshot
         let configuration = configurationSnapshot
-        let now = Date()
         evaluationQueue.async { [weak self] in
             self?.applyReadingBasedEvaluation(
-                latestValue: latest.glucose,
-                rateMgDLPer5Minutes: rate,
+                latestValue: input.level,
+                evaluateRate: input.evaluateRate,
+                rateMgDLPer5Minutes: input.rate,
                 snapshot: snapshot,
                 configuration: configuration,
                 now: now
@@ -230,6 +245,7 @@ final class GlucoseAlertCoordinator: Injectable {
 
     private func applyReadingBasedEvaluation(
         latestValue: Decimal,
+        evaluateRate: Bool,
         rateMgDLPer5Minutes: Decimal?,
         snapshot: [GlucoseAlert],
         configuration: GlucoseAlertConfiguration,
@@ -247,6 +263,7 @@ final class GlucoseAlertCoordinator: Injectable {
         var lowFiring = false
         var highFiring = false
         for alarm in sorted where alarm.type.isReadingDriven {
+            if alarm.type.isRateDriven && !evaluateRate { continue }
             if alarm.type == .low, urgentLowFiring {
                 retractIfFiring(alarm)
                 continue
@@ -553,7 +570,7 @@ final class GlucoseAlertCoordinator: Injectable {
     /// the caller's thread, never lets a `GlucoseStored` managed object cross
     /// queue boundaries (would otherwise trip
     /// `_PFAssertSafeMultiThreadedAccess_impl`).
-    private func fetchRecentReadings() async -> [(date: Date, glucose: Decimal, isManual: Bool)] {
+    private func fetchRecentReadings() async -> [AlertReading] {
         let cutoff = Date().addingTimeInterval(-(Self.readingFreshnessWindow + Self.rateWindow))
         let predicate = NSPredicate(format: "date >= %@", cutoff as NSDate)
         let context = CoreDataStack.shared.newTaskContext()
@@ -569,7 +586,8 @@ final class GlucoseAlertCoordinator: Injectable {
             return await context.perform {
                 ((results as? [GlucoseStored]) ?? []).compactMap { reading in
                     guard let date = reading.date else { return nil }
-                    return (date: date, glucose: Decimal(reading.glucose), isManual: reading.isManual)
+                    return (date: date, glucose: Decimal(reading.glucose), isManual: reading.isManual,
+                            noise: reading.noise?.intValue ?? 0)
                 }
             }
         } catch {

@@ -230,7 +230,7 @@ enum DeterminationGenerator {
             targetGlucose: profile.minBg ?? 100,
             minGlucose: profile.minBg ?? 70, // TODO: can we force unwrap?
             maxGlucose: profile.maxBg ?? 180,
-            noise: 1
+            glucoseStatus: glucoseStatus
         )
 
         let glucoseImpactSeries = buildGlucoseImpactSeries(iobDataSeries: iobData, sensitivity: adjustedSensitivity)

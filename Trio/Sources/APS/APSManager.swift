@@ -862,6 +862,17 @@ final class BaseAPSManager: APSManager, Injectable {
         ])
     }
 
+    /// Historical noise is absent from the algorithm snapshot. A current fault marker
+    /// still needs the algorithm's explicit protection path after the original raw-row checks.
+    static func hasRequiredGlucose(_ readings: [BloodGlucose], now: Date) -> Bool {
+        guard let latest = readings.first,
+              (-300.0 ... 720.0).contains(now.timeIntervalSince(latest.dateString)) else { return false }
+        if (latest.noise ?? 0) >= 3 || latest.isSensorError { return true }
+        return readings.lazy.filter {
+            ($0.noise ?? 0) < 3 && (-300.0 ... 3600.0).contains(now.timeIntervalSince($0.dateString))
+        }.prefix(3).count == 3
+    }
+
     private func calculateDetermination(for mode: DosingMode, simulatedPump: Bool,
                                         automaticBolusAllowed: Bool) async throws -> NSManagedObjectID {
         try await calculateAndStoreTDD()
@@ -924,13 +935,14 @@ final class BaseAPSManager: APSManager, Injectable {
                 shouldSmoothGlucose: settingsManager.settings.smoothGlucose,
                 automaticBolusAllowed: automaticBolusAllowed,
                 lastBasalPulseAt: (pumpManager as? MedtrumPumpManager)?.lastBasalPulseAt,
-                clock: now
+                clock: now,
+                validateGlucose: { readings in
+                    guard isValidGlucoseData, Self.hasRequiredGlucose(readings, now: Date()) else {
+                        throw APSError.glucoseError(message: "Glucose validation failed")
+                    }
+                }
             )
             iobFileDidUpdate.send(())
-
-            guard isValidGlucoseData else {
-                throw APSError.glucoseError(message: "Glucose validation failed")
-            }
 
             guard let storedID else { throw APSError.apsError(message: "Determination was not saved") }
             info(

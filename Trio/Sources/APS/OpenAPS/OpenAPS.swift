@@ -228,7 +228,8 @@ final class OpenAPS {
         simulatedCarbsAmount: Decimal? = nil,
         simulatedBolusAmount: Decimal? = nil,
         simulatedCarbsDate: Date? = nil,
-        simulation: Bool = false
+        simulation: Bool = false,
+        validateGlucose: (([BloodGlucose]) throws -> Void)? = nil
     ) async throws -> (determination: Determination, storedID: NSManagedObjectID?) {
         let context = newContext("determineBasal")
 
@@ -320,6 +321,9 @@ final class OpenAPS {
             preferences.useNewFormula = false
             preferences.sigmoid = false
         }
+
+        // Validate the exact snapshot after IOB refresh, before generating or caching a suggestion.
+        try validateGlucose?(glucose)
 
         // Determine basal
         let orefDetermination = try determineBasal(

@@ -49,6 +49,21 @@ public final class BackgroundKeepAlive: ObservableObject {
     private let audio = KeepAliveAudio()
     private let defaults = UserDefaults.standard
     private var policy = KeepAlivePolicy()
+    private let clockKey = "backgroundKeepAlive.monitoringClock"
+    private lazy var savedClock: KeepAlivePolicy.MonitoringClock? = defaults.data(forKey: clockKey).flatMap {
+        try? JSONDecoder().decode(KeepAlivePolicy.MonitoringClock.self, from: $0)
+    }
+
+    private func saveClock(_ clock: KeepAlivePolicy.MonitoringClock?) {
+        guard savedClock != clock else { return }
+        if let clock {
+            guard let data = try? JSONEncoder().encode(clock) else { return }
+            defaults.set(data, forKey: clockKey)
+        } else {
+            defaults.removeObject(forKey: clockKey)
+        }
+        savedClock = clock
+    }
     private var hasSource: (() -> Bool)?
     private var latestStoredSample: (() -> Date?)?
     private var sourceIdentifier: (() -> String?)?
@@ -226,6 +241,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         guard configuration.mode != .off, hasSource() else {
             status = configuration.mode == .off ? .disabled : .noSource
             policy.endMonitoring()
+            saveClock(nil)
             periodicConfiguration = nil
             clearReminder()
             stopAudio(.stopped)
@@ -238,8 +254,10 @@ public final class BackgroundKeepAlive: ObservableObject {
         let now = Date()
         // A storage callback can still be queued on the main actor. Read the accepted store before scheduling.
         if let accepted = acceptedSample(now: now) { policy.accept(accepted, now: now) }
+        policy.restoreMonitoring(savedClock, sourceID: currentSourceID, now: now)
         policy.beginMonitoring(at: now)
         policy.observeWarmup(warmup, now: now)
+        saveClock(policy.monitoringClock(sourceID: currentSourceID))
         let oldAcknowledgement = defaults.object(forKey: Self.acknowledgedDeadlineKey) as? Date
         if KeepAliveReminderPolicy.acknowledgementAfterSample(oldAcknowledgement, sample: policy.latestSample, now: now) == nil {
             defaults.removeObject(forKey: Self.acknowledgedDeadlineKey)
@@ -332,6 +350,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         if currentSourceID != selected || policy.latestSample.map({ $0 > now }) == true {
             currentSourceID = selected
             policy.endMonitoring()
+            saveClock(nil)
             clearReminder()
             endOutage()
             defaults.set(selected, forKey: "backgroundKeepAlive.sourceID")
