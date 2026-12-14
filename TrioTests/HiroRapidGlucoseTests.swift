@@ -6,9 +6,9 @@ import Testing
 
 @MainActor @Suite("rapid glucose and private recent alert integration") struct HiroRapidGlucoseTests {
     let origin = Date(timeIntervalSince1970: 100_000)
-    func sample(_ mgDL: Int, _ seconds: Double) -> BloodGlucose {
+    func sample(_ mgDL: Int, _ seconds: Double, noise: Int? = nil) -> BloodGlucose {
         let date = origin.addingTimeInterval(seconds)
-        return BloodGlucose(sgv: mgDL, date: Decimal(date.timeIntervalSince1970 * 1000), dateString: date, glucose: mgDL)
+        return BloodGlucose(sgv: mgDL, date: Decimal(date.timeIntervalSince1970 * 1000), dateString: date, noise: noise, glucose: mgDL)
     }
     func fixtureDefaults() -> (UserDefaults, String) {
         let suite = "rapid-integration." + UUID().uuidString
@@ -108,14 +108,12 @@ import Testing
             let point = sample(value, Double(i) * 60)
             alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
         }
-        var fault = sample(38, 181)
-        fault.noise = 4
+        let fault = sample(38, 181, noise: 4)
         alarms.consume([fault, sample(135, 180)], source: "a", units: .mmolL, expectedInterval: 60, now: fault.dateString)
         #expect(issued == 0)
         alarms.consume([sample(135, 180)], source: "a", units: .mmolL, expectedInterval: 60, now: fault.dateString)
         #expect(issued == 1)
-        var noisy = sample(150, 241)
-        noisy.noise = 3
+        let noisy = sample(150, 241, noise: 3)
         alarms.consume([sample(110, 240), noisy], source: "a", units: .mmolL, expectedInterval: 60, now: noisy.dateString)
         #expect(retracted == 0)
     }

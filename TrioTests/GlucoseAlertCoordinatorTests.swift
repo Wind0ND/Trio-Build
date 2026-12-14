@@ -75,12 +75,10 @@ import UserNotifications
         #expect(reference.point(meter: 110, matching: now, now: now - 1) == nil)
         #expect(reference.point(meter: .nan, matching: now, now: now) == nil)
         #expect(LibreCalibrationReference(BloodGlucose(sgv: 117, date: 0, dateString: now)) == nil)
-        var invalid = sample
-        invalid.noise = 3
-        #expect(LibreCalibrationReference(invalid) == nil)
-        invalid = sample
-        invalid.mbg = 117
-        #expect(LibreCalibrationReference(invalid) == nil)
+        let noisy = BloodGlucose(sgv: 117, date: 0, dateString: now, unfiltered: 100, noise: 3, glucose: 117)
+        let manual = BloodGlucose(sgv: 117, mbg: 117, date: 0, dateString: now, unfiltered: 100, glucose: 117)
+        #expect(LibreCalibrationReference(noisy) == nil)
+        #expect(LibreCalibrationReference(manual) == nil)
     }
 
     @Test("Legacy zero-variance calibration retains one offset and never produces a NaN")
