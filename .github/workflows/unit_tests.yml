@@ -13,13 +13,13 @@ on:
       scope:
         type: choice
         default: all
-        options: [all, app, cgm, hiro]
+        options: [all, app, cgm, hiro, watch]
 
 jobs:
   algorithm-package:
     name: Algorithm Package (swift test)
     runs-on: ${{ inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
-    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro' && inputs.scope != 'watch'
 
     steps:
       - name: Select Xcode version
@@ -83,7 +83,7 @@ jobs:
   test:
     name: Run Unit Tests
     runs-on: ${{ (inputs.scope == 'cgm' || inputs.scope == 'hiro') && 'macos-15-intel' || inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
-    if: github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch'
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'watch'
 
     env:
       DESTINATION: ${{ inputs.runner == 'release' && 'platform=iOS Simulator,name=iPhone 17,OS=latest' || 'platform=iOS Simulator,name=iPhone 17,OS=26.2' }}
@@ -422,3 +422,40 @@ jobs:
             echo "- DerivedData size (post-trim): \`${dd_size}\`"
             echo "- CompilationCache.noindex size: \`${cc_size}\` (grows across runs as the Xcode 26 cache warms up)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  watch:
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'watch'
+    name: Watch App simulator tests
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Test the watchOS target on the release toolchain
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+          python3 scripts/apply_zh_hans.py
+          if ! xcrun simctl list runtimes available | grep 'watchOS' >/dev/null; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+          watch_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next((d["udid"] for os in sorted(devices, reverse=True) if "watchOS" in os for d in devices[os]), ""))')
+          if [[ -z "$watch_id" ]]; then
+            runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "watchOS" in r["identifier"]][-1])')
+            model=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print([m["identifier"] for m in json.load(sys.stdin)["devicetypes"] if "Apple Watch Series 10" in m["name"]][-1])')
+            watch_id=$(xcrun simctl create "hiro watch" "$model" "$runtime")
+          fi
+          xcodebuild test -workspace Trio.xcworkspace -scheme 'Trio Watch AppTests' \
+            -destination "platform=watchOS Simulator,id=$watch_id" \
+            -resultBundlePath "$RUNNER_TEMP/watch-tests.xcresult" -parallel-testing-enabled NO \
+            -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation -skipMacroValidation \
+            -quiet CODE_SIGN_IDENTITY='-' CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM='' PROVISIONING_PROFILE_SPECIFIER=''
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/watch-tests.xcresult" > watch-summary.json
+          python3 -c 'import json; s=json.load(open("watch-summary.json")); print(s); assert s["passedTests"] > 0 and s["failedTests"] == 0'
