@@ -576,6 +576,19 @@ import Testing
         #expect(rows.allSatisfy { $0.isUploadedToNS == true })
     }
 
+    @Test("Different remote IDs at the same instant are separate meals, a replay is not")
+    func distinctRemoteIDs() async throws {
+        let date = Date().addingTimeInterval(-600)
+        let meals = ["000000000000000000000001", "000000000000000000000002"].map { id in
+            CarbsEntry(id: id, createdAt: date, actualDate: date, carbs: 20, fat: 0, protein: 0,
+                       note: nil, enteredBy: "Remote", isFPU: false, fpuID: nil)
+        }
+        try await storage.storeCarbs(meals + [meals[0]], areFetchedFromRemote: true)
+        try await storage.storeCarbs(meals, areFetchedFromRemote: true)
+        let rows = try await allStoredRows()
+        #expect(rows.count == 2)
+    }
+
     @Test("Storage failure rolls back the root and delayed equivalents and reaches the caller")
     func failedMealCommit() async throws {
         let context = try #require(testContext)

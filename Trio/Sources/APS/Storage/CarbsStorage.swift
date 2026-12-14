@@ -69,7 +69,7 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
         var entriesToStore = entries
 
         if areFetchedFromRemote {
-            entriesToStore = try await filterRemoteEntries(entries: entriesToStore)
+            entriesToStore = try await filterRemoteEntries(entries: entriesToStore, site: nightscoutSiteURL)
         }
 
         guard !entriesToStore.isEmpty else { return }
@@ -99,10 +99,10 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
         updateSubject.send(())
     }
 
-    private func filterRemoteEntries(entries: [CarbsEntry]) async throws -> [CarbsEntry] {
+    private func filterRemoteEntries(entries: [CarbsEntry], site: String?) async throws -> [CarbsEntry] {
         let context = makeContext()
         context.name = "filterRemoteEntries"
-        // Fetch only the date property from Core Data
+        // Resolve known remote IDs without passing managed objects between queues.
         guard let existing24hCarbEntries = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: CarbEntryStored.self,
             onContext: context,
@@ -110,15 +110,38 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
             key: "date",
             ascending: false,
             batchSize: 50,
-            propertiesToFetch: ["date", "objectID"]
+            propertiesToFetch: ["date", "id"]
         ) as? [[String: Any]] else {
-            return entries
+            throw CoreDataError.fetchError(function: #function, file: #file)
         }
 
-        // Extract dates into a set for efficient lookup
-        // Since we are not dealing with NSManagedObjects directly it is safe to pass properties between threads
-        var timestamps = Set(existing24hCarbEntries.compactMap { $0["date"] as? Date })
-        return entries.filter { timestamps.insert($0.actualDate ?? $0.createdAt).inserted }
+        // Preserve distinct server records sharing a timestamp. For unmapped local rows
+        // and old peers without an ID, keep the original conservative timestamp guard.
+        let cache = site == nil ? nil : NightscoutObjectIdStore.shared.snapshot()
+        let sameSite = cache?.siteURL == NightscoutObjectIdCache.normalizedSiteURL(site)
+        var mapped = Set<String>()
+        var allDates = Set<Date>()
+        var unmappedDates = Set<Date>()
+        for row in existing24hCarbEntries {
+            guard let date = row["date"] as? Date else { continue }
+            allDates.insert(date)
+            if sameSite, let local = row["id"] as? UUID, let id = cache?.objectId(forLocalId: local.uuidString) {
+                mapped.insert(id.lowercased())
+            } else {
+                unmappedDates.insert(date)
+            }
+        }
+        return entries.filter { entry in
+            let date = entry.actualDate ?? entry.createdAt
+            guard let id = NightscoutObjectId(entry.id)?.value else {
+                guard allDates.insert(date).inserted else { return false }
+                unmappedDates.insert(date)
+                return true
+            }
+            guard !unmappedDates.contains(date), mapped.insert(id).inserted else { return false }
+            allDates.insert(date)
+            return true
+        }
     }
 
     /**
