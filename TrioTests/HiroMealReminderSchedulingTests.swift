@@ -8,6 +8,19 @@ import Testing
 @testable import Trio
 
 @Suite("Hiro meal reminder scheduling", .serialized) struct HiroMealReminderSchedulingTests {
+    @Test("Only a confirmed cancellation can retire the matching bolus reminder")
+    func cancellationOwnership() {
+        let original = PendingMealTimeReminder(fireDate: Date(), carbs: 30, bolusAmount: 1, alarmID: UUID())
+        var replacement = original
+        replacement.alarmID = UUID()
+        #expect(!original.canRetire(afterConfirmedCancellation: false, current: original))
+        #expect(!original.canRetire(afterConfirmedCancellation: true, current: replacement))
+        #expect(!original.canRetire(afterConfirmedCancellation: true, current: nil))
+        #expect(original.canRetire(afterConfirmedCancellation: true, current: original))
+        replacement.bolusAmount = 0
+        #expect(!replacement.canRetire(afterConfirmedCancellation: true, current: replacement))
+    }
+
     @MainActor private final class Gate {
         var continuation: CheckedContinuation<Void, Never>?
         var created: [UUID] = []

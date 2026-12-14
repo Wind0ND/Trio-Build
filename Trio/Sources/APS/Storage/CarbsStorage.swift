@@ -53,7 +53,14 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
 
     private let makeContext: () -> NSManagedObjectContext
 
-    init(resolver: Resolver, contextProvider: (() -> NSManagedObjectContext)? = nil) {
+    private let commit: (NSManagedObjectContext) throws -> Void
+
+    init(
+        resolver: Resolver,
+        commit: @escaping (NSManagedObjectContext) throws -> Void = { try $0.save() },
+        contextProvider: (() -> NSManagedObjectContext)? = nil
+    ) {
+        self.commit = commit
         makeContext = contextProvider ?? { CoreDataStack.shared.newTaskContext() }
         injectServices(resolver)
     }
@@ -65,38 +72,31 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
             entriesToStore = try await filterRemoteEntries(entries: entriesToStore)
         }
 
-        // Check for FPU-only entries (fat/protein without carbs)
-        let fpuOnlyEntries = entriesToStore.filter { entry in
-            entry.carbs == 0 && (entry.fat ?? 0 > 0 || entry.protein ?? 0 > 0)
+        guard !entriesToStore.isEmpty else { return }
+        // Each root and its delayed rows form a single meal. Never publish IDs or success
+        // until the entire batch has been committed, including the zero-carb roots.
+        let meals = entriesToStore.map { ($0, processFPU($0)) }
+        let context = makeContext()
+        context.name = "storeCarbs"
+        let mappings = try await context.perform { () throws -> [(String, String)] in
+            var pending: [(String, String)] = []
+            do {
+                for (entry, equivalents) in meals {
+                    let root = self.insertMeal(entry, equivalents: equivalents, into: context, remote: areFetchedFromRemote)
+                    if areFetchedFromRemote, let objectID = entry.id {
+                        let ids = [root.id?.uuidString, root.fpuID?.uuidString].compactMap { $0 } + equivalents.compactMap(\.id)
+                        pending.append(contentsOf: ids.map { ($0, objectID) })
+                    }
+                }
+                try self.commit(context)
+                return pending
+            } catch {
+                context.rollback()
+                throw error
+            }
         }
-
-        // Create additional Carb (non-FPU) entries with fat/protein amounts and carbs == 0
-        for entry in fpuOnlyEntries {
-            let additionalEntry = CarbsEntry(
-                id: entry.id,
-                createdAt: entry.createdAt,
-                actualDate: entry.actualDate,
-                carbs: Decimal(0),
-                fat: entry.fat,
-                protein: entry.protein,
-                note: entry.note,
-                enteredBy: entry.enteredBy,
-                isFPU: false, // it should be a Carb entry
-                fpuID: entry.fpuID
-            )
-            entriesToStore.append(additionalEntry)
-        }
-
-        await saveCarbsToCoreData(
-            entries: entriesToStore,
-            areFetchedFromRemote: areFetchedFromRemote,
-            nightscoutSiteURL: nightscoutSiteURL
-        )
-        await saveCarbEquivalents(
-            entries: entriesToStore,
-            areFetchedFromRemote: areFetchedFromRemote,
-            nightscoutSiteURL: nightscoutSiteURL
-        )
+        if !mappings.isEmpty { NightscoutObjectIdStore.shared.record(mappings, fromSite: nightscoutSiteURL) }
+        updateSubject.send(())
     }
 
     private func filterRemoteEntries(entries: [CarbsEntry]) async throws -> [CarbsEntry] {
@@ -117,16 +117,8 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
 
         // Extract dates into a set for efficient lookup
         // Since we are not dealing with NSManagedObjects directly it is safe to pass properties between threads
-        let existingTimestamps = Set(existing24hCarbEntries.compactMap { $0["date"] as? Date })
-
-        // Remove all entries that have a matching date in existingTimestamps
-        var filteredEntries = entries
-        filteredEntries.removeAll { entry in
-            let entryDate = entry.actualDate ?? entry.createdAt
-            return existingTimestamps.contains(entryDate)
-        }
-
-        return filteredEntries
+        var timestamps = Set(existing24hCarbEntries.compactMap { $0["date"] as? Date })
+        return entries.filter { timestamps.insert($0.actualDate ?? $0.createdAt).inserted }
     }
 
     /**
@@ -162,21 +154,14 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
      - Contain only carbs (fat and protein set to 0)
      - Share the same `fpuID` as the original carb entry
 
-     - Parameters:
-       - entries: An array of `CarbsEntry` objects representing the carb equivalent entries to be processed.
-       - fat: The amount of fat in the last entry.
-       - protein: The amount of protein in the last entry.
-       - createdAt: The creation date of the last entry.
-
-     - Returns: A tuple containing the array of future carb entries and the total carb equivalents.
+     - Returns: Scheduled equivalents for this meal only.
      */
-    private func processFPU(
-        entries: [CarbsEntry],
-        fat: Decimal,
-        protein: Decimal,
-        createdAt: Date,
-        actualDate: Date?
-    ) -> ([CarbsEntry], Decimal) {
+    private func processFPU(_ entry: CarbsEntry) -> [CarbsEntry] {
+        let fat = entry.fat ?? 0
+        let protein = entry.protein ?? 0
+        guard fat > 0 || protein > 0 else { return [] }
+        let createdAt = entry.createdAt
+        let actualDate = entry.actualDate
         let trioSettings = settings.settings
         let providerSettings = settingsProvider.settings
 
@@ -202,7 +187,7 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
         let totalGrams = min(maxTotalGrams, max(0, rawEquivalents))
 
         guard totalGrams >= minPerEntry else {
-            return ([], Decimal(totalGrams))
+            return []
         }
 
         let amounts = splitIntoCarbEquivalents(
@@ -214,7 +199,7 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
 
         let baseDate = actualDate ?? createdAt
         let start = baseDate.addingTimeInterval(TimeInterval(delayMinutes * 60))
-        let fpuID = entries.first?.fpuID ?? UUID().uuidString
+        let fpuID = entry.fpuID.flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
 
         let futureEntries: [CarbsEntry] = amounts.enumerated().map { idx, grams in
             CarbsEntry(
@@ -231,8 +216,7 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
             )
         }
 
-        let totalScheduled = futureEntries.reduce(into: Decimal(0)) { $0 += $1.carbs }
-        return (futureEntries, totalScheduled)
+        return futureEntries
     }
 
     /**
@@ -287,59 +271,12 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
         return buckets
     }
 
-    private func saveCarbEquivalents(entries: [CarbsEntry], areFetchedFromRemote: Bool, nightscoutSiteURL: String?) async {
-        guard let lastEntry = entries.last else { return }
-
-        if let fat = lastEntry.fat, let protein = lastEntry.protein, fat > 0 || protein > 0 {
-            let (futureCarbEquivalents, carbEquivalentCount) = processFPU(
-                entries: entries,
-                fat: fat,
-                protein: protein,
-                createdAt: lastEntry.createdAt,
-                actualDate: lastEntry.actualDate
-            )
-
-            if carbEquivalentCount > 0 {
-                await saveFPUToCoreDataAsBatchInsert(entries: futureCarbEquivalents, areFetchedFromRemote: areFetchedFromRemote)
-
-                // Equivalents of a downloaded meal are known to Nightscout through the meal's `_id`.
-                if areFetchedFromRemote, let objectId = lastEntry.id {
-                    let localIds = futureCarbEquivalents.compactMap(\.id) + [futureCarbEquivalents.first?.fpuID].compactMap { $0 }
-                    NightscoutObjectIdStore.shared.record(localIds.map { ($0, objectId) }, fromSite: nightscoutSiteURL)
-                }
-            }
-        }
-    }
-
-    private func saveCarbsToCoreData(entries: [CarbsEntry], areFetchedFromRemote: Bool, nightscoutSiteURL: String?) async {
-        guard let entry = entries.last else { return }
-
-        let context = makeContext()
-        context.name = "saveCarbsToCoreData"
-        await context.perform {
-            self.insertCarbEntry(
-                entry,
-                into: context,
-                areFetchedFromRemote: areFetchedFromRemote,
-                nightscoutSiteURL: nightscoutSiteURL
-            )
-
-            do {
-                guard context.hasChanges else { return }
-                try context.save()
-            } catch {
-                warning(.storage, "Saving carb entry failed", error: error)
-            }
-        }
-    }
-
-    /// Inserts a meal root row into `context` without saving, so callers decide when to commit.
-    private func insertCarbEntry(
+    @discardableResult private func insertMeal(
         _ entry: CarbsEntry,
+        equivalents: [CarbsEntry],
         into context: NSManagedObjectContext,
-        areFetchedFromRemote: Bool,
-        nightscoutSiteURL: String? = nil
-    ) {
+        remote: Bool
+    ) -> CarbEntryStored {
         let newItem = CarbEntryStored(context: context)
         newItem.date = entry.actualDate ?? entry.createdAt
         newItem.carbs = Double(truncating: NSDecimalNumber(decimal: entry.carbs))
@@ -349,29 +286,22 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
         // Nightscout `_id` values are not UUIDs and are replaced.
         newItem.id = entry.id.flatMap(UUID.init(uuidString:)) ?? UUID()
         newItem.isFPU = false
-        newItem.isUploadedToNS = areFetchedFromRemote ? true : false
+        newItem.isUploadedToNS = remote
         newItem.isUploadedToHealth = false
         newItem.isUploadedToTidepool = false
 
-        if entry.fat != nil, entry.protein != nil, let fpuId = entry.fpuID {
-            newItem.fpuID = UUID(uuidString: fpuId)
+        newItem.fpuID = (equivalents.first?.fpuID ?? entry.fpuID).flatMap(UUID.init(uuidString:))
+        for equivalent in equivalents {
+            let child = CarbEntryStored(context: context)
+            child.date = equivalent.actualDate
+            child.carbs = Double(truncating: NSDecimalNumber(decimal: equivalent.carbs))
+            child.id = equivalent.id.flatMap(UUID.init(uuidString:))
+            child.fpuID = newItem.fpuID
+            child.isFPU = true
+            child.isUploadedToNS = remote
+            // Leave Health and Tidepool flags unset for delayed equivalents.
         }
-
-        if areFetchedFromRemote, let localId = newItem.id?.uuidString, let objectId = entry.id {
-            NightscoutObjectIdStore.shared.record([(localId, objectId)], fromSite: nightscoutSiteURL)
-        }
-    }
-
-    /// Inserts a locally created carb equivalent row into `context` without saving.
-    private func insertCarbEquivalent(_ entry: CarbsEntry, into context: NSManagedObjectContext) {
-        let newItem = CarbEntryStored(context: context)
-        newItem.date = entry.actualDate
-        newItem.carbs = Double(truncating: NSDecimalNumber(decimal: entry.carbs))
-        newItem.id = entry.id.flatMap(UUID.init(uuidString:))
-        newItem.fpuID = entry.fpuID.flatMap(UUID.init(uuidString:))
-        newItem.isFPU = true
-        newItem.isUploadedToNS = false
-        // do NOT set Health and Tidepool flags to ensure they will NOT be uploaded
+        return newItem
     }
 
     /// Replaces a stored meal, together with any carb equivalents sharing its `fpuID`.
@@ -379,16 +309,7 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
     /// The deletes and the inserts go through the same context and are committed by a single `save()`.
     /// A failure therefore leaves the old meal in place rather than deleting it without a replacement.
     func replaceCarbs(_ treatmentObjectID: NSManagedObjectID, with entry: CarbsEntry) async throws {
-        var carbEquivalents: [CarbsEntry] = []
-        if let fat = entry.fat, let protein = entry.protein, fat > 0 || protein > 0 {
-            (carbEquivalents, _) = processFPU(
-                entries: [entry],
-                fat: fat,
-                protein: protein,
-                createdAt: entry.createdAt,
-                actualDate: entry.actualDate
-            )
-        }
+        let carbEquivalents = processFPU(entry)
 
         let context = makeContext()
         context.name = "replaceCarbs"
@@ -415,52 +336,16 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
                 context.delete(storedEntry)
             }
 
-            self.insertCarbEntry(entry, into: context, areFetchedFromRemote: false)
-            for carbEquivalent in carbEquivalents {
-                self.insertCarbEquivalent(carbEquivalent, into: context)
+            self.insertMeal(entry, equivalents: carbEquivalents, into: context, remote: false)
+            do {
+                try self.commit(context)
+            } catch {
+                context.rollback()
+                throw error
             }
-
-            try context.save()
         }
 
         updateSubject.send(())
-    }
-
-    private func saveFPUToCoreDataAsBatchInsert(entries: [CarbsEntry], areFetchedFromRemote: Bool) async {
-        let context = makeContext()
-        context.name = "saveFPUToCoreDataAsBatchInsert"
-
-        await context.perform {
-            let commonFPUID = UUID(
-                uuidString: entries.first?.fpuID ?? UUID()
-                    .uuidString
-            ) // all fpus should only get ONE id per batch insert to be able to delete them referencing the fpuID
-            var entrySlice = ArraySlice(entries) // convert to ArraySlice
-            let batchInsert = NSBatchInsertRequest(entity: CarbEntryStored.entity()) { (managedObject: NSManagedObject) -> Bool in
-                guard let carbEntry = managedObject as? CarbEntryStored, let entry = entrySlice.popFirst(),
-                      let entryId = entry.id
-                else {
-                    return true // return true to stop
-                }
-                carbEntry.date = entry.actualDate
-                carbEntry.carbs = Double(truncating: NSDecimalNumber(decimal: entry.carbs))
-                carbEntry.id = UUID.init(uuidString: entryId)
-                carbEntry.fpuID = commonFPUID
-                carbEntry.isFPU = true
-                carbEntry.isUploadedToNS = areFetchedFromRemote ? true : false
-                // do NOT set Health and Tidepool flags to ensure they will NOT be uploaded
-                return false // return false to continue
-            }
-            do {
-                try context.execute(batchInsert)
-                debug(.storage, "Saved \(entries.count) fat and protein entries")
-
-                // Notify subscriber in Home State Model to update the FPU Array
-                self.updateSubject.send(())
-            } catch {
-                warning(.storage, "Saving fat and protein entries failed", error: error)
-            }
-        }
     }
 
     func syncDate() -> Date {

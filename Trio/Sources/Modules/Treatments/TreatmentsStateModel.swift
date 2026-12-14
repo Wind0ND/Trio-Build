@@ -281,12 +281,18 @@ extension Treatments {
         }
 
         func cancelBolus() {
-            Task {
-                await apsManager.cancelBolus(nil)
+            Task { @MainActor in
+                let service: MealTimeReminderService? = mealTimeReminderService
+                let original = service?.pendingReminder
+                await apsManager.cancelBolus { confirmed, _ in
+                    Task { @MainActor in
+                        guard let service, let original,
+                              original.canRetire(afterConfirmedCancellation: confirmed, current: service.pendingReminder)
+                        else { return }
+                        service.cancelPendingReminders()
+                    }
+                }
                 try? await apsManager.determineBasalSync()
-                // The reminder was scheduled for the full requested amount; an interrupted bolus
-                // doesn't deliver that, and the carbs are already logged regardless, so just drop it.
-                await mealTimeReminderService.cancelPendingReminders()
             }
         }
 

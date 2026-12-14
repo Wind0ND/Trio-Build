@@ -538,6 +538,62 @@ import Testing
         #expect(children.allSatisfy { $0.id == fpuID && $0.fpuID == fpuID })
     }
 
+    @Test("Every meal and delayed equivalent is saved together, including a zero-carb root")
+    func atomicMealBatch() async throws {
+        let date = Date()
+        let meals = [0, 30].enumerated().map { index, grams in
+            CarbsEntry(id: UUID().uuidString, createdAt: date, actualDate: date.addingTimeInterval(Double(index)),
+                       carbs: Decimal(grams), fat: 50, protein: 100, note: nil, enteredBy: "Test", isFPU: false, fpuID: nil)
+        }
+        let saves = SaveCounter()
+        let observer = NotificationCenter.default.addObserver(
+            forName: .NSManagedObjectContextDidSave, object: testContext, queue: nil
+        ) { _ in saves.increment() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try await storage.storeCarbs(meals, areFetchedFromRemote: false)
+        let rows = try await allStoredRows()
+        let roots = rows.filter { !$0.isFPU }
+        #expect(saves.count == 1)
+        #expect(roots.count == 2)
+        #expect(Set(roots.compactMap(\.fpuID)).count == 2)
+        #expect(roots.contains { $0.carbs == 0 })
+        for root in roots {
+            #expect(rows.contains { $0.isFPU && $0.fpuID == root.fpuID })
+        }
+    }
+
+    @Test("Remote meal batches skip repeated timestamps without dropping other meals or uploading them again")
+    func remoteMealBatch() async throws {
+        let date = Date().addingTimeInterval(-600)
+        let meals = [date, date.addingTimeInterval(60)].map { time in
+            CarbsEntry(id: nil, createdAt: time, actualDate: time, carbs: 20, fat: 0, protein: 0,
+                       note: nil, enteredBy: "Remote", isFPU: false, fpuID: nil)
+        }
+        try await storage.storeCarbs(meals + [meals[0]], areFetchedFromRemote: true)
+        try await storage.storeCarbs(meals, areFetchedFromRemote: true)
+        let rows = try await allStoredRows()
+        #expect(rows.count == 2)
+        #expect(rows.allSatisfy { $0.isUploadedToNS == true })
+    }
+
+    @Test("Storage failure rolls back the root and delayed equivalents and reaches the caller")
+    func failedMealCommit() async throws {
+        let context = try #require(testContext)
+        let failing = BaseCarbsStorage(resolver: resolver, commit: { context in
+            #expect(context.insertedObjects.count > 1)
+            throw TestError("Simulated store failure")
+        }, contextProvider: { context })
+        let meal = CarbsEntry(id: UUID().uuidString, createdAt: Date(), actualDate: Date(), carbs: 30,
+                              fat: 50, protein: 100, note: nil, enteredBy: "Test", isFPU: false, fpuID: nil)
+        await #expect(throws: TestError.self) {
+            try await failing.storeCarbs([meal], areFetchedFromRemote: false)
+        }
+        let dirty = await context.perform { context.hasChanges }
+        #expect(!dirty)
+        let rows = try await allStoredRows()
+        #expect(rows.isEmpty)
+    }
+
     // MARK: - replaceCarbs
 
     private func allStoredRows() async throws -> [CarbEntryStored] {

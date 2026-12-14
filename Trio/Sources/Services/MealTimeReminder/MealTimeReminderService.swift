@@ -14,6 +14,10 @@ struct PendingMealTimeReminder: Equatable, Codable {
     /// The AlarmKit alarm backing this reminder (iOS 26+ path only), persisted so a cancel
     /// after an app restart can still reach it.
     var alarmID: UUID?
+
+    func canRetire(afterConfirmedCancellation confirmed: Bool, current: PendingMealTimeReminder?) -> Bool {
+        confirmed && bolusAmount > 0 && current == self
+    }
 }
 
 protocol MealTimeReminderService: AnyObject {
