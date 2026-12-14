@@ -52,11 +52,9 @@ struct AcknowledgementPendingView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden)
         .background(trioBackgroundColor)
-        // WatchState times out a missing answer by showing a banner (beginAwaitingAcknowledgment), so every
-        // request ends here. A timer in this view never started: the flag is already true when the view appears.
-        .onChange(of: state.showAcknowledgmentBanner) { _, newValue in
-            if !newValue, state.pendingBolusOverride == nil {
-                // Navigate back to the root when acknowledgment banner disappears
+        // The Watch may sleep through the entire banner animation.
+        .onChange(of: state.acknowledgmentFinished, initial: true) { _, finished in
+            if finished, state.pendingBolusOverride == nil {
                 navigationPath.removeLast(navigationPath.count)
             }
         }

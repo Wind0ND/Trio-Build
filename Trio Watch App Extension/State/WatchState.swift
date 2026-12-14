@@ -87,6 +87,7 @@ import WidgetKit
     // Acknowlegement handling
     var showCommsAnimation: Bool = false
     var showAcknowledgmentBanner: Bool = false
+    private(set) var acknowledgmentFinished = false
     var acknowledgementStatus: AcknowledgementStatus = .pending
     var acknowledgmentMessage: String = ""
     var shouldNavigateToRoot: Bool = true
@@ -313,6 +314,7 @@ import WidgetKit
         pendingReceipt = receipt
         let generation = UUID()
         feedbackID = generation
+        acknowledgmentFinished = false
         showAcknowledgmentBanner = false
         isMealBolusCombo = false
         acknowledgementStatus = .pending
@@ -360,6 +362,7 @@ import WidgetKit
         acknowledgmentMessage = message
         let generation = UUID()
         feedbackID = generation
+        acknowledgmentFinished = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             guard self.feedbackID == generation else { return }
             self.showAcknowledgmentBanner = true
@@ -368,6 +371,7 @@ import WidgetKit
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             guard self.feedbackID == generation else { return }
             self.showAcknowledgmentBanner = false
+            self.acknowledgmentFinished = true
             self.showSyncingAnimation = false
         }
     }
@@ -615,6 +619,9 @@ import WidgetKit
               let text = message[WatchMessageKeys.message] as? String,
               let raw = message[WatchMessageKeys.ackCode] as? String,
               let code = WatchAcknowledgmentCode(rawValue: raw),
+              // A legacy failure carries neither an action nor a request ID. After any
+              // timeout it could belong to the earlier action. Keep waiting for evidence.
+              reply != nil || code != .genericFailure || ambiguousLegacyReplies.isEmpty,
               var receipt = pendingReceipt,
               receipt.accept(id: reply, code: code, success: success)
         else { return }

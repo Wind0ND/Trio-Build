@@ -1136,6 +1136,16 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         return overriding
     }
 
+    private func permitsWatchMeal(_ amount: Decimal, requestID: String?) -> Bool {
+        guard WatchBolusSteps.permitsCarbs(amount, limit: settingsManager.settings.maxCarbs) else {
+            sendAcknowledgment(toWatch: false,
+                message: String(localized: "Check device settings, connect to phone, and try again."),
+                ackCode: .genericFailure, requestID: requestID)
+            return false
+        }
+        return true
+    }
+
     /// Handles carbs entry requests received from the Watch
     /// - Parameters:
     ///   - amount: The carbs amount in grams
@@ -1146,6 +1156,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
             let context = CoreDataStack.shared.newTaskContext()
 
             await context.perform {
+                guard self.permitsWatchMeal(Decimal(amount), requestID: requestID) else { return }
                 let carbEntry = CarbEntryStored(context: context)
                 carbEntry.id = UUID()
                 carbEntry.carbs = Double(truncating: amount as NSNumber)
@@ -1223,7 +1234,8 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                 )
 
                 // Save carbs entry in Core Data
-                try await context.perform {
+                let saved = try await context.perform { () throws -> Bool in
+                    guard self.permitsWatchMeal(carbsAmount, requestID: requestID) else { return false }
                     let carbEntry = CarbEntryStored(context: context)
                     carbEntry.id = UUID()
                     carbEntry.carbs = NSDecimalNumber(decimal: carbsAmount).doubleValue
@@ -1236,7 +1248,9 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
 
                     try context.save()
                     debug(.treatments, "Saved \(carbsAmount) g carbs from watch")
+                    return true
                 }
+                guard saved else { return }
 
                 // The carbs stay logged if the bolus is blocked or needs the user to confirm it
                 guard passesBolusSafetyChecks(bolusAmount, overriding: overriding, requestID: requestID, mealSaved: true) else { return }

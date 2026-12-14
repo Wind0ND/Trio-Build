@@ -3,6 +3,14 @@ import Testing
 @testable import Trio
 
 @Suite("Watch Usage Mode") struct WatchUsageModeTests {
+    @Test("A reduced carb limit blocks the original entry without truncation")
+    func reducedCarbLimit() {
+        #expect(WatchBolusSteps.permitsCarbs(20, limit: 20))
+        #expect(!WatchBolusSteps.permitsCarbs(20, limit: 19))
+        #expect(!WatchBolusSteps.permitsCarbs(0, limit: 20))
+        #expect(!WatchBolusSteps.permitsCarbs(-1, limit: 20))
+    }
+
     private func decode(_ json: String) throws -> TrioSettings {
         try JSONDecoder().decode(TrioSettings.self, from: Data(json.utf8))
     }

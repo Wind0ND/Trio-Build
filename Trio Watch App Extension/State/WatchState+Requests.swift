@@ -48,7 +48,8 @@ extension WatchState {
         guard isAllowedByUsageMode(\.allowsTreatments, .bolus, action: "Bolus") else { return }
 
         guard WatchBolusSteps.valid(amount, step: bolusIncrement, limit: maxBolus),
-              let wire = WatchBolusSteps.wireValue(amount), carbs >= 0, Decimal(carbs) <= maxCarbs
+              let wire = WatchBolusSteps.wireValue(amount),
+              carbs == 0 || WatchBolusSteps.permitsCarbs(Decimal(carbs), limit: maxCarbs)
         else {
             WatchLogger.shared.warning(.bolus, "Bolus of \(amount) U not sent, invalid amount or settings")
             handleRequestNotSent(amount <= 0 ? Self.invalidBolusAmountMessage :
@@ -82,6 +83,11 @@ extension WatchState {
     ///   - amount: The amount of carbs in grams
     ///   - date: The timestamp for the carb entry (defaults to current time)
     func sendCarbsRequest(_ amount: Int, _ date: Date = Date()) {
+        guard pendingReceipt == nil else { return }
+        guard WatchBolusSteps.permitsCarbs(Decimal(amount), limit: maxCarbs) else {
+            handleRequestNotSent(String(localized: "Check device settings, connect to phone, and try again."))
+            return
+        }
         guard isAllowedByUsageMode(\.allowsTreatments, .treatments, action: "Carbs") else { return }
         guard let session = reachableSession(.treatments, notSentLog: "Carbs request not sent, phone unreachable") else { return }
 

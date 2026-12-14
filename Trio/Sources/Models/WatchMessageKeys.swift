@@ -125,6 +125,10 @@ enum WatchAcknowledgmentCode: String, Codable {
 /// Decimal arithmetic only. A crown tick is one supported step, even when the increment
 /// cannot be represented exactly in binary. Freeze the selected decimal before confirmation.
 enum WatchBolusSteps {
+    static func permitsCarbs(_ grams: Decimal, limit: Decimal) -> Bool {
+        grams.isFinite && limit.isFinite && grams > 0 && grams <= limit
+    }
+
     static func count(for amount: Decimal, step: Decimal) -> Int {
         guard amount.isFinite, amount > 0, step.isFinite, step > 0 else { return 0 }
         var quotient = amount / step

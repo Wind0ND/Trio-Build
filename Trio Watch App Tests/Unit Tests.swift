@@ -265,6 +265,37 @@ import WatchKit
         #expect(watchState.recommendedBolus == 1)
     }
 
+    @Test("A completed response survives a missed banner animation and resets for the next request")
+    func acknowledgmentRemainsFinished() async throws {
+        watchState.handleAcknowledgment(success: true, message: "Done")
+        try await waitForMainQueue(2.5)
+        #expect(!watchState.showAcknowledgmentBanner)
+        #expect(watchState.acknowledgmentFinished)
+        watchState.beginAwaitingAcknowledgment()
+        #expect(!watchState.acknowledgmentFinished)
+    }
+
+    @Test("A late untagged failure cannot end a different action after a legacy timeout")
+    func ambiguousLegacyFailure() {
+        let earlier = WatchRequestReceipt(message: [WatchMessageKeys.cancelOverride: true], requiresID: false)
+        watchState.beginAwaitingAcknowledgment(receipt: earlier)
+        watchState.handleMissingAcknowledgment()
+        let current = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: false)
+        watchState.beginAwaitingAcknowledgment(receipt: current)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.acknowledged: false, WatchMessageKeys.message: "Failed",
+            WatchMessageKeys.ackCode: WatchAcknowledgmentCode.genericFailure.rawValue
+        ])
+        #expect(watchState.pendingReceipt?.id == current.id)
+        #expect(watchState.acknowledgementStatus == .pending)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: current.id, WatchMessageKeys.acknowledged: false,
+            WatchMessageKeys.message: "Failed", WatchMessageKeys.ackCode: WatchAcknowledgmentCode.genericFailure.rawValue
+        ])
+        #expect(watchState.pendingReceipt == nil)
+        #expect(watchState.acknowledgementStatus == .failure)
+    }
+
     @Test("Unanswered legacy bolus cannot be mistaken for the next one")
     func legacyTimeout() {
         let receipt = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: false)
