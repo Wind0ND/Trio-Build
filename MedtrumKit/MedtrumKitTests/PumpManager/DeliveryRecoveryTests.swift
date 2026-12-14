@@ -29,8 +29,8 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertTrue(state.bolusDose === dose, "A stale live report must not complete an unsent request")
         var writes = 0
         let session = manager.automaticBolusContext()
-        XCTAssertTrue(manager.submitBolusIfCurrent(dose, session: session) { writes += 1 })
-        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { writes += 1 })
+        XCTAssertTrue(manager.submitBolusIfCurrent(dose, session: session) { writes += 1; return true })
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { writes += 1; return true })
         XCTAssertEqual(writes, 1)
         let reporter = try XCTUnwrap(manager.createBolusProgressReporter(reportingOn: .main))
         packet = SynchronizePacketResponse(state: .active, activeAlarms: [])
@@ -89,6 +89,20 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertEqual(dose.deliveredUnits, 3)
     }
 
+    func testLateCancellationCannotSubmitOrClearANewerRequest() {
+        let (manager, _) = fixture()
+        let old = manager.beginBolusCancellation()
+        let current = manager.beginBolusCancellation()
+        XCTAssertFalse(manager.submitCancellationIfCurrent(old) { XCTFail("Obsolete command"); return true })
+        XCTAssertFalse(manager.finishBolusCancellation(old))
+        XCTAssertNotNil(manager.state.cancelingBolusSince)
+        XCTAssertTrue(manager.submitCancellationIfCurrent(current) { true })
+        manager.deliveryGeneration = UUID()
+        XCTAssertFalse(manager.submitCancellationIfCurrent(current) { XCTFail("New delivery"); return true })
+        XCTAssertFalse(manager.finishBolusCancellation(current))
+        XCTAssertNil(manager.state.cancelingBolusSince)
+    }
+
     func testSnapshotStartedWhileWaitingForSubmissionCannotFinishAfterAck() throws {
         let (manager, basal) = fixture()
         let state = manager.state
@@ -102,13 +116,16 @@ final class DeliveryRecoveryTests: XCTestCase {
         let query = manager.captureBasalSyncContext()
         let session = manager.automaticBolusContext()
         state.cancelingBolusSince = Date()
-        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { XCTFail("Cancellation won") })
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { XCTFail("Cancellation won"); return true })
         state.cancelingBolusSince = nil
         let patch = state.patchId
         state.patchId = Data([1, 0, 0, 0])
-        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { XCTFail("Wrong session") })
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { XCTFail("Wrong session"); return true })
         state.patchId = patch
-        XCTAssertTrue(manager.submitBolusIfCurrent(dose, session: session) {})
+        // A disconnected peripheral declines the enqueue. This is not a submitted dose.
+        XCTAssertFalse(manager.submitBolusIfCurrent(dose, session: session) { false })
+        XCTAssertFalse(manager.acceptsBolusReport(fullSync: false, completed: true))
+        XCTAssertTrue(manager.submitBolusIfCurrent(dose, session: session) { true })
         state.awaitingBolusReply = false
         manager.submittingDelivery = false
         var packet = response(manager, basal)

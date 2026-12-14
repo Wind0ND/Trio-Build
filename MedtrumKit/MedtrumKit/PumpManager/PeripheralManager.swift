@@ -79,7 +79,7 @@ class PeripheralManager: NSObject {
         return isInvalidated
     }
 
-    typealias TransmissionGate = (_ submit: () -> Void) -> Bool
+    typealias TransmissionGate = (_ submit: () -> Bool) -> Bool
 
     func writePacket(_ packet: any MedtrumBasePacketProtocol, validation: (() -> Bool)? = nil,
                      transmissionGate: TransmissionGate? = nil) -> MedtrumWriteResult<Any> {
@@ -117,17 +117,22 @@ class PeripheralManager: NSObject {
             writeSequence = 0
         }
 
-        func submit() {
+        func submit() -> Bool {
+            // The delivery gate can wait behind another state change. Cleanup may have
+            // detached this exact write in the meantime. Serialize only the enqueue.
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            guard !isInvalidated, writeQueue === writeQ else { return false }
             for package in packages {
                 log.debug("Writing data: \(package.hexEncodedString())")
                 peripheral.writeValue(package, for: characteristic, type: .withResponse)
             }
+            return true
         }
         func sendIfCurrent() -> Bool {
             guard validation?() ?? true else { return false }
             if let transmissionGate { return transmissionGate(submit) }
-            submit()
-            return true
+            return submit()
         }
         // The optional delivery lock covers submission only, never the wait for a response.
         guard sendIfCurrent() else {

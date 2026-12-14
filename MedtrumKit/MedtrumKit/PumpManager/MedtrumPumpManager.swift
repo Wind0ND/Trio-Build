@@ -55,19 +55,52 @@ public class MedtrumPumpManager: DeviceManager {
     // does not establish that this device submitted the request.
     private weak var submittedBolus: UnfinalizedDose?
 
+    struct Cancellation {
+        let id = UUID()
+        let generation: UUID
+        let dose: UnfinalizedDose?
+    }
+    private var activeCancellation: UUID?
+
+    func beginBolusCancellation() -> Cancellation {
+        deliveryLock.withLock {
+            let request = Cancellation(generation: deliveryGeneration, dose: state.bolusDose)
+            activeCancellation = request.id
+            state.cancelingBolusSince = Date()
+            return request
+        }
+    }
+
+    func submitCancellationIfCurrent(_ request: Cancellation, submit: () -> Bool) -> Bool {
+        deliveryLock.withLock {
+            guard activeCancellation == request.id, deliveryGeneration == request.generation,
+                  state.bolusDose === request.dose else { return false }
+            return submit()
+        }
+    }
+
+    @discardableResult func finishBolusCancellation(_ request: Cancellation) -> Bool {
+        deliveryLock.withLock {
+            guard activeCancellation == request.id else { return false }
+            activeCancellation = nil
+            state.cancelingBolusSince = nil
+            return deliveryGeneration == request.generation && (state.bolusDose == nil || state.bolusDose === request.dose)
+        }
+    }
+
     var bolusForStatusQuery: UnfinalizedDose? {
         deliveryLock.withLock { state.awaitingBolusReply ? nil : state.bolusDose }
     }
 
     func submitBolusIfCurrent(_ dose: UnfinalizedDose, session: MedtrumAutomaticBolusContext,
-                              submit: () -> Void) -> Bool {
+                              submit: () -> Bool) -> Bool {
         deliveryLock.withLock {
             guard submittingDelivery, state.awaitingBolusReply, state.bolusDose === dose,
                   submittedBolus !== dose, state.bolusState == .inProgress, !status.deliveryIsUncertain,
                   !state.patchSessionEnded, state.pumpState.isDelivering,
                   session.sessionID == state.patchId, session.sessionStartedAt == state.patchActivatedAt,
                   shortTempBasalMonitoringEnabled else { return false }
-            submit()
+            guard submit() else { return false }
             submittedBolus = dose
             return true
         }
@@ -596,25 +629,31 @@ public extension MedtrumPumpManager {
     func cancelBolus(completion: @escaping (LoopKit.PumpManagerResult<LoopKit.DoseEntry?>) -> Void) {
         log.info("Cancelling bolus...")
 
-        state.cancelingBolusSince = Date.now
+        let cancellation = beginBolusCancellation()
         notifyStateDidChange()
 
         ensureConnectedAndActive { error in
             if let error = error {
                 self.log.error("Failed to connect: \(error.localizedDescription)")
-                self.state.cancelingBolusSince = nil
+                self.finishBolusCancellation(cancellation)
                 self.notifyStateDidChange()
 
                 completion(.failure(.communication(error)))
                 return
             }
 
-            let result = self.bluetooth.write(CancelBolusPacket())
+            let result = self.bluetooth.write(CancelBolusPacket(), transmissionGate: { submit in
+                self.submitCancellationIfCurrent(cancellation, submit: submit)
+            })
             self.deliveryLock.lock()
             defer { self.deliveryLock.unlock() }
+            guard self.finishBolusCancellation(cancellation) else {
+                self.notifyStateDidChange()
+                completion(.failure(.communication(MedtrumWriteError.contextChanged)))
+                return
+            }
             if case let .failure(error) = result {
                 self.log.error("Failed to cancel bolus: \(error.localizedDescription)")
-                self.state.cancelingBolusSince = nil
                 self.notifyStateDidChange()
 
                 if error.deliveryMayHaveStarted {
@@ -629,7 +668,6 @@ public extension MedtrumPumpManager {
             self.log.info("Bolus cancelled!")
 
             guard let doseEntry = self.state.bolusDose else {
-                self.state.cancelingBolusSince = nil
                 self.notifyStateDidChange()
 
                 completion(.success(nil))
@@ -638,7 +676,6 @@ public extension MedtrumPumpManager {
 
             if self.state.bolusDeliveryUncertain {
                 // Cancel confirms the stop, not how much was delivered before it.
-                self.state.cancelingBolusSince = nil
                 self.notifyStateDidChange()
                 completion(.failure(.uncertainDelivery))
                 return
@@ -649,7 +686,6 @@ public extension MedtrumPumpManager {
 
             self.state.bolusDose = nil
             self.state.awaitingBolusReply = false
-            self.state.cancelingBolusSince = nil
             self.state.lastSync = Date.now
             self.notifyStateDidChange()
 
