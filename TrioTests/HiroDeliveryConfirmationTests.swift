@@ -5,6 +5,14 @@ import UserNotifications
 @testable import Trio
 
 @Suite("delivery confirmation integration") struct HiroDeliveryConfirmationTests {
+    @Test("Cancellation remains active without showing the preceding pump progress")
+    func cancellationWaitsForPump() {
+        let status = BolusStatus(.canceling)
+        #expect(status.isActive)
+        #expect(status.fraction(0.6) == nil)
+        #expect(!BolusStatus(.noBolus).isActive)
+    }
+
     private func alert() -> Alert {
         let content = Alert.Content(title: "Unconfirmed", body: "Fixture", acknowledgeActionButtonLabel: "OK")
         return Alert(identifier: HiroPumpDeliveryConfirmation.identifier, foregroundContent: content,

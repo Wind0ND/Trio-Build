@@ -5,6 +5,26 @@ enum BolusStatus {
     case noBolus
     case initiating
     case inProgress
+    case canceling
+
+    init(_ state: PumpManagerStatus.BolusState) {
+        switch state {
+        case .initiating: self = .initiating
+        case .inProgress: self = .inProgress
+        case .canceling: self = .canceling
+        case .noBolus: self = .noBolus
+        @unknown default: self = .initiating
+        }
+    }
+
+    var progressTitle: String {
+        switch self {
+        case .canceling: return String(localized: "Cancel bolus")
+        case .inProgress: return String(localized: "Bolusing")
+        case .initiating: return String(localized: "Initiating…")
+        case .noBolus: return ""
+        }
+    }
 
     // The pump may start before the first progress report, or finish before
     // the command's completion handler publishes its initial zero.

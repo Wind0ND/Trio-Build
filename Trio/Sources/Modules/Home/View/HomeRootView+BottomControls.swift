@@ -450,6 +450,7 @@ extension Home.RootView {
     @ViewBuilder func bolusView() -> some View {
         let progress = state.bolusStatus.fraction(state.bolusProgress)
         let bolusString: String = {
+            if state.bolusStatus == .canceling { return String(localized: "Waiting for pump confirmation…") }
             guard let progress, let total = state.bolusStatus.currentTotal(state.apsManager.pumpManager?.status.bolusState)
             else { return String(localized: "Waiting for pump progress…") }
             return (bolusProgressFormatter.string(from: (progress * total) as NSNumber) ?? "–")
@@ -457,8 +458,7 @@ extension Home.RootView {
                 + total.formatted(.insulin)
                 + String(localized: " U", comment: "Insulin unit")
         }()
-        let bolusLabel = state
-            .bolusStatus == .inProgress ? String(localized: "Bolusing") : String(localized: "Initiating…")
+        let bolusLabel = state.bolusStatus.progressTitle
 
         HStack {
             Image(systemName: "cross.vial.fill")
@@ -490,7 +490,7 @@ extension Home.RootView {
                         .font(.system(size: 25))
                 }
                 .accessibilityLabel(Text("Cancel bolus"))
-            } else if state.bolusStatus == .initiating {
+            } else if state.bolusStatus.isActive {
                 ProgressView()
             }
         }

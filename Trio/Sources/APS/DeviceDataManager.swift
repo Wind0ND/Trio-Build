@@ -550,14 +550,7 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         storeBatteryStatus(status)
         pumpStatusStorage.storePumpStatus(status)
 
-        switch status.bolusState {
-        case .initiating:
-            bolusTrigger.send(.initiating)
-        case .inProgress:
-            bolusTrigger.send(.inProgress)
-        default:
-            bolusTrigger.send(.noBolus)
-        }
+        bolusTrigger.send(BolusStatus(status.bolusState))
 
         let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: status.basalDeliveryState,
             uncertain: status.deliveryIsUncertain, isCurrentPump: true)

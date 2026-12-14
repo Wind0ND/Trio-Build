@@ -7,6 +7,14 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
+    @Test("Unreadable AlarmKit state never retires a protected alarm")
+    func shortTempAlarmReadFailure() {
+        let id = UUID()
+        #expect(!HiroBasalPulseAlarms.confirmedMissing(id, in: nil))
+        #expect(!HiroBasalPulseAlarms.confirmedMissing(id, in: [id]))
+        #expect(HiroBasalPulseAlarms.confirmedMissing(id, in: []))
+    }
+
     @Test("legacy glucose flags survive while night-only Focus leaves daytime evaluation on")
     func glucoseFocusWindow() throws {
         var alarm = GlucoseAlert(type: .high)

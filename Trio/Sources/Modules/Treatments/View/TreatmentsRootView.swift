@@ -711,6 +711,7 @@ extension Treatments {
         @ViewBuilder private var bolusInProgressView: some View {
             let progress = state.bolusStatus.fraction(state.bolusProgress)
             let bolusString: String = {
+                if state.bolusStatus == .canceling { return String(localized: "Waiting for pump confirmation…") }
                 guard let progress, let total = state.bolusStatus.currentTotal(state.apsManager.pumpManager?.status.bolusState)
                 else { return String(localized: "Waiting for pump progress…") }
                 return (bolusProgressFormatter.string(from: (progress * total) as NSNumber) ?? "–")
@@ -718,7 +719,7 @@ extension Treatments {
                     + total.formatted(.insulin)
                     + String(localized: " U", comment: "Insulin unit")
             }()
-            let bolusLabel = state.bolusStatus == .inProgress ? String(localized: "Bolusing") : String(localized: "Initiating…")
+            let bolusLabel = state.bolusStatus.progressTitle
 
             ZStack {
                 // background card
@@ -762,7 +763,7 @@ extension Treatments {
                         }.tint(Color.tabBar)
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Cancel bolus")
-                    } else if state.bolusStatus == .initiating {
+                    } else if state.bolusStatus.isActive {
                         ProgressView()
                     }
                 }

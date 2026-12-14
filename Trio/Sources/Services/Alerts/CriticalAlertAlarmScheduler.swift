@@ -27,12 +27,13 @@ final class CriticalAlertAlarmScheduler {
         HiroAlarmControls.isProtectedShortTemp(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
     }
 
-    func containsShortTempAlarm(_ identifier: Alert.Identifier) -> Bool {
-        guard #available(iOS 26, *), isAuthorizedAndAvailable else { return false }
+    /// nil means that the system could not be queried. Only a successful read proves absence.
+    func shortTempAlarmIDs() -> Set<UUID>? {
+        guard #available(iOS 26, *), isAuthorizedAndAvailable else { return nil }
         #if canImport(AlarmKit)
-            return (try? AlarmManager.shared.alarms.contains { $0.id == Self.alarmID(for: identifier) }) ?? false
+            return try? Set(AlarmManager.shared.alarms.map(\.id))
         #else
-            return false
+            return nil
         #endif
     }
 

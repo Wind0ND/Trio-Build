@@ -50,11 +50,11 @@ import UIKit
         #endif
     }
 
-    private func persist() {
+    private func persist(refresh: Bool = true) {
         let known = Set(saved.ownership.commandIDs)
         saved.scopes = saved.scopes.filter { known.contains($0.key) }
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: Self.storeKey) }
-        refreshReadiness()
+        if refresh { refreshReadiness() }
     }
     private static func scope(_ pump: MedtrumPumpManager) -> String {
         SHA256.hash(data: pump.shortTempAlarmScope).map { String(format: "%02x", $0) }.joined()
@@ -71,21 +71,30 @@ import UIKit
         return Alert(identifier: identifier(command: command, ticket: ticket), foregroundContent: content, backgroundContent: content,
             trigger: .immediate, interruptionLevel: .critical, sound: audible ? .sound(name: "honk.caf") : nil)
     }
-    private func actualTickets(_ command: UUID, futureOnly: Bool) -> [Ticket] {
-        saved.ownership.activeTickets(command).filter {
-            (!futureOnly || $0.deadline > Date()) &&
-                scheduler.containsShortTempAlarm(Self.identifier(command: command, ticket: $0.id))
+    private static func alarmID(_ ticket: Ticket) -> UUID {
+        CriticalAlertAlarmScheduler.alarmID(for: identifier(command: ticket.commandID, ticket: ticket.id))
+    }
+
+    private func actualTickets(_ command: UUID, in ids: Set<UUID>, futureOnly: Bool) -> [Ticket] {
+        let now = Date()
+        return saved.ownership.activeTickets(command).filter {
+            (!futureOnly || $0.deadline > now) && ids.contains(Self.alarmID($0))
         }
     }
+
     private func refreshReadiness() {
+        refreshReadiness(using: saved.ownership.commandIDs.isEmpty ? nil : scheduler.shortTempAlarmIDs())
+    }
+
+    private func refreshReadiness(using ids: Set<UUID>?) {
         var deadlines: [UUID: Date] = [:]
-        if scheduler.isAuthorizedAndAvailable {
+        if let ids {
             for command in saved.ownership.commandIDs where !saved.ownership.isResolved(command) {
-                let tickets = actualTickets(command, futureOnly: true)
+                let tickets = actualTickets(command, in: ids, futureOnly: true)
                 if tickets.count >= 2 { deadlines[command] = tickets.map(\.deadline).min() }
             }
         }
-        readiness.replace(authorized: scheduler.isAuthorizedAndAvailable, deadlines: deadlines)
+        readiness.replace(authorized: ids != nil, deadlines: deadlines)
     }
 
     func attach(_ pump: MedtrumPumpManager, issueAlert: @escaping (Alert) -> Void,
@@ -151,12 +160,20 @@ import UIKit
         busy.insert(command)
         defer { busy.remove(command) }
         let boundary = max(max(firstDeadline, saved.ownership.nextWarningNotBefore(command) ?? firstDeadline), Date().addingTimeInterval(2))
-        var future = actualTickets(command, futureOnly: true).filter { $0.deadline >= boundary.addingTimeInterval(-2) }
+        guard let ids = scheduler.shortTempAlarmIDs() else {
+            refreshReadiness(using: nil)
+            return false
+        }
+        var future = actualTickets(command, in: ids, futureOnly: true).filter { $0.deadline >= boundary.addingTimeInterval(-2) }
         if future.isEmpty {
             guard let first = await schedule(command, at: boundary) else { return false }
             future = [first]
             // The new alarm is accepted before any older one is removed.
-            for older in actualTickets(command, futureOnly: true) where older.id != first.id && older.deadline < boundary {
+            guard let current = scheduler.shortTempAlarmIDs(), current.contains(Self.alarmID(first)) else {
+                refreshReadiness(using: nil)
+                return false
+            }
+            for older in actualTickets(command, in: current, futureOnly: true) where older.id != first.id && older.deadline < boundary {
                 remove(older)
             }
         }
@@ -187,27 +204,46 @@ import UIKit
         if let pump = manager, saved.scopes[command] == nil { saved.scopes[command] = Self.scope(pump) }
         let urgentAt = max(Date().addingTimeInterval(2), saved.ownership.nextWarningNotBefore(command) ?? .distantPast)
         let urgent = await schedule(command, at: urgentAt)
-        if let urgent {
-            let backups = actualTickets(command, futureOnly: true).filter { $0.id != urgent.id && $0.deadline >= Date().addingTimeInterval(45) }
+        if let urgent, let ids = scheduler.shortTempAlarmIDs(), ids.contains(Self.alarmID(urgent)) {
+            let backups = actualTickets(command, in: ids, futureOnly: true).filter { $0.id != urgent.id && $0.deadline >= Date().addingTimeInterval(45) }
             if !backups.isEmpty {
-                for old in actualTickets(command, futureOnly: false) where old.id != urgent.id && !backups.contains(where: { $0.id == old.id }) { remove(old) }
+                for old in actualTickets(command, in: ids, futureOnly: false) where old.id != urgent.id && !backups.contains(where: { $0.id == old.id }) { remove(old) }
             }
         }
         _ = await ensureGuards(command, firstDeadline: Date().addingTimeInterval(2))
         guard !saved.ownership.isResolved(command) else { return }
-        let systemHasAudio = !actualTickets(command, futureOnly: false).isEmpty
+        let systemHasAudio = scheduler.shortTempAlarmIDs().map {
+            !actualTickets(command, in: $0, futureOnly: false).isEmpty
+        } ?? false
         issue?(Self.alert(command: command, audible: !systemHasAudio, companion: companion))
+    }
+
+    /// An unreadable snapshot invalidates the write gate without retiring alarm ownership.
+    /// A confirmed absence only needs local bookkeeping. Never re-query and cancel a live alarm.
+    nonisolated static func confirmedMissing(_ alarmID: UUID, in ids: Set<UUID>?) -> Bool {
+        ids?.contains(alarmID) == false
     }
 
     private func reconcile() {
         for ticket in saved.ownership.cleanupTickets where !inFlight.contains(ticket.id) { remove(ticket) }
+        let requests = manager?.shortTempAlarmRequests ?? []
+        guard !saved.ownership.commandIDs.isEmpty || !requests.isEmpty else { return }
+        let ids = scheduler.shortTempAlarmIDs()
+        refreshReadiness(using: ids)
+        guard let ids else { return }
+        var changed = false
         for command in saved.ownership.commandIDs {
-            for ticket in saved.ownership.activeTickets(command) where !inFlight.contains(ticket.id) &&
-                !scheduler.containsShortTempAlarm(Self.identifier(command: command, ticket: ticket.id)) { remove(ticket) }
+            for ticket in saved.ownership.activeTickets(command) where !inFlight.contains(ticket.id) {
+                let id = Self.alarmID(ticket)
+                guard Self.confirmedMissing(id, in: ids) else { continue }
+                saved.ownership.cancelled(ticket)
+                HiroAlertJournal.shared.resolve(id: id)
+                changed = true
+            }
         }
+        if changed { persist(refresh: false) }
         guard let pump = manager else { return }
         let scope = Self.scope(pump)
-        let requests = pump.shortTempAlarmRequests
         for command in saved.ownership.commandIDs where !saved.ownership.isResolved(command) && saved.scopes[command] == scope {
             if !preparing.contains(command), !requests.contains(where: { $0.commandID == command }), pump.canRetireOrphanShortAlarm(command) {
                 resolve(command)
@@ -216,11 +252,10 @@ import UIKit
         for request in requests {
             guard !busy.contains(request.commandID), !saved.ownership.isResolved(request.commandID) else { continue }
             saved.scopes[request.commandID] = scope
-            if actualTickets(request.commandID, futureOnly: true).count < 2 {
+            if actualTickets(request.commandID, in: ids, futureOnly: true).count < 2 {
                 Task { @MainActor in _ = await ensureGuards(request.commandID, firstDeadline: request.deadline) }
             }
         }
-        refreshReadiness()
     }
 
     /// The system already stopped this ticket. Keep other accepted tickets while adding its successor.
