@@ -5,7 +5,7 @@ import WatchKit
 struct BolusConfirmationView: View {
     @Binding var navigationPath: NavigationPath
     let state: WatchState
-    @Binding var bolusAmount: Double
+    let bolusAmount: Decimal
     @Binding var confirmationProgress: Double
 
     @FocusState private var isCrownFocused: Bool
@@ -17,9 +17,6 @@ struct BolusConfirmationView: View {
     )
 
     var body: some View {
-        let bolusIncrement = Double(truncating: state.bolusIncrement as NSNumber)
-        let adjustedBolusAmount = floor(bolusAmount / bolusIncrement) * bolusIncrement
-
         VStack(spacing: 10) {
             Spacer()
 
@@ -37,7 +34,7 @@ struct BolusConfirmationView: View {
                 HStack {
                     Text("Bolus")
                     Spacer()
-                    Text(String(format: "%.2f \(String(localized: "U", comment: "Insulin unit"))", adjustedBolusAmount))
+                    Text(WatchBolusSteps.label(bolusAmount) + " " + String(localized: "U"))
                         .bold()
                         .foregroundStyle(Color.insulin)
                 }.padding(.horizontal)
@@ -75,11 +72,9 @@ struct BolusConfirmationView: View {
             if newValue >= 1.0 {
                 WKInterfaceDevice.current().play(.success)
 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    // Sends carbs and bolus, or refuses an entry older than 2 min; either way the entry is cleared
-                    state.sendConfirmedEntry(bolusAmount: bolusAmount)
-                    navigationPath.append(NavigationDestinations.acknowledgmentPending)
-                }
+                guard state.bolusAmount == bolusAmount, bolusAmount > 0 else { return }
+                state.sendConfirmedEntry(bolusAmount: bolusAmount)
+                navigationPath.append(NavigationDestinations.acknowledgmentPending)
             } else if newValue > 0 {
                 WKInterfaceDevice.current().play(.click)
             }

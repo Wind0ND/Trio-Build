@@ -249,7 +249,7 @@ struct TrioMainWatchView: View {
                     BolusConfirmationView(
                         navigationPath: $navigationPath,
                         state: state,
-                        bolusAmount: $state.bolusAmount,
+                        bolusAmount: state.bolusAmount,
                         confirmationProgress: $state.confirmationProgress
                     )
                 }

@@ -6,14 +6,23 @@ import WatchKit
 
 struct BolusInputView: View {
     @Binding var navigationPath: NavigationPath
-    @State private var bolusAmount = 0.0
+    @State private var steps = 0
+    @State private var manuallyEdited = false
 
     let state: WatchState
 
     @FocusState private var isCrownFocused: Bool
 
-    private var effectiveBolusLimit: Double {
-        Double(truncating: state.maxBolus as NSNumber)
+    private var maxSteps: Int {
+        WatchBolusSteps.count(for: state.maxBolus, step: state.bolusIncrement)
+    }
+
+    private func setSteps(_ value: Int) {
+        guard value != steps else { return }
+        manuallyEdited = true
+        state.cancelRecommendation()
+        steps = max(0, min(maxSteps, value))
+        state.markEntryEdited()
     }
 
     var trioBackgroundColor = LinearGradient(
@@ -23,13 +32,12 @@ struct BolusInputView: View {
     )
 
     var body: some View {
-        let bolusIncrement = Double(truncating: state.bolusIncrement as NSNumber)
-        let adjustedBolusAmount = floor(bolusAmount / bolusIncrement) * bolusIncrement
+        let selected = WatchBolusSteps.units(for: steps, step: state.bolusIncrement)
 
         // In the "Meal & Bolus" flow the user can dial insulin down to zero (or the
         // recommendation itself is zero). In that case there is nothing to bolus, so
         // offer a plain "Log Carbs" action instead of a dead-end disabled button.
-        let isCarbsOnly = state.carbsAmount > 0 && adjustedBolusAmount <= 0
+        let isCarbsOnly = state.carbsAmount > 0 && steps == 0
         let actionButtonLabel = isCarbsOnly
             ? String(localized: "No Bolus, Log Carbs", comment: "Button Label to Log Carbs on Watch")
             : String(localized: "Enact Bolus")
@@ -42,7 +50,7 @@ struct BolusInputView: View {
                 ))
                 Spacer()
             } else {
-                if effectiveBolusLimit <= 0 {
+                if maxSteps <= 0 {
                     VStack(spacing: 8) {
                         Text("Bolus limit cannot be fetched from phone!").font(.headline)
                         Text("Check device settings, connect to phone, and try again.").font(.caption)
@@ -63,28 +71,28 @@ struct BolusInputView: View {
                     HStack {
                         // "-" Button
                         Button(action: {
-                            if bolusAmount > 0 { bolusAmount -= Double(truncating: state.bolusIncrement as NSNumber) }
+                            setSteps(steps - 1)
                         }) {
                             Image(systemName: "minus.circle.fill")
                                 .font(.title3)
                                 .tint(Color.insulin)
                         }
                         .buttonStyle(.borderless)
-                        .disabled(bolusAmount <= 0)
+                        .disabled(steps <= 0)
 
                         Spacer()
 
-                        Text(String(format: "%.2f \(String(localized: "U", comment: "Insulin unit"))", adjustedBolusAmount))
+                        Text(WatchBolusSteps.label(selected) + " " + String(localized: "U"))
                             .fontWeight(.bold)
                             .font(.system(.title2, design: .rounded))
-                            .foregroundColor(bolusAmount > 0.0 && bolusAmount >= effectiveBolusLimit ? .loopRed : .primary)
+                            .foregroundColor(steps >= maxSteps ? .loopRed : .primary)
                             .focusable(true)
                             .focused($isCrownFocused)
                             .digitalCrownRotation(
-                                $bolusAmount,
+                                Binding<Double>(get: { Double(steps) }, set: { setSteps(Int($0.rounded())) }),
                                 from: 0,
-                                through: effectiveBolusLimit,
-                                by: Double(truncating: state.bolusIncrement as NSNumber),
+                                through: Double(maxSteps),
+                                by: 1,
                                 sensitivity: .medium,
                                 isContinuous: false,
                                 isHapticFeedbackEnabled: true
@@ -94,17 +102,14 @@ struct BolusInputView: View {
 
                         // "+" Button
                         Button(action: {
-                            bolusAmount = min(
-                                effectiveBolusLimit,
-                                bolusAmount + Double(truncating: state.bolusIncrement as NSNumber)
-                            )
+                            setSteps(steps + 1)
                         }) {
                             Image(systemName: "plus.circle.fill")
                                 .font(.title3)
                                 .tint(Color.insulin)
                         }
                         .buttonStyle(.borderless)
-                        .disabled(bolusAmount >= effectiveBolusLimit)
+                        .disabled(steps >= maxSteps)
                     }.padding(.horizontal)
 
                     Text("Insulin")
@@ -114,7 +119,7 @@ struct BolusInputView: View {
 
                     Spacer()
 
-                    if bolusAmount > 0.0 && bolusAmount >= effectiveBolusLimit {
+                    if steps >= maxSteps {
                         Text("Bolus Limit Reached!")
                             .font(.footnote)
                             .foregroundColor(.loopRed)
@@ -125,18 +130,16 @@ struct BolusInputView: View {
                             state.sendCarbsEntry(state.carbsAmount)
                             navigationPath.append(NavigationDestinations.acknowledgmentPending)
                         } else {
-                            state.bolusAmount = min(bolusAmount, effectiveBolusLimit)
+                            state.bolusAmount = selected
+                            state.confirmationProgress = 0
                             navigationPath.append(NavigationDestinations.bolusConfirm)
                         }
                     }
                     .buttonStyle(.bordered)
                     .tint(Color.insulin)
-                    .disabled(!isCarbsOnly && (!(bolusAmount > 0.0) || bolusAmount > effectiveBolusLimit))
+                    .disabled(!isCarbsOnly && (steps <= 0 || steps > maxSteps))
 
-                    Text(String(
-                        format: "\(String(localized: "Recommended:", comment: "Recommended bolus on Watch")) %.1f \(String(localized: "U", comment: "Insulin unit"))",
-                        NSDecimalNumber(decimal: state.recommendedBolus).doubleValue
-                    ))
+                    Text(String(localized: "Recommended:") + " " + WatchBolusSteps.label(state.recommendedBolus) + " " + String(localized: "U"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -155,23 +158,22 @@ struct BolusInputView: View {
                     .clipShape(Circle())
             }
         }
-        // The entry's 2 min clock restarts whenever the amount changes, including a recommendation landing
-        .onChange(of: bolusAmount) { state.markEntryEdited() }
         .onAppear {
             state.markEntryEdited()
-            // Set initial bolus amount to recommended value
-            // Only do this if user has not updated amount previously, e.g., when navigating to next and then back to this view
-            if bolusAmount == 0 {
+            if !manuallyEdited && steps == 0 {
                 state.requestBolusRecommendation()
-                bolusAmount = Double(truncating: NSDecimalNumber(decimal: state.recommendedBolus))
             }
         }
-        // Add onChange to update bolus amount when recommendation changes
-        .onChange(of: state.recommendedBolus) { oldValue, newValue in
-            // Only update if user hasn't modified the value OR if recommendation hasn't changed
-            if bolusAmount == 0 || oldValue != newValue {
-                bolusAmount = Double(truncating: NSDecimalNumber(decimal: newValue))
-            }
+        .onDisappear { state.cancelRecommendation() }
+        .onChange(of: state.bolusIncrement) { _, _ in
+            state.cancelRecommendation()
+            steps = 0
+            manuallyEdited = true
+        }
+        .onChange(of: state.recommendedBolus) { _, value in
+            guard !manuallyEdited else { return }
+            steps = WatchBolusSteps.count(for: value, step: state.bolusIncrement)
+            state.markEntryEdited()
         }
     }
 }

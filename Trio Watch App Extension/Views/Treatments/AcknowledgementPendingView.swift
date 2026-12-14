@@ -55,8 +55,6 @@ struct AcknowledgementPendingView: View {
         // WatchState times out a missing answer by showing a banner (beginAwaitingAcknowledgment), so every
         // request ends here. A timer in this view never started: the flag is already true when the view appears.
         .onChange(of: state.showAcknowledgmentBanner) { _, newValue in
-            // The carbs of an entry are acknowledged on their own, so their banner can end while the user
-            // is being asked to confirm the bolus
             if !newValue, state.pendingBolusOverride == nil {
                 // Navigate back to the root when acknowledgment banner disappears
                 navigationPath.removeLast(navigationPath.count)
@@ -80,8 +78,6 @@ private struct BolusOverrideConfirmationView: View {
     @FocusState private var isCrownFocused: Bool
 
     var body: some View {
-        let bolusAmount = Double(truncating: pendingBolusOverride.amount as NSNumber)
-
         VStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Color.orange)
@@ -94,7 +90,7 @@ private struct BolusOverrideConfirmationView: View {
             HStack {
                 Text("Bolus")
                 Spacer()
-                Text(String(format: "%.2f \(String(localized: "U", comment: "Insulin unit"))", bolusAmount))
+                Text(WatchBolusSteps.label(pendingBolusOverride.amount) + " " + String(localized: "U"))
                     .bold()
                     .foregroundStyle(Color.insulin)
             }.padding(.horizontal)
@@ -132,10 +128,8 @@ private struct BolusOverrideConfirmationView: View {
             if newValue >= 1.0 {
                 WKInterfaceDevice.current().play(.success)
 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    // Shows "Processing…" and the phone's answer, or a banner if nothing could be sent
-                    state.sendBolusRequest(pendingBolusOverride.amount, confirming: pendingBolusOverride)
-                }
+                guard state.pendingBolusOverride == pendingBolusOverride else { return }
+                state.sendBolusRequest(pendingBolusOverride.amount, confirming: pendingBolusOverride)
             } else if newValue > 0 {
                 WKInterfaceDevice.current().play(.click)
             }

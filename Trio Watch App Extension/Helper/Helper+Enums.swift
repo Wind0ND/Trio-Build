@@ -19,21 +19,6 @@ enum AcknowledgementStatus: String, CaseIterable {
     case pending
 }
 
-enum AcknowledgmentCode: String, Codable {
-    case savingCarbs = "saving_carbs"
-    case enactingBolus = "enacting_bolus"
-    case comboComplete = "combo_complete"
-    case carbsLogged = "carbs_logged"
-    case overrideStarted = "override_started"
-    case overrideStopped = "override_stopped"
-    case tempTargetStarted = "temp_target_started"
-    case tempTargetStopped = "temp_target_stopped"
-    case genericSuccess = "success"
-    case genericFailure = "failure"
-    /// A bolus failed a safety check the user may confirm to bolus through.
-    case bolusNeedsOverride = "bolus_needs_override"
-}
-
 /// A bolus the phone blocked on a safety check the user may confirm with the digital crown to bolus through.
 struct PendingBolusOverride: Equatable {
     let amount: Decimal

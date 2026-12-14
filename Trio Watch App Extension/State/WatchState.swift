@@ -41,7 +41,7 @@ import WidgetKit
     var carbsAmount: Int = 0
     var fatAmount: Int = 0
     var proteinAmount: Int = 0
-    var bolusAmount: Double = 0.0
+    var bolusAmount: Decimal = 0
     var confirmationProgress: Double = 0.0
     /// Last time the user opened or changed a carbs/bolus entry; nil when no entry is in progress
     @ObservationIgnored private(set) var entryEditedAt: Date?
@@ -91,6 +91,13 @@ import WidgetKit
     var acknowledgmentMessage: String = ""
     var shouldNavigateToRoot: Bool = true
     var pendingBolusOverride: PendingBolusOverride?
+    @ObservationIgnored private var nightscoutConfiguration: Task<UUID?, Never>?
+    @ObservationIgnored var phoneSupportsRequestIDs = false
+    @ObservationIgnored var pendingReceipt: WatchRequestReceipt?
+    @ObservationIgnored var ambiguousLegacyReplies: Set<WatchAcknowledgmentCode> = []
+    @ObservationIgnored private var feedbackID = UUID()
+    @ObservationIgnored var recommendationRequest: WatchRecommendationRequest?
+    @ObservationIgnored var ambiguousLegacyRecommendation = false
     @ObservationIgnored private var acknowledgmentTimeoutWorkItem: DispatchWorkItem?
 
     /// Long enough for a pump to accept a bolus, short enough that the user isn't left guessing
@@ -272,7 +279,7 @@ import WidgetKit
     /// True only for an entry changed within `entryLifetime`; an entry with no recorded edit is never fresh
     func isEntryFresh(at now: Date = Date()) -> Bool {
         guard let entryEditedAt else { return false }
-        return now.timeIntervalSince(entryEditedAt) <= Self.entryLifetime
+        return (0 ... Self.entryLifetime).contains(now.timeIntervalSince(entryEditedAt))
     }
 
     /// Ends the entry: clears amounts, the recommendation and the confirmation progress
@@ -284,6 +291,7 @@ import WidgetKit
         recommendedBolus = 0
         confirmationProgress = 0
         entryEditedAt = nil
+        cancelRecommendation()
     }
 
     /// Clears an entry older than `entryLifetime`. Returns true when it did, so the caller can
@@ -298,12 +306,20 @@ import WidgetKit
     // MARK: – Handle Acknowledgement Messages FROM Phone
 
     /// Shows "Processing…" and starts the clock for the phone's answer
-    func beginAwaitingAcknowledgment(timeout: TimeInterval = WatchState.acknowledgmentTimeout) {
+    func beginAwaitingAcknowledgment(
+        timeout: TimeInterval = WatchState.acknowledgmentTimeout, receipt: WatchRequestReceipt? = nil
+    ) {
         acknowledgmentTimeoutWorkItem?.cancel()
+        pendingReceipt = receipt
+        let generation = UUID()
+        feedbackID = generation
+        showAcknowledgmentBanner = false
+        isMealBolusCombo = false
         acknowledgementStatus = .pending
         showCommsAnimation = true
 
         let workItem = DispatchWorkItem { [weak self] in
+            guard self?.feedbackID == generation else { return }
             self?.handleMissingAcknowledgment()
         }
         acknowledgmentTimeoutWorkItem = workItem
@@ -316,7 +332,17 @@ import WidgetKit
     func handleMissingAcknowledgment() {
         guard showCommsAnimation else { return }
         WatchLogger.shared.warning(.treatments, "No answer from the phone for the last request")
-        handleAcknowledgment(success: false, message: Self.noAnswerMessage)
+        if let pendingReceipt, !pendingReceipt.requiresID {
+            // Legacy replies have no identity. A late success must never complete the next request.
+            ambiguousLegacyReplies.insert(pendingReceipt.expected)
+            if pendingReceipt.amount != nil {
+                // Both bolus forms can also receive a request to confirm an override.
+                ambiguousLegacyReplies.formUnion([.genericSuccess, .comboComplete])
+            }
+        }
+        let saved = pendingReceipt?.mealSaved == true
+        handleAcknowledgment(success: false, message: saved ? String(localized: "Carbs logged successfully.") + " " +
+            Self.noAnswerMessage : Self.noAnswerMessage)
     }
 
     /// The request was refused on the watch and never sent
@@ -324,36 +350,25 @@ import WidgetKit
         handleAcknowledgment(success: false, message: message)
     }
 
-    func handleAcknowledgment(success: Bool, message: String, isFinal: Bool = true) {
+    func handleAcknowledgment(success: Bool, message: String) {
         acknowledgmentTimeoutWorkItem?.cancel()
         acknowledgmentTimeoutWorkItem = nil
-
-        if success {
-            acknowledgementStatus = .success
-            acknowledgmentMessage = message
-
-            // Hide progress animation
-            DispatchQueue.main.async {
-                self.showCommsAnimation = false
-            }
-        } else {
-            // Hide progress animation
-            DispatchQueue.main.async {
-                self.showCommsAnimation = false
-            }
-            acknowledgementStatus = .failure
-            acknowledgmentMessage = "\(message)"
+        pendingReceipt = nil
+        isMealBolusCombo = false
+        showCommsAnimation = false
+        acknowledgementStatus = success ? .success : .failure
+        acknowledgmentMessage = message
+        let generation = UUID()
+        feedbackID = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard self.feedbackID == generation else { return }
+            self.showAcknowledgmentBanner = true
         }
 
-        if isFinal {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                self.showAcknowledgmentBanner = true
-            }
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                self.showAcknowledgmentBanner = false
-                self.showSyncingAnimation = false // Just ensure this is 100% set to false
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard self.feedbackID == generation else { return }
+            self.showAcknowledgmentBanner = false
+            self.showSyncingAnimation = false
         }
     }
 
@@ -402,29 +417,19 @@ import WidgetKit
     func session(_: WCSession, didReceiveMessage message: [String: Any]) {
         if WatchLogger.shared.handlePhoneMessage(message) { return }
 
-        // Ack at top level — no `watchState` wrapper, no staleness check.
-        if let acknowledged = message[WatchMessageKeys.acknowledged] as? Bool,
-           let ackMessage = message[WatchMessageKeys.message] as? String,
-           let ackCodeRaw = message[WatchMessageKeys.ackCode] as? String
-        {
-            if acknowledged {
-                WatchLogger.shared.info(.treatments, "Phone confirmed request (\(ackCodeRaw)): \(ackMessage)")
-            } else {
-                WatchLogger.shared.warning(.treatments, "Phone rejected request (\(ackCodeRaw)): \(ackMessage)")
-            }
-            DispatchQueue.main.async {
-                self.showSyncingAnimation = false
-            }
-            processWatchMessage(message)
+        if message[WatchMessageKeys.acknowledged] != nil {
+            DispatchQueue.main.async { self.receiveAcknowledgment(message) }
             return
         }
 
         // Recommended bolus is also not part of the WatchState message.
-        if let recommendedBolus = message[WatchMessageKeys.recommendedBolus] as? NSNumber {
+        if let number = message[WatchMessageKeys.recommendedBolus] as? NSNumber,
+           let recommendedBolus = WatchBolusSteps.decimal(number.doubleValue) {
             WatchLogger.shared.debug(.bolus, "Bolus recommendation of \(recommendedBolus) U received")
             DispatchQueue.main.async {
-                self.recommendedBolus = recommendedBolus.decimalValue
-                self.showBolusCalculationProgress = false
+                self.applyRecommendation(
+                    recommendedBolus, reply: message[WatchMessageKeys.requestID] as? String
+                )
             }
             return
         }
@@ -481,6 +486,17 @@ import WidgetKit
         }
 
         lastAcceptedStateDate = date
+        phoneSupportsRequestIDs = payload[WatchMessageKeys.supportsRequestIDs] as? Bool == true
+        // Apply account changes before debounced UI work. Deliver the changes in order,
+        // without waiting for an in-flight GET or POST to finish.
+        if let nightscout = payload[WatchMessageKeys.watchNightscout] as? [String: String] {
+            let previous = nightscoutConfiguration
+            let next = WatchNightscoutCredentials(dictionary: nightscout)
+            nightscoutConfiguration = Task {
+                _ = await previous?.value
+                return await WatchNightscoutUploader.shared.setCredentials(next)
+            }
+        }
         scheduleUIUpdate(with: payload)
         return true
     }
@@ -592,62 +608,46 @@ import WidgetKit
         if hidingAnimation { showSyncingAnimation = false }
     }
 
-    /// Handles incoming messages that either contain an acknowledgement or fresh watchState data  (<15 min)
-    private func processWatchMessage(_ message: [String: Any]) {
-        DispatchQueue.main.async {
-            // 1) Acknowledgment logic
-            if let acknowledged = message[WatchMessageKeys.acknowledged] as? Bool,
-               let ackMessage = message[WatchMessageKeys.message] as? String,
-               let ackCodeRaw = message[WatchMessageKeys.ackCode] as? String,
-               let ackCode = AcknowledgmentCode(rawValue: ackCodeRaw)
-            {
-                DispatchQueue.main.async {
-                    self.showSyncingAnimation = false
-                }
+    /// Called on the main queue. Only the matching terminal reply can dismiss processing.
+    func receiveAcknowledgment(_ message: [String: Any]) {
+        let reply = message[WatchMessageKeys.requestID] as? String
+        guard let success = message[WatchMessageKeys.acknowledged] as? Bool,
+              let text = message[WatchMessageKeys.message] as? String,
+              let raw = message[WatchMessageKeys.ackCode] as? String,
+              let code = WatchAcknowledgmentCode(rawValue: raw),
+              var receipt = pendingReceipt,
+              receipt.accept(id: reply, code: code, success: success)
+        else { return }
+        showSyncingAnimation = false
+        pendingReceipt = receipt
+        if reply != nil { phoneSupportsRequestIDs = true }
+        WatchLogger.shared.info(.treatments, "Phone response (\(raw)): \(text)")
 
-                switch ackCode {
-                case .savingCarbs:
-                    self.isMealBolusCombo = true
-                    self.mealBolusStep = .savingCarbs
-                    self.showCommsAnimation = true
-                    self.handleAcknowledgment(success: acknowledged, message: ackMessage, isFinal: false)
-                case .enactingBolus:
-                    self.isMealBolusCombo = true
-                    self.mealBolusStep = .enactingBolus
-                    self.showCommsAnimation = true
-                    self.handleAcknowledgment(success: acknowledged, message: ackMessage, isFinal: false)
-                case .comboComplete:
-                    self.isMealBolusCombo = false
-                    self.handleAcknowledgment(success: acknowledged, message: ackMessage, isFinal: true)
-                case .bolusNeedsOverride:
-                    self.isMealBolusCombo = false
-                    if let amount = message[WatchMessageKeys.bolus] as? NSNumber,
-                       let overriddenChecks = message[WatchMessageKeys.overriddenBolusChecks] as? [String],
-                       let issuedAt = message[WatchMessageKeys.bolusOverrideIssuedAt] as? TimeInterval
-                    {
-                        // The phone answered, so stop waiting for an answer while the user decides
-                        self.acknowledgmentTimeoutWorkItem?.cancel()
-                        self.acknowledgmentTimeoutWorkItem = nil
-                        self.showCommsAnimation = false
-                        self.pendingBolusOverride = PendingBolusOverride(
-                            amount: amount.decimalValue,
-                            reason: ackMessage,
-                            overriddenChecks: overriddenChecks,
-                            issuedAt: issuedAt
-                        )
-                    } else {
-                        self.handleAcknowledgment(success: false, message: ackMessage, isFinal: true)
-                    }
-                default:
-                    self.isMealBolusCombo = false
-                    self.handleAcknowledgment(success: acknowledged, message: ackMessage, isFinal: true)
-                }
+        switch code {
+        case .savingCarbs, .enactingBolus:
+            // Neither progress step confirms the bolus. Keep the original deadline.
+            isMealBolusCombo = true
+            mealBolusStep = code == .savingCarbs ? .savingCarbs : .enactingBolus
+        case .bolusNeedsOverride:
+            guard let amount = message[WatchMessageKeys.bolus] as? NSNumber,
+                  let confirmed = receipt.amount, WatchBolusSteps.wireValue(confirmed) == amount.doubleValue,
+                  let checks = message[WatchMessageKeys.overriddenBolusChecks] as? [String], !checks.isEmpty,
+                  let issued = message[WatchMessageKeys.bolusOverrideIssuedAt] as? TimeInterval, issued.isFinite
+            else {
+                handleAcknowledgment(success: false, message: text)
+                return
             }
-
-            // 2) Raw watchState data
-            if message[WatchMessageKeys.watchState] != nil {
-                self.acceptWatchStatePayload(message)
-            }
+            acknowledgmentTimeoutWorkItem?.cancel()
+            acknowledgmentTimeoutWorkItem = nil
+            isMealBolusCombo = false
+            showCommsAnimation = false
+            pendingReceipt = nil
+            feedbackID = UUID()
+            pendingBolusOverride = PendingBolusOverride(
+                amount: confirmed, reason: text, overriddenChecks: checks, issuedAt: issued
+            )
+        default:
+            handleAcknowledgment(success: success, message: text)
         }
     }
 
@@ -788,10 +788,8 @@ import WidgetKit
             }
         }
 
-        if let maxBolusValue = message[WatchMessageKeys.maxBolus] {
-            if let decimalValue = (maxBolusValue as? NSNumber)?.decimalValue {
-                maxBolus = decimalValue
-            }
+        if let value = message[WatchMessageKeys.maxBolus] as? NSNumber {
+            maxBolus = WatchBolusSteps.decimal(value.doubleValue) ?? 0
         }
 
         if let maxCarbsValue = message[WatchMessageKeys.maxCarbs] {
@@ -812,11 +810,10 @@ import WidgetKit
             }
         }
 
-        if let bolusIncrement = message[WatchMessageKeys.bolusIncrement] {
-            if let decimalValue = (bolusIncrement as? NSNumber)?.decimalValue {
-                // limit minimum to 0.05 to avoid dealing with 0.025 increments
-                self.bolusIncrement = max(decimalValue, 0.05)
-            }
+        if let value = message[WatchMessageKeys.bolusIncrement] as? NSNumber {
+            // Retain the Watch minimum. The phone also checks the connected pump before enactment.
+            let step = WatchBolusSteps.decimal(value.doubleValue) ?? 0
+            bolusIncrement = step > 0 ? max(step, 0.05) : 0
         }
 
         if let confirmBolusFaster = message[WatchMessageKeys.confirmBolusFaster] {
@@ -920,9 +917,6 @@ import WidgetKit
         if sensorDidChange {
             Task { @MainActor in WatchCGMHost.shared.update(from: self) }
         }
-        if let nightscout = message[WatchMessageKeys.watchNightscout] as? [String: String] {
-            Task { await WatchNightscoutUploader.shared.setCredentials(WatchNightscoutCredentials(dictionary: nightscout)) }
-        }
 
         // the watch's own reading first; the phone's only while the watch has none fresh
         applyOwnOverlay()
@@ -953,7 +947,11 @@ import WidgetKit
             // the phone's copy of a reading is a few seconds off the watch's
             new = readings.filter { $0.dateString > phoneNewest.addingTimeInterval(150) }
         }
-        Task { await WatchNightscoutUploader.shared.upload(adding: new, now: now) }
+        let configuration = nightscoutConfiguration
+        Task {
+            let generation = await configuration?.value
+            await WatchNightscoutUploader.shared.upload(adding: new, now: now, generation: generation)
+        }
     }
 
     /// The watch's own newest reading is shown while it is fresh (`ownReadingFreshFor`), or while it is newer than the

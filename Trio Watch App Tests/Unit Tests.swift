@@ -209,6 +209,71 @@ import WatchKit
         #expect(watchState.acknowledgmentMessage == "Bolus enacted successfully.")
     }
 
+    @Test("A saved meal does not stop the timeout for its bolus")
+    func mealProgressKeepsTimeout() async throws {
+        let receipt = WatchRequestReceipt(
+            message: [WatchMessageKeys.carbs: 20, WatchMessageKeys.bolus: 0.3], requiresID: true
+        )
+        watchState.beginAwaitingAcknowledgment(timeout: 0.1, receipt: receipt)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: receipt.id, WatchMessageKeys.acknowledged: true,
+            WatchMessageKeys.message: "Enacting", WatchMessageKeys.ackCode: "enacting_bolus"
+        ])
+        #expect(watchState.isMealBolusCombo)
+        #expect(watchState.acknowledgementStatus == .pending)
+        try await waitForMainQueue(0.6)
+        #expect(!watchState.isMealBolusCombo)
+        #expect(!watchState.showCommsAnimation)
+        #expect(watchState.acknowledgementStatus == .failure)
+        #expect(watchState.acknowledgmentMessage.hasSuffix(WatchState.noAnswerMessage))
+        #expect(watchState.acknowledgmentMessage != WatchState.noAnswerMessage)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: receipt.id, WatchMessageKeys.acknowledged: true,
+            WatchMessageKeys.message: "Done", WatchMessageKeys.ackCode: "combo_complete"
+        ])
+        #expect(watchState.acknowledgementStatus == .failure)
+    }
+
+    @Test("A mismatched override amount cannot enter confirmation")
+    func mismatchedOverrideRefused() {
+        let receipt = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: true)
+        watchState.beginAwaitingAcknowledgment(receipt: receipt)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: receipt.id, WatchMessageKeys.acknowledged: false,
+            WatchMessageKeys.message: "Review", WatchMessageKeys.ackCode: "bolus_needs_override",
+            WatchMessageKeys.bolus: 0.35, WatchMessageKeys.overriddenBolusChecks: ["maxIOB"],
+            WatchMessageKeys.bolusOverrideIssuedAt: Date().timeIntervalSince1970
+        ])
+        #expect(watchState.pendingBolusOverride == nil)
+        #expect(watchState.acknowledgementStatus == .failure)
+    }
+
+    @Test("Editing and opening a new meal discard old recommendations")
+    func manualEditCancelsRecommendation() {
+        let old = WatchRecommendationRequest(carbs: 20, requiresID: true, deadline: 3)
+        watchState.carbsAmount = 20
+        watchState.recommendationRequest = old
+        watchState.cancelRecommendation()
+        watchState.applyRecommendation(2, reply: old.id, uptime: 1)
+        #expect(watchState.recommendedBolus == 0)
+
+        let current = WatchRecommendationRequest(carbs: 20, requiresID: true, deadline: 5)
+        watchState.recommendationRequest = current
+        watchState.applyRecommendation(2, reply: old.id, uptime: 2)
+        #expect(watchState.recommendedBolus == 0)
+        watchState.applyRecommendation(1, reply: current.id, uptime: 2)
+        #expect(watchState.recommendedBolus == 1)
+    }
+
+    @Test("Unanswered legacy bolus cannot be mistaken for the next one")
+    func legacyTimeout() {
+        let receipt = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: false)
+        watchState.beginAwaitingAcknowledgment(receipt: receipt)
+        watchState.handleMissingAcknowledgment()
+        #expect(watchState.ambiguousLegacyReplies.contains(.genericSuccess))
+        #expect(watchState.ambiguousLegacyReplies.contains(.comboComplete))
+    }
+
     // MARK: - Entries expire after 2 minutes
 
     private let entryStart = Date(timeIntervalSince1970: 1_800_000_000)

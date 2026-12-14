@@ -61,4 +61,40 @@ import Testing
         let batch = (0 ..< 3).map { reading(at: now.addingTimeInterval(Double($0) * 5 * 60)) }
         #expect(BaseNightscoutManager.readings(batch, notIn: []).count == 3)
     }
+
+    @Test("The watch queue is private to one Nightscout endpoint and account")
+    func destinationScope() throws {
+        let first = try #require(URL(string: "https://first.example.org"))
+        let second = try #require(URL(string: "https://second.example.org"))
+        let a = WatchNightscoutCredentials(url: first, secretHash: "first-test-hash")
+        let rotated = WatchNightscoutCredentials(url: first, secretHash: "new-test-hash")
+        let b = WatchNightscoutCredentials(url: second, secretHash: a.secretHash)
+        #expect(a.pendingKey != rotated.pendingKey)
+        #expect(a.pendingKey != b.pendingKey)
+        #expect(a.pendingKey != "WatchNightscoutUploader.pending")
+        #expect(!a.pendingKey.contains("example.org"))
+        #expect(!a.pendingKey.contains(a.secretHash))
+        #expect(WatchNightscoutCredentials(dictionary: a.dictionary)?.pendingKey == a.pendingKey)
+    }
+
+    @Test("Revocation invalidates a pending upload and its late callback cannot clear the new one")
+    func revokedUpload() throws {
+        var transfers = WatchNightscoutTransfers()
+        let startup = transfers.generation
+        let first = transfers.begin(for: startup)
+        let old = try #require(first)
+        let duplicate = transfers.begin(for: startup)
+        #expect(duplicate == nil)
+        transfers.revoke()
+        #expect(transfers.active == nil)
+        let stale = transfers.begin(for: startup)
+        #expect(stale == nil)
+        let generation = transfers.generation
+        let second = transfers.begin(for: generation)
+        let current = try #require(second)
+        transfers.finish(old)
+        #expect(transfers.active == current)
+        transfers.finish(current)
+        #expect(transfers.active == nil)
+    }
 }
