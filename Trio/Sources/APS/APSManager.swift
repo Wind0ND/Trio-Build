@@ -532,6 +532,9 @@ final class BaseAPSManager: APSManager, Injectable {
                 case .initiating,
                      .inProgress:
                     self?.createBolusReporter()
+                case .canceling:
+                    // The same delivery can resume after a failed cancellation.
+                    break
                 case .noBolus:
                     self?.clearBolusReporter()
                 }
@@ -1131,6 +1134,7 @@ final class BaseAPSManager: APSManager, Injectable {
         do {
             _ = try await pump.cancelBolus()
             info(.bolus, "Bolus cancelled")
+            clearBolusReporter()
             callback?(true, String(localized: "Bolus cancelled successfully.", comment: "Success message for canceling a bolus"))
         } catch let cancelError {
             error(.bolus, "Bolus cancellation failed", error: cancelError)
@@ -1148,7 +1152,6 @@ final class BaseAPSManager: APSManager, Injectable {
                 )
             )
         }
-        clearBolusReporter()
     }
 
     private func fetchCurrentTempBasal(date: Date, simulatedPump: Bool) async throws -> TempBasal {
