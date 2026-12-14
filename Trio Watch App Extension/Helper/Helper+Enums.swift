@@ -1,11 +1,11 @@
 import SwiftUI
 import WatchKit
 
-enum NavigationDestinations: String {
-    case acknowledgmentPending = "AcknowledgmentPendingView"
-    case carbsInput = "CarbsInputView"
-    case bolusInput = "BolusInputView"
-    case bolusConfirm = "BolusConfirmView"
+enum NavigationDestinations: Hashable {
+    case acknowledgmentPending
+    case carbsInput
+    case bolusInput
+    case bolusConfirm(amount: Decimal, carbs: Int)
 }
 
 enum MealBolusStep: String {

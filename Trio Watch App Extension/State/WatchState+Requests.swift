@@ -6,10 +6,14 @@ import WatchConnectivity
 extension WatchState {
     /// Sends the entry confirmed with the crown: its carbs, if any, then the bolus.
     /// Refuses an entry older than `entryLifetime` and clears it instead.
-    func sendConfirmedEntry(bolusAmount amount: Decimal, at now: Date = Date()) {
-        guard refuseIfExpired(at: now) == false else { return }
+    func sendConfirmedEntry(bolusAmount amount: Decimal, confirmedCarbs carbs: Int, at now: Date = Date()) {
+        guard pendingReceipt == nil, refuseIfExpired(at: now) == false else { return }
+        guard bolusAmount == amount, carbsAmount == carbs else {
+            clearEntry()
+            handleRequestNotSent(Self.entryExpiredMessage)
+            return
+        }
 
-        let carbs = carbsAmount
         clearEntry()
         // Existing phones support this transaction. The meal must save before the phone
         // can request the bolus. Confirming an override later never resends the meal.
@@ -18,7 +22,7 @@ extension WatchState {
 
     /// Sends a carbs-only entry ("Log Carbs"). Refuses an entry older than `entryLifetime` and clears it instead.
     func sendCarbsEntry(_ amount: Int, at now: Date = Date()) {
-        guard refuseIfExpired(at: now) == false else { return }
+        guard pendingReceipt == nil, refuseIfExpired(at: now) == false else { return }
 
         clearEntry()
         sendCarbsRequest(amount, now)
@@ -39,6 +43,7 @@ extension WatchState {
     func sendBolusRequest(
         _ amount: Decimal, confirming pendingOverride: PendingBolusOverride? = nil, carbs: Int = 0, at now: Date = Date()
     ) {
+        guard pendingReceipt == nil else { return }
         pendingBolusOverride = nil
         guard isAllowedByUsageMode(\.allowsTreatments, .bolus, action: "Bolus") else { return }
 

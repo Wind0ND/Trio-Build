@@ -245,11 +245,12 @@ struct TrioMainWatchView: View {
                         navigationPath: $navigationPath,
                         state: state
                     )
-                case .bolusConfirm:
+                case let .bolusConfirm(amount, carbs):
                     BolusConfirmationView(
                         navigationPath: $navigationPath,
                         state: state,
-                        bolusAmount: state.bolusAmount,
+                        bolusAmount: amount,
+                        carbsAmount: carbs,
                         confirmationProgress: $state.confirmationProgress
                     )
                 }

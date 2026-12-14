@@ -307,10 +307,20 @@ import WatchKit
         #expect(watchState.isEntryFresh(at: entryStart.addingTimeInterval(200)))
     }
 
+    @Test("A changed meal cannot be sent with an older confirmation")
+    func confirmationSnapshotMustMatch() {
+        enterMealBolus()
+        watchState.carbsAmount = 30
+        watchState.sendConfirmedEntry(bolusAmount: 3, confirmedCarbs: 20, at: entryStart)
+        #expect(watchState.acknowledgementStatus == .failure)
+        #expect(watchState.pendingReceipt == nil)
+        expectEntryCleared()
+    }
+
     @Test("Confirming an entry older than 2 minutes sends nothing and clears it") func testExpiredEntryNotSent() throws {
         enterMealBolus()
 
-        watchState.sendConfirmedEntry(bolusAmount: 3.0, at: entryStart.addingTimeInterval(121))
+        watchState.sendConfirmedEntry(bolusAmount: 3.0, confirmedCarbs: 20, at: entryStart.addingTimeInterval(121))
 
         // The expired message, not "phone unreachable", shows nothing was attempted
         #expect(watchState.acknowledgementStatus == .failure)
@@ -321,7 +331,7 @@ import WatchKit
     @Test("Confirming an entry with no recorded edit sends nothing") func testUneditedEntryNotSent() throws {
         watchState.bolusAmount = 3.0
 
-        watchState.sendConfirmedEntry(bolusAmount: 3.0, at: entryStart)
+        watchState.sendConfirmedEntry(bolusAmount: 3.0, confirmedCarbs: 20, at: entryStart)
 
         #expect(watchState.acknowledgmentMessage == WatchState.entryExpiredMessage)
         expectEntryCleared()
@@ -332,7 +342,7 @@ import WatchKit
         // No phone in tests: reaching the "unreachable" refusal proves the send was attempted
         watchState.session = nil
 
-        watchState.sendConfirmedEntry(bolusAmount: 3.0, at: entryStart.addingTimeInterval(60))
+        watchState.sendConfirmedEntry(bolusAmount: 3.0, confirmedCarbs: 20, at: entryStart.addingTimeInterval(60))
 
         #expect(watchState.acknowledgmentMessage == WatchState.phoneUnreachableMessage)
         expectEntryCleared()

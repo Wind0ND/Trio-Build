@@ -132,14 +132,19 @@ struct BolusInputView: View {
                         } else {
                             state.bolusAmount = selected
                             state.confirmationProgress = 0
-                            navigationPath.append(NavigationDestinations.bolusConfirm)
+                            navigationPath.append(
+                                NavigationDestinations.bolusConfirm(amount: selected, carbs: state.carbsAmount)
+                            )
                         }
                     }
                     .buttonStyle(.bordered)
                     .tint(Color.insulin)
                     .disabled(!isCarbsOnly && (steps <= 0 || steps > maxSteps))
 
-                    Text(String(localized: "Recommended:") + " " + WatchBolusSteps.label(state.recommendedBolus) + " " + String(localized: "U"))
+                    Text(
+                        String(localized: "Recommended:") + " " + WatchBolusSteps.label(state.recommendedBolus) +
+                            " " + String(localized: "U")
+                    )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

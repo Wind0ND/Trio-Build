@@ -6,6 +6,7 @@ struct BolusConfirmationView: View {
     @Binding var navigationPath: NavigationPath
     let state: WatchState
     let bolusAmount: Decimal
+    let carbsAmount: Int
     @Binding var confirmationProgress: Double
 
     @FocusState private var isCrownFocused: Bool
@@ -21,11 +22,11 @@ struct BolusConfirmationView: View {
             Spacer()
 
             VStack {
-                if state.carbsAmount > 0 {
+                if carbsAmount > 0 {
                     HStack {
                         Text("Carbs:")
                         Spacer()
-                        Text("\(state.carbsAmount) g")
+                        Text("\(carbsAmount) g")
                             .bold()
                             .foregroundStyle(.orange)
                     }.padding(.horizontal)
@@ -70,10 +71,9 @@ struct BolusConfirmationView: View {
         }
         .onChange(of: confirmationProgress) { _, newValue in
             if newValue >= 1.0 {
+                guard state.bolusAmount == bolusAmount, state.carbsAmount == carbsAmount, bolusAmount > 0 else { return }
                 WKInterfaceDevice.current().play(.success)
-
-                guard state.bolusAmount == bolusAmount, bolusAmount > 0 else { return }
-                state.sendConfirmedEntry(bolusAmount: bolusAmount)
+                state.sendConfirmedEntry(bolusAmount: bolusAmount, confirmedCarbs: carbsAmount)
                 navigationPath.append(NavigationDestinations.acknowledgmentPending)
             } else if newValue > 0 {
                 WKInterfaceDevice.current().play(.click)
