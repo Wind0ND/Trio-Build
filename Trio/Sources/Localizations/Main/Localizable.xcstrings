@@ -1,24 +1,14 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Glucose is continuing to rise" : {
+    "No delay" : { "extractionState" : "manual", "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不等待" } } } },
+    "Glucose is rising. Did you forget to log a meal?" : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "血糖正在持续上升"
-          }
-        }
-      }
-    },
-    "Did you forget to log a meal?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你是不是忘了输入饮食？"
+            "value" : "血糖持续上升，你是不是忘了输入饮食？"
           }
         }
       }
@@ -276,13 +266,13 @@
         }
       }
     },
-    "During the meal window, a qualifying entry suppresses missed-meal alerts. After the delay, only rises since that meal count. Time is measured from eating, including for late entries." : {
+    "By default a meal changes the message, not the rise threshold. An optional delay starts at the recorded meal time. With post-meal reminders off, only missed meals are checked outside the meal window." : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "单次碳水达到最低量后，有效期内不提醒漏报。开启餐后提醒时，延迟结束后只检查进餐以来的升幅。补录也从实际进餐时间算起。"
+            "value" : "默认不等待。单次碳水达到最低量后，有效期内改用餐后提示，升糖条件相同。可选延迟从实际进餐时间算起。关闭餐后提醒则有效期内不提醒。"
           }
         }
       }

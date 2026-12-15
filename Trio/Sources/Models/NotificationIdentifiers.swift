@@ -85,10 +85,10 @@ struct AlertNotificationSnooze: Codable {
         requestedAt = date
     }
 
-    func until(currentOccurrence: UUID?, isCritical: Bool, now: Date) -> Date? {
+    func until(currentOccurrence: UUID?, isCritical: Bool, now: Date, mealRiseInterval: TimeInterval? = nil) -> Date? {
         guard currentOccurrence == occurrence, requestedAt.timeIntervalSince(now) <= 30 else { return nil }
         let category = NotificationCategoryIdentifier.alert(isCritical: isCritical, slug: alertIdentifier, managerIdentifier: managerIdentifier)
-        let duration = category.limitSnooze(action.duration)
+        let duration = mealRiseInterval ?? category.limitSnooze(action.duration)
         let deadline = min(requestedAt, now).addingTimeInterval(duration)
         return deadline > now ? deadline : nil
     }

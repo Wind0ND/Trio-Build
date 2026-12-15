@@ -13,7 +13,13 @@ import Swinject
         didSet {
             guard oldValue != settings, let data = try? JSONEncoder().encode(settings) else { return }
             UserDefaults.standard.set(data, forKey: HiroMealRiseSettings.key)
-            reset()
+            if oldValue.mode != settings.mode {
+                reset()
+            } else {
+                // Tuning an observation window must not throw away the glucose history.
+                generation = UUID()
+                retract()
+            }
         }
     }
     struct Event: Codable, Identifiable {
@@ -144,11 +150,11 @@ import Swinject
             if let last = UserDefaults.standard.object(forKey: Self.cooldown) as? Date,
                last <= now, now.timeIntervalSince(last) < repeatTime { return }
             guard HiroAlarmControls.shared.pauseUntil(manager: Self.source, identifier: Self.slug, now: now) == nil else { return }
-            let title = String(localized: "Glucose is continuing to rise")
-            let question = signal.kind == .missed ? String(localized: "Did you forget to log a meal?") :
+            // AlarmKit shows only the title. Keep the meal distinction there, too.
+            let title = signal.kind == .missed ? String(localized: "Glucose is rising. Did you forget to log a meal?") :
                 String(localized: "Glucose is still rising after a meal. Check the meal record.")
             let details = String(format: String(localized: "Up %@ in %d minutes."), Decimal(signal.increase).formatted(withUnits: units), signal.minutes)
-            let content = Alert.Content(title: title, body: question + " " + details,
+            let content = Alert.Content(title: title, body: details,
                 acknowledgeActionButtonLabel: String(localized: "Stop"))
             let focus = HiroAlarmControls.shared.overridesFocus(.uam, isNight: GlucoseAlertsStore.shared.configuration.isNight(at: now))
             active = true

@@ -36,7 +36,6 @@ struct HiroGlucoseRateSettingsSection: View {
             Text("Leave the glucose limit blank to use the rate alone.")
             Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
                 .font(.footnote).foregroundStyle(.secondary)
-                .font(.footnote).foregroundStyle(.secondary)
         }
         .onChange(of: riseEnabled) { _, _ in changed() }
         .onChange(of: fallEnabled) { _, _ in changed() }

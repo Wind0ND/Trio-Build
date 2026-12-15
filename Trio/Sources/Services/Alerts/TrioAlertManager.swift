@@ -734,7 +734,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             let level = entry?.primitiveInterruptionLevel.flatMap { Alert.InterruptionLevel(storedValue: NSDecimalNumber(decimal: $0)) }
             critical = (level ?? .critical) == .critical
         }
-        guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date()) else { return }
+        let interval = id.alertIdentifier == HiroMealRiseMonitor.slug
+            ? HiroAlarmControls.shared.repeatInterval(manager: id.managerIdentifier, identifier: id.alertIdentifier)
+            : nil
+        guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date(),
+                                        mealRiseInterval: interval) else { return }
         requestSnooze(identifier: id, until: until)
     }
 
@@ -935,7 +939,10 @@ extension BaseTrioAlertManager: TrioModalAlertResponder {
     }
 
     func requestSnooze(identifier: Alert.Identifier, duration: TimeInterval) {
-        let until = duration > 0 ? Date().addingTimeInterval(duration) : .distantPast
+        let effective = identifier.alertIdentifier == HiroMealRiseMonitor.slug
+            ? HiroAlarmControls.shared.repeatInterval(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
+            : duration
+        let until = effective > 0 ? Date().addingTimeInterval(effective) : .distantPast
         requestSnooze(identifier: identifier, until: until)
     }
 

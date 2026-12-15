@@ -47,12 +47,12 @@ struct HiroMealRiseSettingsSections: View {
                 Toggle("Continued rise after meals", isOn: $monitor.settings.afterMeal)
                 if monitor.settings.afterMeal {
                     HiroRiseMinutes(label: "Start checking after", value: $monitor.settings.delay,
-                        range: 5 ... (monitor.settings.mealMinutes - 5), step: 5)
+                        range: 0 ... (monitor.settings.mealMinutes - 5), step: 5)
                 }
             } header: {
                 Text("Meal records")
             } footer: {
-                Text("During the meal window, a qualifying entry suppresses missed-meal alerts. After the delay, only rises since that meal count. Time is measured from eating, including for late entries.")
+                Text("By default a meal changes the message, not the rise threshold. An optional delay starts at the recorded meal time. With post-meal reminders off, only missed meals are checked outside the meal window.")
             }
             Section {
                 HiroRiseMinutes(label: "Remind again after", value: $monitor.settings.repeatMinutes, range: 5 ... 120, step: 5)
@@ -107,7 +107,7 @@ private struct HiroRiseMinutes: View {
     let step: Int
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            LabeledContent(label, value: String(format: String(localized: "%d minutes"), value))
+            LabeledContent(label, value: value == 0 ? String(localized: "No delay") : String(format: String(localized: "%d minutes"), value))
         }
     }
 }

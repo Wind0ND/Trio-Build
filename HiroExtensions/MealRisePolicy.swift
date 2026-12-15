@@ -15,7 +15,7 @@ struct HiroMealRiseSettings: Codable, Equatable {
     var minimumGrams = 10
     var mealMinutes = 120
     var afterMeal = true
-    var delay = 60
+    var delay = 0
     var repeatMinutes = 20
     static let key = "hiro.mealRise.settings.v1"
 
@@ -24,7 +24,7 @@ struct HiroMealRiseSettings: Codable, Equatable {
               let value = try? JSONDecoder().decode(Self.self, from: data),
               value.windows.count == 4, (40 ... 150).contains(value.floor),
               (1 ... 100).contains(value.minimumGrams), (30 ... 360).contains(value.mealMinutes),
-              (5 ... (value.mealMinutes - 5)).contains(value.delay), (5 ... 120).contains(value.repeatMinutes),
+              (0 ... (value.mealMinutes - 5)).contains(value.delay), (5 ... 120).contains(value.repeatMinutes),
               value.windows.allSatisfy({ (10 ... 180).contains($0.minutes) && (5 ... 80).contains($0.rise) })
         else { return Self() }
         return value
@@ -59,9 +59,9 @@ struct HiroMealRisePolicy {
     private var owner = ""
     private var lastLow: Date?
     private var lastRapid: Date?
-    private var mutedEpisode = false
+    private var mutedUntil: Date?
     private var flatSince: Date?
-    mutating func dismissEpisode() { mutedEpisode = true }
+    mutating func dismissEpisode() { mutedUntil = points.last?.time.addingTimeInterval(120 * 60) }
     mutating func rapidAlarm(at time: Date) { lastRapid = time }
 
     enum Decision: Equatable { case ignore, clear, match(Signal) }
@@ -80,14 +80,14 @@ struct HiroMealRisePolicy {
             guard gap >= 30 else { return .ignore }
             if gap > cadence * 1.6 {
                 points.removeAll()
-                mutedEpisode = false
+                mutedUntil = nil
                 flatSince = nil
             }
         }
         if point.mg < 70 {
             lastLow = point.time
             points.removeAll()
-            mutedEpisode = false
+            mutedUntil = nil
             flatSince = nil
             return .clear
         }
@@ -98,23 +98,23 @@ struct HiroMealRisePolicy {
         let trending = point.mg > points[points.count - 3].mg && point.mg >= points[points.count - 2].mg
         if !trending {
             if flatSince == nil { flatSince = point.time }
-            if let flatSince, point.time.timeIntervalSince(flatSince) >= 15 * 60 { mutedEpisode = false }
+            if let flatSince, point.time.timeIntervalSince(flatSince) >= 15 * 60 { mutedUntil = nil }
             return .clear
         }
         flatSince = nil
-        guard !mutedEpisode, point.mg >= Double(settings.floor) * 1.8,
+        guard mutedUntil.map({ $0 <= point.time }) ?? true, point.mg >= Double(settings.floor) * 1.8,
               lastLow.map({ point.time.timeIntervalSince($0) >= 30 * 60 }) ?? true,
               lastRapid.map({ point.time.timeIntervalSince($0) >= 15 * 60 }) ?? true else { return .clear }
 
         let meal = Self.latestMeal(meals, at: point.time, settings: settings)
         if let meal {
-            guard settings.afterMeal, point.time.timeIntervalSince(meal) >= Double(settings.delay) * 60 else { return .clear }
+            // No waiting by default. A meal distinguishes the wording, not the glucose evidence.
+            guard settings.afterMeal, settings.delay == 0 || point.time.timeIntervalSince(meal) >= Double(settings.delay) * 60 else { return .clear }
         }
         for rule in settings.windows.filter(\.enabled).sorted(by: { $0.minutes < $1.minutes }) {
             let start = point.time.addingTimeInterval(-Double(rule.minutes) * 60)
             guard let i = points.lastIndex(where: { $0.time <= start.addingTimeInterval(min(30, cadence * 0.2)) }),
-                  start.timeIntervalSince(points[i].time) < cadence * 1.5,
-                  meal.map({ points[i].time >= $0 }) ?? true else { continue }
+                  start.timeIntervalSince(points[i].time) < cadence * 1.5 else { continue }
             let delta = point.mg - points[i].mg
             guard delta + 1e-8 >= Double(rule.rise) * 1.8 else { continue }
             let segment = points[i...]

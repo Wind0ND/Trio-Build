@@ -415,7 +415,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     @discardableResult private func glucoseStoreAndHeartDecision(
-        syncDate: Date, glucose: [BloodGlucose], isAuthorized: @Sendable () -> Bool = { true }, sourceID: String? = nil
+        syncDate: Date, glucose: [BloodGlucose], isAuthorized: @escaping @Sendable () -> Bool = { true }, sourceID: String? = nil
     ) async throws -> Bool {
         guard isAuthorized() else { return false }
         if glucose.contains(where: \.isSimulated),

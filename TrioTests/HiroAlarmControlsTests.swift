@@ -37,7 +37,7 @@ import UserNotifications
     func mealDelay() {
         var settings = HiroMealRiseSettings()
         #expect(replay(duration: 60, meal: 9)?.0 == 25)
-        #expect(replay(duration: 60, meal: 10)?.0 == 60)
+        #expect(replay(duration: 60, meal: 10)?.0 == 25)
         #expect(replay(duration: 180, meal: 10)?.1 == .postMeal)
         settings.delay = 35
         #expect(replay(duration: 60, meal: 10, settings: settings)?.0 == 35)
@@ -81,7 +81,9 @@ import UserNotifications
         policy.rapidAlarm(at: sampleStart.addingTimeInterval(75 * 60))
         #expect(feed(80, 160, "B") == .clear)
         policy.dismissEpisode()
-        #expect(feed(90, 170, "B") == .clear)
+        #expect(feed(85, 170, "B") == .clear)
+        #expect(feed(90, 180, "B") == .clear)
+        #expect(feed(95, 190, "B") == .clear)
     }
 
     @Test("Meal rise privacy and configurable Stop deadline remain isolated")
@@ -102,6 +104,43 @@ import UserNotifications
         controls.pause(manager: "hiro.mealRise", identifier: slug, now: now)
         #expect(controls.pauseUntil(manager: "hiro.mealRise", identifier: slug, now: now) == now.addingTimeInterval(2100))
         #expect(controls.pauseUntil(manager: "Trio", identifier: "glucose.high.primary", now: now) == nil)
+    }
+
+    @Test("Meal rise rechecks a late entry and keeps its Stop separate from low alarms")
+    func mealCorrection() throws {
+        var policy = HiroMealRisePolicy()
+        let t = sampleStart
+        var decision = HiroMealRisePolicy.Decision.ignore
+        for minute in stride(from: 0, through: 25, by: 5) {
+            let date = t.addingTimeInterval(Double(minute * 60))
+            decision = policy.ingest(.init(time: date, mg: 72 + 1.8 * Double(minute)), source: "A", now: date,
+                interval: 300, meals: [], settings: .init())
+        }
+        if case .match = decision {} else { Issue.record("Missing first reminder") }
+        let next = t.addingTimeInterval(1800)
+        let meal = HiroMealRisePolicy.Meal(time: t.addingTimeInterval(600), grams: 30, isEquivalent: false)
+        let after = policy.ingest(.init(time: next, mg: 126), source: "A", now: next, interval: 300,
+            meals: [meal], settings: .init())
+        if case let .match(signal) = after { #expect(signal.kind == .postMeal) }
+        else { Issue.record("Logging a meal must not erase ongoing glucose evidence") }
+        let id = UUID()
+        let content = UNMutableNotificationContent()
+        content.userInfo = [AlertUserInfoKey.managerIdentifier.rawValue: HiroMealRiseMonitor.source,
+            AlertUserInfoKey.alertIdentifier.rawValue: HiroMealRiseMonitor.slug,
+            AlertUserInfoKey.occurrence.rawValue: id.uuidString]
+        let stop = try #require(AlertNotificationSnooze(content: content, action: .configuredStop, at: next))
+        #expect(stop.until(currentOccurrence: id, isCritical: true, now: next, mealRiseInterval: 1200) == next.addingTimeInterval(1200))
+        #expect(stop.until(currentOccurrence: UUID(), isCritical: true, now: next, mealRiseInterval: 1200) == nil)
+    }
+
+    @Test("Meal rise has no trigger if all windows are disabled")
+    func mealWindows() {
+        var s = HiroMealRiseSettings()
+        for i in s.windows.indices { s.windows[i].enabled = false }
+        #expect(replay(duration: 180, settings: s) == nil)
+        s.windows[1] = .init(minutes: 20, rise: 10)
+        s.floor = 70
+        #expect(replay(duration: 60, settings: s)?.0 == 30)
     }
 
     @MainActor @Test("Meal rise opens treatment without changing normal history routing")
