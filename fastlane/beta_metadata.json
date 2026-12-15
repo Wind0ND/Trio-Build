@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Improves progress checks after reconnecting and keeps existing reminders during temporary read failures. Related entries now save together. Watch confirmations use the exact value submitted and distinguish progress from a final reply. Improves background recovery, Live Activity cleanup and log export. If a result is unclear, check the phone and device history before submitting again."
+    "whats_new": "Alarm settings now group conditions, sounds and Focus options. Sustained rise reminders distinguish possible missing entries from continued rises after recorded meals. Includes adjustable windows, silent detection and a separate privacy color. Verify the time and existing records before adding an entry."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "改进设备重连后的进度确认与提醒保护。多项记录会一起保存，保存失败时停止后续操作。统一手表显示与提交的数值，区分处理中、已完成和未收到确认。优化后台恢复、实时活动关闭和日志导出。若结果未确认，请先核对手机和设备记录，避免重复提交。"
+    "whats_new": "按提醒类型整理触发条件、声音和专注模式。新增持续升糖与餐食提醒，区分可能漏记和餐后持续上升，支持自定义观察窗口、静默检测和独立隐私颜色。补录前请核对实际时间与已有记录。"
   }
 }

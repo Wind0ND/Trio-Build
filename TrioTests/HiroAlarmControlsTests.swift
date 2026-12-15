@@ -7,6 +7,111 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
+
+    private let sampleStart = Date(timeIntervalSince1970: 1700000000)
+    private func replay(duration: Int, cadence: Int = 1, meal: Double? = nil,
+                        settings: HiroMealRiseSettings = .init()) -> (Int, HiroMealRisePolicy.Kind)? {
+        var policy = HiroMealRisePolicy()
+        let entries = meal.map { [HiroMealRisePolicy.Meal(time: sampleStart, grams: $0, isEquivalent: false)] } ?? []
+        for minute in stride(from: 0, through: duration, by: cadence) {
+            let date = sampleStart.addingTimeInterval(Double(minute * 60))
+            let point = HiroMealRisePolicy.Point(time: date, mg: 72 + Double(minute) * 108 / Double(duration))
+            let result = policy.ingest(point, source: "A", now: date, interval: Double(cadence * 60), meals: entries, settings: settings)
+            if case let .match(signal) = result { return (minute, signal.kind) }
+        }
+        return nil
+    }
+
+    @Test("Meal rise detects slow and fast ramps at both sensor cadences")
+    func mealRamps() {
+        for cadence in [1, 5] {
+            for duration in [60, 120, 180] {
+                let result = replay(duration: duration, cadence: cadence)
+                #expect(result?.0 == duration * 5 / 12)
+                #expect(result?.1 == .missed)
+            }
+        }
+    }
+
+    @Test("Meal rise switches to post-meal after the configured delay without double firing")
+    func mealDelay() {
+        var settings = HiroMealRiseSettings()
+        #expect(replay(duration: 60, meal: 9)?.0 == 25)
+        #expect(replay(duration: 60, meal: 10)?.0 == 60)
+        #expect(replay(duration: 180, meal: 10)?.1 == .postMeal)
+        settings.delay = 35
+        #expect(replay(duration: 60, meal: 10, settings: settings)?.0 == 35)
+        settings.afterMeal = false
+        #expect(replay(duration: 60, meal: 10, settings: settings) == nil)
+        settings.mode = .off
+        #expect(replay(duration: 60, settings: settings) == nil)
+    }
+
+    @Test("Meal rise ignores future, expired, small and equivalent entries and uses actual time")
+    func mealEligibility() {
+        let t = sampleStart
+        let entries = [HiroMealRisePolicy.Meal(time: t, grams: 9, isEquivalent: false),
+                       .init(time: t, grams: 30, isEquivalent: true),
+                       .init(time: t.addingTimeInterval(1), grams: 40, isEquivalent: false),
+                       .init(time: t.addingTimeInterval(-7200), grams: 50, isEquivalent: false)]
+        #expect(HiroMealRisePolicy.latestMeal(entries, at: t, settings: .init()) == nil)
+        let actual = t.addingTimeInterval(-3600)
+        let late = HiroMealRisePolicy.Meal(time: actual, grams: 20, isEquivalent: false)
+        #expect(HiroMealRisePolicy.latestMeal(entries + [late], at: t, settings: .init()) == actual)
+    }
+
+    @Test("Meal rise rejects gaps, stale or duplicate samples, isolated spikes and low recovery")
+    func mealNoise() {
+        var policy = HiroMealRisePolicy()
+        func feed(_ minute: Int, _ mg: Double, _ source: String = "A", _ age: Double = 0) -> HiroMealRisePolicy.Decision {
+            let t = sampleStart.addingTimeInterval(Double(minute * 60))
+            return policy.ingest(.init(time: t, mg: mg), source: source, now: t.addingTimeInterval(age),
+                interval: 300, meals: [], settings: .init())
+        }
+        #expect(feed(0, 100) == .clear)
+        #expect(feed(5, 101) == .clear)
+        #expect(feed(10, 102) == .clear)
+        #expect(feed(15, 140) == .clear)
+        #expect(feed(15, 150) == .ignore)
+        #expect(feed(20, 150, "A", 500) == .ignore)
+        #expect(feed(40, 140) == .clear)
+        #expect(feed(45, 150, "B") == .clear)
+        _ = feed(50, 65, "B")
+        for i in 1 ... 5 { #expect(feed(50 + 5 * i, 85 + 12 * Double(i), "B") == .clear) }
+        policy.rapidAlarm(at: sampleStart.addingTimeInterval(75 * 60))
+        #expect(feed(80, 160, "B") == .clear)
+        policy.dismissEpisode()
+        #expect(feed(90, 170, "B") == .clear)
+    }
+
+    @Test("Meal rise privacy and configurable Stop deadline remain isolated")
+    func mealPrivacy() throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        var settings = HiroMealRiseSettings()
+        settings.repeatMinutes = 35
+        settings.mode = .silent
+        defaults.set(try JSONEncoder().encode(settings), forKey: HiroMealRiseSettings.key)
+        #expect(HiroMealRiseSettings.read(defaults) == settings)
+        let slug = HiroMealRiseMonitor.slug
+        #expect(PrivacyGlucoseAlarm(identifier: slug) == .mealRise)
+        #expect(PrivacyGlucoseAlarm.mealRise.color != PrivacyGlucoseAlarm.high.color)
+        let controls = HiroAlarmControls(defaults: defaults)
+        let now = sampleStart
+        controls.pause(manager: "hiro.mealRise", identifier: slug, now: now)
+        #expect(controls.pauseUntil(manager: "hiro.mealRise", identifier: slug, now: now) == now.addingTimeInterval(2100))
+        #expect(controls.pauseUntil(manager: "Trio", identifier: "glucose.high.primary", now: now) == nil)
+    }
+
+    @MainActor @Test("Meal rise opens treatment without changing normal history routing")
+    func mealRoute() {
+        let route = HiroAlertHistoryNavigation()
+        route.request(occurrence: UUID(), treatment: true)
+        #expect(route.openTreatment)
+        route.request(occurrence: UUID())
+        #expect(!route.openTreatment)
+    }
     @Test("Unreadable AlarmKit state never retires a protected alarm")
     func shortTempAlarmReadFailure() {
         let id = UUID()

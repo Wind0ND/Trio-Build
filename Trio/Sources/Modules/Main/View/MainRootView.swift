@@ -29,7 +29,7 @@ extension Main {
                     let destinationRouter = router
                     HiroAlertHistoryNavigation.shared.attach(owner: alertHistoryOwner) {
                         destinationRouter.mainSecondaryModalView.send(nil)
-                        destinationRouter.mainModalScreen.send(.alertJournal)
+                        destinationRouter.mainModalScreen.send(HiroAlertHistoryNavigation.shared.openTreatment ? .treatmentView : .alertJournal)
                     }
                 }
                 .onDisappear { HiroAlertHistoryNavigation.shared.detach(owner: alertHistoryOwner) }

@@ -7,6 +7,7 @@ import UserNotifications
     static let shared = HiroAlertHistoryNavigation()
     static let earlyResponses = HiroNotificationResponseHandoff<UNNotificationResponse>()
     @Published private(set) var focusedOccurrence: UUID?
+    private(set) var openTreatment = false
     private var pending = false
     private var owner: UUID?
     private var handler: (() -> Void)?
@@ -23,7 +24,8 @@ import UserNotifications
         return !manager.isEmpty && !alert.isEmpty
     }
 
-    func request(occurrence: UUID? = nil) {
+    func request(occurrence: UUID? = nil, treatment: Bool = false) {
+        openTreatment = treatment
         focusedOccurrence = occurrence
         pending = true
         scheduleFlush()

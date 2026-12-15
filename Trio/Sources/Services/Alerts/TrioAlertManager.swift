@@ -380,6 +380,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             return
         }
         info(.alerts, "Alert \(effective.identifier.value) issued, level \(effective.interruptionLevel)")
+        HiroMealRiseMonitor.accepted(effective.identifier, at: now)
         var metadata = effective.metadata ?? [:]
         let occurrence = UUID()
         metadata[HiroAlertJournal.occurrenceKey] = .init(occurrence.uuidString)
@@ -512,7 +513,9 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         let muted = muter.shouldMute(at: now)
         for entry in entries {
             let identifier = Alert.Identifier(managerIdentifier: entry.managerIdentifier, alertIdentifier: entry.alertIdentifier)
-            guard HiroLoopReminderPreferences.shared.allows(identifier) else {
+            // A trend from a previous process is not current evidence.
+            guard identifier.alertIdentifier != HiroMealRiseMonitor.slug,
+                  HiroLoopReminderPreferences.shared.allows(identifier) else {
                 alertHistoryStorage.acknowledgeAlert(entry.issuedDate, nil)
                 continue
             }

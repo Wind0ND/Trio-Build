@@ -9,30 +9,33 @@ struct HiroGlucoseRateSettingsSection: View {
     @AppStorage(HiroRapidGlucosePreferences.glucoseLimitKey(.rise)) private var riseGlucoseLimit = 0.0
     @AppStorage(HiroRapidGlucosePreferences.glucoseLimitKey(.fall)) private var fallGlucoseLimit = 0.0
 
+    let rising: Bool
     var body: some View {
         Section("Rapid glucose changes") {
-            Toggle("Glucose Rising Fast", isOn: $riseEnabled)
-            Stepper(value: $riseThreshold, in: 0.05 ... 0.50, step: 0.05) {
-                HStack { Text("Rise threshold"); Spacer(); Text(riseThreshold, format: .number.precision(.fractionLength(2))) }
-            }.disabled(!riseEnabled)
-            VStack(alignment: .leading) {
-                Text("Current glucose above (mmol/L)")
-                glucoseLimitField($riseGlucoseLimit)
-            }.disabled(!riseEnabled)
-            Toggle("Glucose Falling Fast", isOn: $fallEnabled)
-            Stepper(value: $fallThreshold, in: 0.05 ... 0.50, step: 0.05) {
-                HStack { Text("Fall threshold"); Spacer(); Text(fallThreshold, format: .number.precision(.fractionLength(2))) }
-            }.disabled(!fallEnabled)
-            VStack(alignment: .leading) {
-                Text("Current glucose below (mmol/L)")
-                glucoseLimitField($fallGlucoseLimit)
-            }.disabled(!fallEnabled)
+            if rising {
+                Toggle("Glucose Rising Fast", isOn: $riseEnabled)
+                Stepper(value: $riseThreshold, in: 0.05 ... 0.50, step: 0.05) {
+                    HStack { Text("Rise threshold"); Spacer(); Text(riseThreshold, format: .number.precision(.fractionLength(2))) }
+                }.disabled(!riseEnabled)
+                VStack(alignment: .leading) {
+                    Text("Current glucose above (mmol/L)")
+                    glucoseLimitField($riseGlucoseLimit)
+                }.disabled(!riseEnabled)
+            } else {
+                Toggle("Glucose Falling Fast", isOn: $fallEnabled)
+                Stepper(value: $fallThreshold, in: 0.05 ... 0.50, step: 0.05) {
+                    HStack { Text("Fall threshold"); Spacer(); Text(fallThreshold, format: .number.precision(.fractionLength(2))) }
+                }.disabled(!fallEnabled)
+                VStack(alignment: .leading) {
+                    Text("Current glucose below (mmol/L)")
+                    glucoseLimitField($fallGlucoseLimit)
+                }.disabled(!fallEnabled)
+            }
             Text("Trio also offers separate rate alarms. Enabling both for the same direction can produce two alerts.")
                 .font(.footnote).foregroundStyle(.secondary)
             Text("Leave the glucose limit blank to use the rate alone.")
             Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Text("Set Focus override and ringing duration for each direction in Alarm settings. The same direction can alert again 15 minutes after ringing stops.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onChange(of: riseEnabled) { _, _ in changed() }

@@ -18,7 +18,7 @@ enum HiroFocusWindow: String, CaseIterable, Codable {
 final class HiroAlarmControls {
     enum Family: String, CaseIterable, Codable {
         case urgentLow, low, forecastLow, high, carbs, rapidRise, rapidFall
-        case pumpDelivery, pumpState, cgm, loop, algorithm, meal, data, other
+        case uam, pumpDelivery, pumpState, cgm, loop, algorithm, meal, data, other
     }
     // Persisted in UserDefaults. Keep the original three values stable.
     enum RingMode: Int { case inherit = 0, timed = 1, untilStopped = 2, off = 3 }
@@ -31,7 +31,7 @@ final class HiroAlarmControls {
     static let backgroundFamilies: [Family] = [.loop, .algorithm, .data]
 
     static func isGlucose(_ family: Family) -> Bool {
-        originalGlucoseFamilies.contains(family) || rapidGlucoseFamilies.contains(family)
+        family == .uam || originalGlucoseFamilies.contains(family) || rapidGlucoseFamilies.contains(family)
     }
 
     static func duration(mode: RingMode, seconds: TimeInterval) -> TimeInterval? {
@@ -60,6 +60,7 @@ final class HiroAlarmControls {
             case "low": return .low
             case "forecastedLow": return .forecastLow
             case "high": return .high
+            case "mealRise": return .uam
             case "carbsRequired": return .carbs
             case "rapidRise", "risingFast": return .rapidRise
             case "rapidFall", "fallingFast": return .rapidFall
@@ -84,7 +85,7 @@ final class HiroAlarmControls {
     static func eventKey(_ event: String) -> String { "hiro.alarmControls.event." + event + ".overrideFocus" }
 
     static func defaultFocus(_ family: Family) -> HiroFocusWindow {
-        [.rapidRise, .rapidFall, .meal].contains(family) ? .always : .off
+        [.rapidRise, .rapidFall, .meal, .uam].contains(family) ? .always : .off
     }
 
     func overridesFocus(_ family: Family, isNight: Bool) -> Bool {
@@ -119,13 +120,18 @@ final class HiroAlarmControls {
         isGlucose(family(manager: manager, identifier: identifier))
     }
 
+    func repeatInterval(manager: String, identifier: String) -> TimeInterval {
+        guard Self.family(manager: manager, identifier: identifier) == .uam else { return Self.glucoseRepeatInterval }
+        return Double(HiroMealRiseSettings.read(defaults).repeatMinutes) * 60
+    }
+
     private static let lock = NSLock()
     private let pausesKey = "hiro.alarmControls.pauses.v1"
     private func scope(_ manager: String, _ identifier: String) -> String { manager + "|" + identifier }
     func pause(manager: String, identifier: String, now: Date, until: Date? = nil,
                preservingStopAfter issuedAt: Date? = nil) {
         guard Self.isGlucose(manager: manager, identifier: identifier) else { return }
-        let deadline = until ?? now.addingTimeInterval(Self.glucoseRepeatInterval)
+        let deadline = until ?? now.addingTimeInterval(repeatInterval(manager: manager, identifier: identifier))
         guard deadline > now else { return }
         Self.lock.lock(); defer { Self.lock.unlock() }
         var pauses = (defaults.dictionary(forKey: pausesKey) as? [String: Date] ?? [:]).filter { $0.value > now.addingTimeInterval(-86_400) }
@@ -154,7 +160,7 @@ final class HiroAlarmControls {
         }
         guard let last else { return true }
         guard let duration = ringDuration(manager: manager, identifier: identifier) else { return false }
-        return now.timeIntervalSince(last) >= duration + Self.glucoseRepeatInterval
+        return now.timeIntervalSince(last) >= duration + repeatInterval(manager: manager, identifier: identifier)
     }
 }
 

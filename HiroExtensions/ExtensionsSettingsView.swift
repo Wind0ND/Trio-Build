@@ -10,7 +10,6 @@ import Swinject
 struct HiroExtensionsSettingsView: BaseView {
     let resolver: Resolver
     @ObservedObject var state: Settings.StateModel
-    @StateObject private var alertStore = HiroLoopReminderPreferences.shared
     @Environment(\.colorScheme) var colorScheme
     @Environment(AppState.self) var appState
 
@@ -20,11 +19,6 @@ struct HiroExtensionsSettingsView: BaseView {
                 ForEach(HiroExtensionCatalog.navigationItems) { item in
                     Text(LocalizedStringKey(item.title)).navigationLink(to: item.view, from: self)
                 }
-            }
-            Section {
-                Toggle("Loop timeout reminders", isOn: $alertStore.enabled)
-            } footer: {
-                Text("Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder. Other alerts remain enabled.")
             }
             Section {
                 NavigationLink {
@@ -40,29 +34,6 @@ struct HiroExtensionsSettingsView: BaseView {
         .background(appState.trioBackgroundColor(for: colorScheme))
         .navigationTitle("Extensions")
         .onAppear { configureView() }
-    }
-}
-
-struct HiroLowGlucoseAlarmSettingsView: View {
-    let resolver: Resolver
-
-    var body: some View {
-        Form {
-            HiroGlucoseRateSettingsSection()
-            Section("Low glucose alarms") {
-                Text("Low and urgent-low alarms ring for two minutes by default. Set ringing duration in Alarm settings.")
-                Text("A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.")
-            }
-            Section {
-                NavigationLink {
-                    GlucoseAlerts.RootView(resolver: resolver)
-                } label: {
-                    Text("Glucose Alerts")
-                }
-                Text("Other alarms retain their own settings.").font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("Glucose alarms")
     }
 }
 

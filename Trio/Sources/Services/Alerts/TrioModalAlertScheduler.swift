@@ -84,7 +84,7 @@ final class TrioModalAlertScheduler: ObservableObject {
         let identifiers = active.map(\.identifier)
         for identifier in identifiers {
             let configured = HiroAlarmControls.isGlucose(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
-                ? HiroAlarmControls.glucoseRepeatInterval : duration
+                ? HiroAlarmControls.shared.repeatInterval(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) : duration
             responder?.requestSnooze(identifier: identifier, duration: configured)
         }
         active.removeAll()
@@ -216,6 +216,7 @@ struct TrioAlertBanner: View {
     }
 
     private var accent: Color {
+        if alert.identifier.alertIdentifier == HiroMealRiseMonitor.slug { return PrivacyGlucoseAlarm.mealRise.color.swiftUIColor }
         if privateAlerts, let kind = TrioPrivacyAlert.kind(alert) { return kind.color.swiftUIColor }
         switch alert.interruptionLevel {
         case .critical: return .red
@@ -283,7 +284,18 @@ struct TrioAlertBanner: View {
             Task { await HiroAlertBannerAction.open(occurrence: occurrence, presentedIdentifier: alert.identifier) }
         }
         .contextMenu {
-            Button { onSnooze(BaseTrioAlertManager.quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }
+            if alert.identifier.alertIdentifier == HiroMealRiseMonitor.slug {
+                if !privateAlerts && !viewingLock.isLocked {
+                    Button("No meal this time", systemImage: "checkmark.circle") {
+                        HiroMealRiseMonitor.shared.dismissEpisode()
+                    }
+                }
+                Button("Remind me later", systemImage: "clock") {
+                    onSnooze(Double(HiroMealRiseMonitor.shared.settings.repeatMinutes) * 60)
+                }
+            } else {
+                Button { onSnooze(BaseTrioAlertManager.quickSnooze) } label: { Label(String(localized: "Stop"), systemImage: "stop.circle") }
+            }
         }
     }
 

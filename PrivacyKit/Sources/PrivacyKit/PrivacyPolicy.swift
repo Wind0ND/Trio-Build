@@ -176,7 +176,9 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
 }
 
 public enum PrivacyGlucoseAlarm: String, CaseIterable, Sendable {
-    case urgentLow, low, forecastedLow, high, carbsRequired, rapidRise, rapidFall
+    case urgentLow, low, forecastedLow, high, carbsRequired, rapidRise, rapidFall, mealRise
+
+    public static let mealColorKey = "hiro.mealRise.privacyTint"
 
     public init?(identifier: String) {
         let parts = identifier.split(separator: ".")
@@ -192,6 +194,12 @@ public enum PrivacyGlucoseAlarm: String, CaseIterable, Sendable {
 
     public var color: PrivacyColor {
         switch self {
+        case .mealRise:
+            switch UserDefaults.standard.string(forKey: Self.mealColorKey) {
+            case "teal": return PrivacyColor(hex: 0x009E95)
+            case "pink": return PrivacyColor(hex: 0xDB579D)
+            default: return PrivacyColor(hex: 0xF5AD19)
+            }
         case .urgentLow: return PrivacyColor.palette[0]
         case .low, .forecastedLow, .carbsRequired, .rapidFall: return PrivacyColor.palette[1]
         case .high, .rapidRise: return PrivacyColor.palette[5]

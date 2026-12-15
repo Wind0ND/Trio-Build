@@ -99,6 +99,12 @@ enum HiroMealAlarmActions {
             return
         }
         #endif
+        let record = occurrence.flatMap { activeRecord($0, in: HiroAlertJournal.shared.recent()) }
+        if record?.kind == HiroMealRiseMonitor.slug || presentedIdentifier?.alertIdentifier == HiroMealRiseMonitor.slug {
+            if let occurrence { await stop(occurrence, presentedIdentifier: presentedIdentifier) }
+            HiroAlertHistoryNavigation.shared.request(occurrence: occurrence, treatment: true)
+            return
+        }
         await open(occurrence: occurrence, navigation: .shared) { await stop($0, presentedIdentifier: presentedIdentifier) }
     }
 

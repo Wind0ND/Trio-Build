@@ -9,19 +9,12 @@ struct HiroAlarmControlsSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Foreground alert banners", isOn: $banners)
-            }
-            Section {
-                NavigationLink("Glucose alarm conditions") { HiroLowGlucoseAlarmSettingsView(resolver: resolver) }
-                Text("Trio glucose alarms").font(.footnote).foregroundStyle(.secondary)
+            Section("Glucose alarms") {
                 ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
-                Text("hiro rapid glucose alarms").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Glucose trends") {
+                HiroAlarmTimingRow(family: .uam)
                 ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
-            } header: {
-                Text("Glucose alarms")
-            } footer: {
-                Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
             }
             Section("Device Alarms") {
                 ForEach(HiroAlarmControls.deviceFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
@@ -29,12 +22,14 @@ struct HiroAlarmControlsSettingsView: View {
             Section("Loop and background") {
                 ForEach(HiroAlarmControls.backgroundFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
             }
-            Section("Meal-Time Reminder") {
+            Section("Other reminders") {
                 HiroAlarmTimingRow(family: .meal)
+                HiroAlarmTimingRow(family: .other)
             }
             Section {
-                DisclosureGroup("Other alarms") {
-                    HiroAlarmTimingRow(family: .other)
+                Toggle("Foreground alert banners", isOn: $banners)
+                NavigationLink("Add alarms and edit day or night periods") {
+                    GlucoseAlerts.RootView(resolver: resolver)
                 }
             } footer: {
                 Text("Ringing duration applies to AlarmKit and in-app audio. iOS controls the sound length of ordinary notifications.")
@@ -46,6 +41,19 @@ struct HiroAlarmControlsSettingsView: View {
 
 private struct HiroAlarmTimingRow: View {
     let family: HiroAlarmControls.Family
+    @ObservedObject private var glucose = GlucoseAlertsStore.shared
+    @ObservedObject private var monitor = HiroMealRiseMonitor.shared
+    @ObservedObject private var loop = HiroLoopReminderPreferences.shared
+    @State private var editing: GlucoseAlert?
+    @AppStorage("hiro.rapidGlucose.rise.enabled") private var rise = true
+    @AppStorage("hiro.rapidGlucose.fall.enabled") private var fall = true
+    @AppStorage("hiro.rapidGlucose.rise.threshold") private var riseRate = 0.20
+    @AppStorage("hiro.rapidGlucose.fall.threshold") private var fallRate = 0.20
+    private var units: GlucoseUnits { TrioApp.resolver.resolve(SettingsManager.self)?.settings.units ?? .mmolL }
+    private var native: [GlucoseAlert] {
+        glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
+    }
+
     @AppStorage private var ringMode: Int
     @AppStorage private var seconds: Double
 
@@ -58,50 +66,131 @@ private struct HiroAlarmTimingRow: View {
     var body: some View {
         NavigationLink {
             Form {
-                HiroFocusSection(family: family)
-                Section {
-                    Picker("Ringing duration", selection: $ringMode) {
-                        Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
-                        Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
-                        Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
-                        Text("Off").tag(HiroAlarmControls.RingMode.off.rawValue)
+                if family == .uam { HiroMealRiseSettingsSections() }
+                if family == .rapidRise || family == .rapidFall {
+                    HiroGlucoseRateSettingsSection(rising: family == .rapidRise)
+                }
+                if family == .loop {
+                    Section {
+                        Toggle("Loop timeout reminders", isOn: $loop.enabled)
+                    } footer: {
+                        Text("Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder. Other alerts remain enabled.")
                     }
-                    .onChange(of: ringMode) { _, _ in
-                        if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
-                    }
-                    if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
-                        LabeledContent("Seconds (1–3600)") {
-                            TextField("Seconds (1–3600)", value: $seconds, format: .number.precision(.fractionLength(0)))
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
+                }
+                if !native.isEmpty {
+                    Section("Trio glucose alarms") {
+                        ForEach(native) { alarm in
+                            Button { editing = alarm } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(alarm.displayName).foregroundStyle(.primary)
+                                        Text(detail(alarm)).font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.buttonStyle(.plain)
                         }
                     }
-                } footer: {
-                    Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring.")
-                        .foregroundStyle(ringMode == HiroAlarmControls.RingMode.off.rawValue ? Color.orange : Color.secondary)
-                    if family == .pumpDelivery {
-                        Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
-                    }
                 }
-                if HiroAlarmControls.isGlucose(family) {
+                if family == .low || family == .urgentLow {
                     Section {
-                        Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
+                        Text("A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.")
                     }
                 }
+                if family != .uam || monitor.settings.mode == .normal {
+                    HiroFocusSection(family: family)
+                    Section {
+                        Picker("Ringing duration", selection: $ringMode) {
+                            Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
+                            Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
+                            Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
+                            Text("Mute ringing only").tag(HiroAlarmControls.RingMode.off.rawValue)
+                        }
+                        .onChange(of: ringMode) { _, _ in
+                            if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
+                        }
+                        if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
+                            LabeledContent("Seconds (1–3600)") {
+                                TextField("Seconds (1–3600)", value: $seconds, format: .number.precision(.fractionLength(0)))
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                        }
+                    } footer: {
+                        Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring.")
+                            .foregroundStyle(ringMode == HiroAlarmControls.RingMode.off.rawValue ? Color.orange : Color.secondary)
+                        if family == .pumpDelivery {
+                            Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
+                        }
+                    }
+                    if HiroAlarmControls.isGlucose(family) && family != .uam {
+                        Section {
+                            Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
+                        }
+                    }
+                }
+            }
+            .sheet(item: $editing) { alarm in
+                GlucoseAlertEditorView(store: glucose, initial: alarm, isNew: false, units: units,
+                    onDone: { editing = nil }, onCancel: { editing = nil })
             }
             .navigationTitle(LocalizedStringKey(family.title))
         } label: {
-            LabeledContent {
-                durationLabel
-            } label: {
-                Text(LocalizedStringKey(family.title))
-            }
+            HStack(spacing: 12) {
+                if let symbol = family.symbol {
+                    Image(systemName: symbol).foregroundStyle(family.tint).frame(width: 24).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LocalizedStringKey(family.title))
+                    Group {
+                        if family == .uam {
+                            Text(modeText)
+                        } else if family == .rapidRise || family == .rapidFall {
+                            Text(rapidText)
+                        } else if !native.isEmpty {
+                            Text(native.map(detail).joined(separator: " · "))
+                        } else if family == .loop && !loop.enabled {
+                            Text("Disabled")
+                        }
+                        if family != .uam || monitor.settings.mode == .normal { durationLabel }
+                    }.font(.subheadline).foregroundStyle(.secondary)
+                }
+            }.padding(.vertical, 2)
         }
+    }
+
+    private var modeText: String {
+        let settings = monitor.settings
+        guard settings.mode != .off, settings.windows.contains(where: { $0.enabled }) else { return String(localized: "Off") }
+        let label = settings.mode == .silent ? String(localized: "Silent detection") : String(localized: "Notify me")
+        return label + String(format: " · ≥ %.1f mmol/L", Double(settings.floor) / 10)
+    }
+
+    private var rapidText: String {
+        let enabled = family == .rapidRise ? rise : fall
+        let rate = family == .rapidRise ? riseRate : fallRate
+        let speed = enabled ? String(format: "%.2f mmol/L/min", rate) : String(localized: "Off")
+        let trio = native.contains(where: { $0.shouldEvaluate }) ? String(localized: "Enabled") : String(localized: "Disabled")
+        return "hiro · " + speed + "   Trio · " + trio
+    }
+
+    private func detail(_ alarm: GlucoseAlert) -> String {
+        let value: String
+        if alarm.type.isRateDriven {
+            value = GlucoseAlertType.formattedRate(alarm.thresholdMgDL, units: units)
+        } else if alarm.type == .carbsRequired {
+            value = "\(alarm.thresholdMgDL) g"
+        } else {
+            value = "\(alarm.thresholdMgDL.formatted(for: units)) \(units.rawValue)"
+        }
+        let state = alarm.shouldEvaluate ? alarm.activeOption.displayName : String(localized: "Disabled")
+        return value + " · " + state + (alarm.playsSound ? "" : " · " + String(localized: "Sound is off"))
     }
 
     private var durationLabel: Text {
         let mode = HiroAlarmControls.RingMode(rawValue: ringMode) ?? .inherit
-        if mode == .off { return Text("Off") }
+        if mode == .off { return Text("Mute ringing only") }
         guard let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds) else { return Text("Until stopped") }
         if mode == .inherit { return Text("Default (2 minutes)") }
         let rounded = Int(duration.rounded())
@@ -175,7 +264,7 @@ private struct HiroFocusSection: View {
     }
 
     var body: some View {
-        if HiroAlarmControls.isGlucose(family) {
+        if !native.isEmpty {
             Section {
                 ForEach(native) { alarm in
                     VStack(alignment: .leading, spacing: 4) {
@@ -197,7 +286,7 @@ private struct HiroFocusSection: View {
                 Text("These settings sync with the corresponding Trio glucose alarms.")
             }
         }
-        if [.meal, .data, .rapidRise, .rapidFall].contains(family) {
+        if [.meal, .data, .rapidRise, .rapidFall, .uam].contains(family) {
             Section {
                 HiroFocusPicker(title: String(localized: "Override Silence & Focus Mode"), selection: $directFocus)
                     .onChange(of: directFocus) { _, _ in
@@ -276,8 +365,31 @@ private struct HiroEventFocusPicker: View {
 }
 
 extension HiroAlarmControls.Family {
+    var symbol: String? {
+        switch self {
+        case .urgentLow: return "exclamationmark.triangle.fill"
+        case .low: return "arrow.down.circle.fill"
+        case .forecastLow: return "arrow.down.right.circle"
+        case .high: return "arrow.up.circle.fill"
+        case .carbs: return "fork.knife"
+        case .rapidRise: return "arrow.up.forward"
+        case .rapidFall: return "arrow.down.forward"
+        case .uam: return "chart.line.uptrend.xyaxis"
+        default: return nil
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .urgentLow: return .purple
+        case .high, .rapidRise: return .red
+        case .uam: return .orange
+        default: return .blue
+        }
+    }
+
     var title: String {
         switch self {
+        case .uam: return "Sustained rise and meals"
         case .urgentLow: return "Urgent Low Glucose"
         case .low: return "Low Glucose"
         case .forecastLow: return "Low Glucose Soon"
