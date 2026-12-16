@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Alarm settings now group conditions, sounds and Focus options. Sustained rise reminders distinguish possible missing entries from continued rises after recorded meals. Includes adjustable windows, silent detection and a separate privacy color. Verify the time and existing records before adding an entry."
+    "whats_new": "Customize when reminders repeat after a manual entry. Removed the sustained rise and meal logging prompts. Improved spacing above the bottom navigation bar."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "按提醒类型整理触发条件、声音和专注模式。新增持续升糖与餐食提醒，区分可能漏记和餐后持续上升，支持自定义观察窗口、静默检测和独立隐私颜色。补录前请核对实际时间与已有记录。"
+    "whats_new": "手动记录后可延后复报，支持调整识别和观察时间。移除持续升糖与餐食漏记提醒，修正首页底部卡片被导航栏遮挡的问题。"
   }
 }

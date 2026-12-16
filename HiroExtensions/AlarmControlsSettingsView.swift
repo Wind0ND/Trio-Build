@@ -13,7 +13,6 @@ struct HiroAlarmControlsSettingsView: View {
                 ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
             }
             Section("Glucose trends") {
-                HiroAlarmTimingRow(family: .uam)
                 ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
             }
             Section("Device Alarms") {
@@ -42,7 +41,6 @@ struct HiroAlarmControlsSettingsView: View {
 private struct HiroAlarmTimingRow: View {
     let family: HiroAlarmControls.Family
     @ObservedObject private var glucose = GlucoseAlertsStore.shared
-    @ObservedObject private var monitor = HiroMealRiseMonitor.shared
     @ObservedObject private var loop = HiroLoopReminderPreferences.shared
     @State private var editing: GlucoseAlert?
     @AppStorage("hiro.rapidGlucose.rise.enabled") private var rise = true
@@ -66,7 +64,6 @@ private struct HiroAlarmTimingRow: View {
     var body: some View {
         NavigationLink {
             Form {
-                if family == .uam { HiroMealRiseSettingsSections() }
                 if family == .rapidRise || family == .rapidFall {
                     HiroGlucoseRateSettingsSection(rising: family == .rapidRise)
                 }
@@ -93,41 +90,40 @@ private struct HiroAlarmTimingRow: View {
                         }
                     }
                 }
+                if family == .high { HiroHighRepeatSection() }
                 if family == .low || family == .urgentLow {
                     Section {
                         Text("A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.")
                     }
                 }
-                if family != .uam || monitor.settings.mode == .normal {
-                    HiroFocusSection(family: family)
-                    Section {
-                        Picker("Ringing duration", selection: $ringMode) {
-                            Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
-                            Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
-                            Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
-                            Text("Mute ringing only").tag(HiroAlarmControls.RingMode.off.rawValue)
-                        }
-                        .onChange(of: ringMode) { _, _ in
-                            if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
-                        }
-                        if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
-                            LabeledContent("Seconds (1–3600)") {
-                                TextField("Seconds (1–3600)", value: $seconds, format: .number.precision(.fractionLength(0)))
-                                    .keyboardType(.numberPad)
-                                    .multilineTextAlignment(.trailing)
-                            }
-                        }
-                    } footer: {
-                        Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring.")
-                            .foregroundStyle(ringMode == HiroAlarmControls.RingMode.off.rawValue ? Color.orange : Color.secondary)
-                        if family == .pumpDelivery {
-                            Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
+                HiroFocusSection(family: family)
+                Section {
+                    Picker("Ringing duration", selection: $ringMode) {
+                        Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
+                        Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
+                        Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
+                        Text("Mute ringing only").tag(HiroAlarmControls.RingMode.off.rawValue)
+                    }
+                    .onChange(of: ringMode) { _, _ in
+                        if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
+                    }
+                    if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
+                        LabeledContent("Seconds (1–3600)") {
+                            TextField("Seconds (1–3600)", value: $seconds, format: .number.precision(.fractionLength(0)))
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
                         }
                     }
-                    if HiroAlarmControls.isGlucose(family) && family != .uam {
-                        Section {
-                            Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
-                        }
+                } footer: {
+                    Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring.")
+                        .foregroundStyle(ringMode == HiroAlarmControls.RingMode.off.rawValue ? Color.orange : Color.secondary)
+                    if family == .pumpDelivery {
+                        Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
+                    }
+                }
+                if HiroAlarmControls.isGlucose(family) {
+                    Section {
+                        Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
                     }
                 }
             }
@@ -144,27 +140,18 @@ private struct HiroAlarmTimingRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(LocalizedStringKey(family.title))
                     Group {
-                        if family == .uam {
-                            Text(modeText)
-                        } else if family == .rapidRise || family == .rapidFall {
+                        if family == .rapidRise || family == .rapidFall {
                             Text(rapidText)
                         } else if !native.isEmpty {
                             Text(native.map(detail).joined(separator: " · "))
                         } else if family == .loop && !loop.enabled {
                             Text("Disabled")
                         }
-                        if family != .uam || monitor.settings.mode == .normal { durationLabel }
+                        durationLabel
                     }.font(.subheadline).foregroundStyle(.secondary)
                 }
             }.padding(.vertical, 2)
         }
-    }
-
-    private var modeText: String {
-        let settings = monitor.settings
-        guard settings.mode != .off, settings.windows.contains(where: { $0.enabled }) else { return String(localized: "Off") }
-        let label = settings.mode == .silent ? String(localized: "Silent detection") : String(localized: "Notify me")
-        return label + String(format: " · ≥ %.1f mmol/L", Double(settings.floor) / 10)
     }
 
     private var rapidText: String {
@@ -286,7 +273,7 @@ private struct HiroFocusSection: View {
                 Text("These settings sync with the corresponding Trio glucose alarms.")
             }
         }
-        if [.meal, .data, .rapidRise, .rapidFall, .uam].contains(family) {
+        if [.meal, .data, .rapidRise, .rapidFall].contains(family) {
             Section {
                 HiroFocusPicker(title: String(localized: "Override Silence & Focus Mode"), selection: $directFocus)
                     .onChange(of: directFocus) { _, _ in
@@ -374,7 +361,6 @@ extension HiroAlarmControls.Family {
         case .carbs: return "fork.knife"
         case .rapidRise: return "arrow.up.forward"
         case .rapidFall: return "arrow.down.forward"
-        case .uam: return "chart.line.uptrend.xyaxis"
         default: return nil
         }
     }
@@ -382,14 +368,12 @@ extension HiroAlarmControls.Family {
         switch self {
         case .urgentLow: return .purple
         case .high, .rapidRise: return .red
-        case .uam: return .orange
         default: return .blue
         }
     }
 
     var title: String {
         switch self {
-        case .uam: return "Sustained rise and meals"
         case .urgentLow: return "Urgent Low Glucose"
         case .low: return "Low Glucose"
         case .forecastLow: return "Low Glucose Soon"
@@ -405,6 +389,31 @@ extension HiroAlarmControls.Family {
         case .meal: return "Meal-Time Reminder"
         case .data: return "Data and background alarms"
         case .other: return "Other alarms"
+        }
+    }
+}
+
+private struct HiroHighRepeatSection: View {
+    @AppStorage(HiroHighRepeatPolicy.enabledKey) private var enabled = true
+    @AppStorage(HiroHighRepeatPolicy.matchKey) private var match = HiroHighRepeatPolicy.defaultMatch
+    @AppStorage(HiroHighRepeatPolicy.observeKey) private var observe = HiroHighRepeatPolicy.defaultObservation
+
+    var body: some View {
+        Section {
+            Toggle("Delay high glucose repeats after a bolus", isOn: $enabled)
+            if enabled {
+                Stepper(value: $match, in: HiroHighRepeatPolicy.matchRange, step: 5) {
+                    LabeledContent("Bolus after alert", value: String(format: String(localized: "%d minutes"), match))
+                }
+                Stepper(value: $observe, in: HiroHighRepeatPolicy.observationRange, step: 5) {
+                    LabeledContent("Observe after bolus", value: String(format: String(localized: "%d minutes"), observe))
+                }
+            }
+        } footer: {
+            if enabled {
+                Text("Only the first confirmed manual pump bolus or logged external injection in the selected window counts. The observation starts at the recorded injection time. Automatic SMBs do not extend it.")
+                Text("After both the usual repeat interval and observation have ended, the next fresh reading at or above the high threshold can trigger a reminder. Other alarms are unchanged.")
+            }
         }
     }
 }

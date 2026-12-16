@@ -1,73 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "No delay" : { "extractionState" : "manual", "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不等待" } } } },
-    "Glucose is rising. Did you forget to log a meal?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "血糖持续上升，你是不是忘了输入饮食？"
-          }
-        }
-      }
-    },
-    "Glucose is still rising after a meal. Check the meal record." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "餐后血糖仍在上升，请核对餐食记录。"
-          }
-        }
-      }
-    },
-    "Up %@ in %d minutes." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已上升 %@，观察时长 %d 分钟。"
-          }
-        }
-      }
-    },
-    "No meal this time" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本次没有进餐"
-          }
-        }
-      }
-    },
-    "Remind me later" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "稍后提醒"
-          }
-        }
-      }
-    },
-    "Sustained rise and meals" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "持续升糖与餐食提醒"
-          }
-        }
-      }
-    },
     "Glucose trends" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -112,343 +45,57 @@
         }
       }
     },
-    "Detection mode" : {
+    "Delay high glucose repeats after a bolus" : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检测模式"
+            "value" : "注射后延长高血糖复报间隔"
           }
         }
       }
     },
-    "Silent detection" : {
+    "Bolus after alert" : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "静默检测"
+            "value" : "报警后识别注射"
           }
         }
       }
     },
-    "Notify me" : {
+    "Observe after bolus" : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正常提醒"
+            "value" : "注射后观察"
           }
         }
       }
     },
-    "Silent detection history" : {
+    "Only the first confirmed manual pump bolus or logged external injection in the selected window counts. The observation starts at the recorded injection time. Automatic SMBs do not extend it." : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "静默检测记录"
+            "value" : "仅识别报警后指定时间内的首笔已完成手动泵注或已记录的外源注射。从记录的注射时间起算，自动 SMB 不延长观察。"
           }
         }
       }
     },
-    "Silent detection keeps the latest 50 matches on this phone without notifications, sounds or vibration." : {
+    "After both the usual repeat interval and observation have ended, the next fresh reading at or above the high threshold can trigger a reminder. Other alarms are unchanged." : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "静默检测仅在本机保留最近 50 条触发记录，不发送通知、不响铃、不振动。"
-          }
-        }
-      }
-    },
-    "Minimum glucose" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低触发血糖"
-          }
-        }
-      }
-    },
-    "Sustained rise" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "持续升糖检测"
-          }
-        }
-      }
-    },
-    "Glucose must reach the minimum and still be rising. Any enabled window can trigger a reminder. Values use mmol/L." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "血糖达到最低值并仍在上升时，任一开启的窗口达到升幅即可触发。单位为 mmol/L。"
-          }
-        }
-      }
-    },
-    "All detection windows are off." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有检测窗口已关闭，将不再触发提醒。"
-          }
-        }
-      }
-    },
-    "Minimum meal carbs" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有效餐食最低碳水量"
-          }
-        }
-      }
-    },
-    "Meal window" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "餐食有效时长"
-          }
-        }
-      }
-    },
-    "Continued rise after meals" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "餐后持续上升提醒"
-          }
-        }
-      }
-    },
-    "Start checking after" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "餐后观察延迟"
-          }
-        }
-      }
-    },
-    "Meal records" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "餐食申报"
-          }
-        }
-      }
-    },
-    "By default a meal changes the message, not the rise threshold. An optional delay starts at the recorded meal time. With post-meal reminders off, only missed meals are checked outside the meal window." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认不等待。单次碳水达到最低量后，有效期内改用餐后提示，升糖条件相同。可选延迟从实际进餐时间算起。关闭餐后提醒则有效期内不提醒。"
-          }
-        }
-      }
-    },
-    "Remind again after" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再次提醒间隔"
-          }
-        }
-      }
-    },
-    "Privacy color" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐私闹钟颜色"
-          }
-        }
-      }
-    },
-    "Amber" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "琥珀黄"
-          }
-        }
-      }
-    },
-    "Teal" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "青绿"
-          }
-        }
-      }
-    },
-    "Rose" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "玫红"
-          }
-        }
-      }
-    },
-    "Checked on new readings. A rise does not confirm a missed meal. This reminder never enters carbs or delivers insulin." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收到新读数时复查。血糖上升不一定是漏报餐食，本提醒不会录入碳水或输注胰岛素。"
-          }
-        }
-      }
-    },
-    "Restore detection defaults" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复检测默认值"
-          }
-        }
-      }
-    },
-    "Restore detection defaults?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复检测默认值？当前模式保持不变。"
-          }
-        }
-      }
-    },
-    "Enable this window" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用此窗口"
-          }
-        }
-      }
-    },
-    "Look back" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "观察时长"
-          }
-        }
-      }
-    },
-    "Minimum rise" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低累计升幅"
-          }
-        }
-      }
-    },
-    "Window %d" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "窗口 %d"
-          }
-        }
-      }
-    },
-    "%d min · +%.1f mmol/L" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d 分钟 · +%.1f mmol/L"
-          }
-        }
-      }
-    },
-    "No silent detections yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无静默检测记录"
-          }
-        }
-      }
-    },
-    "Possible missed meal" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可能漏报餐食"
-          }
-        }
-      }
-    },
-    "Clear silent history" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清空静默记录"
+            "value" : "常规复报间隔和观察时间都结束后，若新的血糖读数仍达到高血糖阈值，可再次提醒。其他警报不受影响。"
           }
         }
       }

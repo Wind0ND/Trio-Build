@@ -1901,9 +1901,6 @@
 				"AA2612095500000000020006",
 				"AA2612095500000000020005",
 				"AA2612095500000000020004",
-				"AA2612156300000000320004",
-				"AA2612156300000000220004",
-				"AA2612156300000000120004",
 				"AA2612095500000000020003",
 				"AA2612095500000000020002",
 				"AA2612095500000000020001",
@@ -3026,36 +3023,6 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "AA2612095500000000010004";
 		};
-		"AA2612156300000000310004" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "MealRiseSettingsView.swift";
-			"sourceTree" = "<group>";
-		};
-		"AA2612156300000000320004" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "AA2612156300000000310004";
-		};
-		"AA2612156300000000210004" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "MealRiseMonitor.swift";
-			"sourceTree" = "<group>";
-		};
-		"AA2612156300000000220004" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "AA2612156300000000210004";
-		};
-		"AA2612156300000000110004" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "MealRisePolicy.swift";
-			"sourceTree" = "<group>";
-		};
-		"AA2612156300000000120004" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "AA2612156300000000110004";
-		};
 		"AA2612095500000000010005" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -3107,9 +3074,6 @@
 				"AA2612095500000000010006",
 				"AA2612095500000000010005",
 				"AA2612095500000000010004",
-				"AA2612156300000000310004",
-				"AA2612156300000000210004",
-				"AA2612156300000000110004",
 				"AA2612095500000000010003",
 				"AA2612095500000000010002",
 				"AA2612095500000000010001",

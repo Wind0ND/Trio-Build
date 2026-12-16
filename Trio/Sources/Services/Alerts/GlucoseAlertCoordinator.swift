@@ -231,8 +231,12 @@ final class GlucoseAlertCoordinator: Injectable {
         guard let input = Self.readingInput(readings, at: now) else { return }
         let snapshot = alertsSnapshot
         let configuration = configurationSnapshot
+        let observing = await HiroHighRepeatPolicy.observingIDs(
+            alarms: snapshot, level: input.level, now: now, simulated: glucoseStorage.mockPumpConnected == true
+        )
         evaluationQueue.async { [weak self] in
             self?.applyReadingBasedEvaluation(
+                observing: observing,
                 latestValue: input.level,
                 evaluateRate: input.evaluateRate,
                 rateMgDLPer5Minutes: input.rate,
@@ -244,6 +248,7 @@ final class GlucoseAlertCoordinator: Injectable {
     }
 
     private func applyReadingBasedEvaluation(
+        observing: Set<UUID>,
         latestValue: Decimal,
         evaluateRate: Bool,
         rateMgDLPer5Minutes: Decimal?,
@@ -263,6 +268,9 @@ final class GlucoseAlertCoordinator: Injectable {
         var lowFiring = false
         var highFiring = false
         for alarm in sorted where alarm.type.isReadingDriven {
+            // Skip only a repeat. Do not cancel the original alert or suppress Rising Fast.
+            if alarm.type == .high, observing.contains(alarm.id),
+               !isAlarmSnoozed(alarm, at: now), isActive(alarm, at: now, configuration: configuration) { continue }
             if alarm.type.isRateDriven && !evaluateRate { continue }
             if alarm.type == .low, urgentLowFiring {
                 retractIfFiring(alarm)

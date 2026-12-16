@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import Combine
 import LoopKit
@@ -7,150 +8,6 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
-
-    private let sampleStart = Date(timeIntervalSince1970: 1700000000)
-    private func replay(duration: Int, cadence: Int = 1, meal: Double? = nil,
-                        settings: HiroMealRiseSettings = .init()) -> (Int, HiroMealRisePolicy.Kind)? {
-        var policy = HiroMealRisePolicy()
-        let entries = meal.map { [HiroMealRisePolicy.Meal(time: sampleStart, grams: $0, isEquivalent: false)] } ?? []
-        for minute in stride(from: 0, through: duration, by: cadence) {
-            let date = sampleStart.addingTimeInterval(Double(minute * 60))
-            let point = HiroMealRisePolicy.Point(time: date, mg: 72 + Double(minute) * 108 / Double(duration))
-            let result = policy.ingest(point, source: "A", now: date, interval: Double(cadence * 60), meals: entries, settings: settings)
-            if case let .match(signal) = result { return (minute, signal.kind) }
-        }
-        return nil
-    }
-
-    @Test("Meal rise detects slow and fast ramps at both sensor cadences")
-    func mealRamps() {
-        for cadence in [1, 5] {
-            for duration in [60, 120, 180] {
-                let result = replay(duration: duration, cadence: cadence)
-                #expect(result?.0 == duration * 5 / 12)
-                #expect(result?.1 == .missed)
-            }
-        }
-    }
-
-    @Test("Meal rise switches to post-meal after the configured delay without double firing")
-    func mealDelay() {
-        var settings = HiroMealRiseSettings()
-        #expect(replay(duration: 60, meal: 9)?.0 == 25)
-        #expect(replay(duration: 60, meal: 10)?.0 == 25)
-        #expect(replay(duration: 180, meal: 10)?.1 == .postMeal)
-        settings.delay = 35
-        #expect(replay(duration: 60, meal: 10, settings: settings)?.0 == 35)
-        settings.afterMeal = false
-        #expect(replay(duration: 60, meal: 10, settings: settings) == nil)
-        settings.mode = .off
-        #expect(replay(duration: 60, settings: settings) == nil)
-    }
-
-    @Test("Meal rise ignores future, expired, small and equivalent entries and uses actual time")
-    func mealEligibility() {
-        let t = sampleStart
-        let entries = [HiroMealRisePolicy.Meal(time: t, grams: 9, isEquivalent: false),
-                       .init(time: t, grams: 30, isEquivalent: true),
-                       .init(time: t.addingTimeInterval(1), grams: 40, isEquivalent: false),
-                       .init(time: t.addingTimeInterval(-7200), grams: 50, isEquivalent: false)]
-        #expect(HiroMealRisePolicy.latestMeal(entries, at: t, settings: .init()) == nil)
-        let actual = t.addingTimeInterval(-3600)
-        let late = HiroMealRisePolicy.Meal(time: actual, grams: 20, isEquivalent: false)
-        #expect(HiroMealRisePolicy.latestMeal(entries + [late], at: t, settings: .init()) == actual)
-    }
-
-    @Test("Meal rise rejects gaps, stale or duplicate samples, isolated spikes and low recovery")
-    func mealNoise() {
-        var policy = HiroMealRisePolicy()
-        func feed(_ minute: Int, _ mg: Double, _ source: String = "A", _ age: Double = 0) -> HiroMealRisePolicy.Decision {
-            let t = sampleStart.addingTimeInterval(Double(minute * 60))
-            return policy.ingest(.init(time: t, mg: mg), source: source, now: t.addingTimeInterval(age),
-                interval: 300, meals: [], settings: .init())
-        }
-        #expect(feed(0, 100) == .clear)
-        #expect(feed(5, 101) == .clear)
-        #expect(feed(10, 102) == .clear)
-        #expect(feed(15, 140) == .clear)
-        #expect(feed(15, 150) == .ignore)
-        #expect(feed(20, 150, "A", 500) == .ignore)
-        #expect(feed(40, 140) == .clear)
-        #expect(feed(45, 150, "B") == .clear)
-        _ = feed(50, 65, "B")
-        for i in 1 ... 5 { #expect(feed(50 + 5 * i, 85 + 12 * Double(i), "B") == .clear) }
-        policy.rapidAlarm(at: sampleStart.addingTimeInterval(75 * 60))
-        #expect(feed(80, 160, "B") == .clear)
-        policy.dismissEpisode()
-        #expect(feed(85, 170, "B") == .clear)
-        #expect(feed(90, 180, "B") == .clear)
-        #expect(feed(95, 190, "B") == .clear)
-    }
-
-    @Test("Meal rise privacy and configurable Stop deadline remain isolated")
-    func mealPrivacy() throws {
-        let key = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: key))
-        defer { defaults.removePersistentDomain(forName: key) }
-        var settings = HiroMealRiseSettings()
-        settings.repeatMinutes = 35
-        settings.mode = .silent
-        defaults.set(try JSONEncoder().encode(settings), forKey: HiroMealRiseSettings.key)
-        #expect(HiroMealRiseSettings.read(defaults) == settings)
-        let slug = HiroMealRiseMonitor.slug
-        #expect(PrivacyGlucoseAlarm(identifier: slug) == .mealRise)
-        #expect(PrivacyGlucoseAlarm.mealRise.color != PrivacyGlucoseAlarm.high.color)
-        let controls = HiroAlarmControls(defaults: defaults)
-        let now = sampleStart
-        controls.pause(manager: "hiro.mealRise", identifier: slug, now: now)
-        #expect(controls.pauseUntil(manager: "hiro.mealRise", identifier: slug, now: now) == now.addingTimeInterval(2100))
-        #expect(controls.pauseUntil(manager: "Trio", identifier: "glucose.high.primary", now: now) == nil)
-    }
-
-    @Test("Meal rise rechecks a late entry and keeps its Stop separate from low alarms")
-    func mealCorrection() throws {
-        var policy = HiroMealRisePolicy()
-        let t = sampleStart
-        var decision = HiroMealRisePolicy.Decision.ignore
-        for minute in stride(from: 0, through: 25, by: 5) {
-            let date = t.addingTimeInterval(Double(minute * 60))
-            decision = policy.ingest(.init(time: date, mg: 72 + 1.8 * Double(minute)), source: "A", now: date,
-                interval: 300, meals: [], settings: .init())
-        }
-        if case .match = decision {} else { Issue.record("Missing first reminder") }
-        let next = t.addingTimeInterval(1800)
-        let meal = HiroMealRisePolicy.Meal(time: t.addingTimeInterval(600), grams: 30, isEquivalent: false)
-        let after = policy.ingest(.init(time: next, mg: 126), source: "A", now: next, interval: 300,
-            meals: [meal], settings: .init())
-        if case let .match(signal) = after { #expect(signal.kind == .postMeal) }
-        else { Issue.record("Logging a meal must not erase ongoing glucose evidence") }
-        let id = UUID()
-        let content = UNMutableNotificationContent()
-        content.userInfo = [AlertUserInfoKey.managerIdentifier.rawValue: HiroMealRiseMonitor.source,
-            AlertUserInfoKey.alertIdentifier.rawValue: HiroMealRiseMonitor.slug,
-            AlertUserInfoKey.occurrence.rawValue: id.uuidString]
-        let stop = try #require(AlertNotificationSnooze(content: content, action: .configuredStop, at: next))
-        #expect(stop.until(currentOccurrence: id, isCritical: true, now: next, mealRiseInterval: 1200) == next.addingTimeInterval(1200))
-        #expect(stop.until(currentOccurrence: UUID(), isCritical: true, now: next, mealRiseInterval: 1200) == nil)
-    }
-
-    @Test("Meal rise has no trigger if all windows are disabled")
-    func mealWindows() {
-        var s = HiroMealRiseSettings()
-        for i in s.windows.indices { s.windows[i].enabled = false }
-        #expect(replay(duration: 180, settings: s) == nil)
-        s.windows[1] = .init(minutes: 20, rise: 10)
-        s.floor = 70
-        #expect(replay(duration: 60, settings: s)?.0 == 30)
-    }
-
-    @MainActor @Test("Meal rise opens treatment without changing normal history routing")
-    func mealRoute() {
-        let route = HiroAlertHistoryNavigation()
-        route.request(occurrence: UUID(), treatment: true)
-        #expect(route.openTreatment)
-        route.request(occurrence: UUID())
-        #expect(!route.openTreatment)
-    }
     @Test("Unreadable AlarmKit state never retires a protected alarm")
     func shortTempAlarmReadFailure() {
         let id = UUID()
@@ -382,5 +239,156 @@ import UserNotifications
         let legacy = try legacyWindow(defaults, anchor: anchor, deadline: deadline, critical: true)
         legacy.extendLegacyWarning(until: deadline.addingTimeInterval(900), lastSuccess: anchor)
         #expect(legacy.repeatPlan(lastSuccess: anchor)?.deadline == deadline)
+    }
+}
+
+@Suite("High glucose repeat observation", .serialized)
+struct HiroHighRepeatTests {
+    typealias Policy = HiroHighRepeatPolicy
+    private let start = Date(timeIntervalSince1970: 1700000000)
+    private let id = UUID()
+    private let suite = "HighRepeatTests." + UUID().uuidString
+    private var preferences: UserDefaults { UserDefaults(suiteName: suite)! }
+    private func at(_ minutes: Int) -> Date { start.addingTimeInterval(TimeInterval(minutes * 60)) }
+    private func accepted() {
+        Policy.accepted("glucose.high." + id.uuidString, at: start, defaults: preferences)
+    }
+    private func reset() { preferences.removePersistentDomain(forName: suite) }
+
+    @Test("High repeat never delays a first high or another alarm")
+    func initial() {
+        defer { reset() }
+        Policy.accepted("glucose.low." + id.uuidString, at: start, defaults: preferences)
+        #expect(Policy.window(for: id, at: at(1), defaults: preferences) == nil)
+        accepted()
+        #expect(Policy.window(for: UUID(), at: at(1), defaults: preferences) == nil)
+    }
+
+    @Test("High repeat accepts the 15 minute boundary and expires 30 minutes from injection")
+    func boundary() throws {
+        defer { reset() }
+        accepted()
+        let window = try #require(Policy.window(for: id, at: at(17), defaults: preferences))
+        #expect(window.observing([at(15)], at: at(44)))
+        #expect(!window.observing([at(15)], at: at(45)))
+        #expect(!window.observing([at(15).addingTimeInterval(1)], at: at(17)))
+        #expect(Policy.window(for: id, at: at(45), defaults: preferences) == nil)
+    }
+
+    @Test("High repeat ignores pre-alert future and missing doses")
+    func outside() throws {
+        defer { reset() }
+        accepted()
+        let window = try #require(Policy.window(for: id, at: at(5), defaults: preferences))
+        #expect(!window.observing([at(-1), at(6)], at: at(5)))
+        #expect(!window.observing([], at: at(5)))
+        #expect(Policy.window(for: id, at: at(-1), defaults: preferences) == nil)
+    }
+
+    @Test("High repeat cannot slide on later doses")
+    func firstOnly() throws {
+        defer { reset() }
+        accepted()
+        let window = try #require(Policy.window(for: id, at: at(32), defaults: preferences))
+        #expect(!window.observing([at(12), at(2), at(12)], at: at(32)))
+        #expect(window.observing([at(12), at(2)], at: at(31)))
+    }
+
+    @Test("High repeat respects both configured durations and disabling")
+    func adjustable() throws {
+        defer { reset() }
+        preferences.set(10, forKey: Policy.matchKey)
+        preferences.set(45, forKey: Policy.observeKey)
+        accepted()
+        let window = try #require(Policy.window(for: id, at: at(46), defaults: preferences))
+        #expect(window.observing([at(9)], at: at(53)))
+        #expect(!window.observing([at(11)], at: at(46)))
+        #expect(!window.observing([at(9)], at: at(54)))
+        preferences.set(false, forKey: Policy.enabledKey)
+        #expect(Policy.window(for: id, at: at(12), defaults: preferences) == nil)
+    }
+
+    @Test("High repeat resets on replacement or recovery and fails open on corrupt settings")
+    func replacement() throws {
+        defer { reset() }
+        accepted()
+        Policy.accepted("glucose.high." + id.uuidString, at: at(18), defaults: preferences)
+        let window = try #require(Policy.window(for: id, at: at(19), defaults: preferences))
+        #expect(!window.observing([at(3)], at: at(19)))
+        preferences.set(10000, forKey: Policy.observeKey)
+        #expect(Policy.window(for: id, at: at(19), defaults: preferences) == nil)
+        preferences.removeObject(forKey: Policy.observeKey)
+        Policy.clear(id, defaults: preferences)
+        #expect(Policy.window(for: id, at: at(19), defaults: preferences) == nil)
+    }
+
+    @Test("High repeat rejects SMB simulated unfinished and zero records")
+    func rejected() async throws {
+        let stack = try await CoreDataStack.createForTests()
+        let context = stack.newTaskContext()
+        await context.perform {
+            let event = PumpEventStored(context: context)
+            event.timestamp = self.at(2)
+            event.type = PumpEventStored.EventType.bolus.rawValue
+            event.isSimulated = false
+            let bolus = BolusStored(context: context)
+            bolus.pumpEvent = event
+            bolus.amount = NSDecimalNumber(value: 1)
+            bolus.isSMB = true
+            #expect(Policy.confirmedBolusDate(event) == nil)
+            bolus.isSMB = false
+            event.isMutable = true
+            #expect(Policy.confirmedBolusDate(event) == nil)
+            event.isMutable = false
+            event.isSimulated = true
+            #expect(Policy.confirmedBolusDate(event) == nil)
+            event.isSimulated = false
+            bolus.amount = NSDecimalNumber(value: 0)
+            #expect(Policy.confirmedBolusDate(event) == nil)
+        }
+    }
+
+    @Test("High repeat reads saved manual pump and external doses and clears on recovery")
+    func saved() async throws {
+        defer { reset() }
+        for external in [false, true] {
+            let stack = try await CoreDataStack.createForTests()
+            let context = stack.newTaskContext()
+            let high = GlucoseAlert(type: .high)
+            let alarms = [high, GlucoseAlert(type: .risingFast), GlucoseAlert(type: .low)]
+            Policy.accepted("glucose.high." + high.id.uuidString, at: start, defaults: preferences)
+            try await context.perform {
+                let event = PumpEventStored(context: context)
+                event.id = UUID().uuidString
+                event.timestamp = self.at(6)
+                event.type = PumpEventStored.EventType.bolus.rawValue
+                event.isSimulated = false
+                event.isMutable = false
+                let bolus = BolusStored(context: context)
+                bolus.pumpEvent = event
+                bolus.amount = NSDecimalNumber(value: 1)
+                bolus.isExternal = external
+                bolus.isSMB = false
+                try context.save()
+            }
+            func observed(_ minute: Int, _ delta: Decimal) async -> Set<UUID> {
+                await Policy.observingIDs(alarms: alarms, level: high.thresholdMgDL + delta, now: at(minute),
+                                          simulated: false, stack: stack, defaults: preferences)
+            }
+            let during = await observed(17, 0)
+            #expect(during == Set([high.id]))
+            let recovered = await observed(20, -5)
+            #expect(recovered.isEmpty)
+            let newHigh = await observed(22, 10)
+            #expect(newHigh.isEmpty)
+        }
+    }
+
+    @Test("Home glass bar reserves only missing clearance and leaves side rails unchanged")
+    func barClearance() {
+        #expect(HiroCompactChartPolicy.missingBarInset(viewBottom: 910, screenBottom: 910) == 84)
+        #expect(HiroCompactChartPolicy.missingBarInset(viewBottom: 876, screenBottom: 910) == 50)
+        #expect(HiroCompactChartPolicy.missingBarInset(viewBottom: 816, screenBottom: 910) == 0)
+        #expect(HiroCompactChartPolicy.missingBarInset(viewBottom: 910, screenBottom: nil) == 0)
     }
 }

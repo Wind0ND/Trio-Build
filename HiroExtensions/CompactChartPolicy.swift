@@ -1,6 +1,13 @@
 import Foundation
 
 enum HiroCompactChartPolicy {
+    // Centre of the overlaid button, plus room for the top half of the glass bar.
+    static let buttonBottomOffset: CGFloat = 52
+    static func missingBarInset(viewBottom: CGFloat, screenBottom: CGFloat?) -> CGFloat {
+        guard let screenBottom else { return 0 }
+        return max(0, buttonBottomOffset + 32 - max(0, screenBottom - viewBottom))
+    }
+
     /// A linear scale with one headroom allowance, in 2.5 mmol/L steps. No high-value cap.
     static func upperBound(maximumMgDL: Double) -> Double {
         guard maximumMgDL.isFinite else { return 270 }

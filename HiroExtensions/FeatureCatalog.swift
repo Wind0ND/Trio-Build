@@ -9,7 +9,7 @@ enum HiroExtensionCatalog {
                     searchContents: ["Automatic protection", "Periodic audio (experimental)", "Continuous audio fallback"], path: ["Extensions"]),
         SettingItem(title: "Alarm settings", view: .hiroLowGlucoseAlarms,
                     searchContents: ["Stop", "15 minutes", "Urgent Low Glucose", "Glucose Rising Fast", "Glucose Falling Fast", "Rise threshold", "Fall threshold",
-                                     "Sustained rise and meals", "Continued rise after meals", "Possible missed meal", "Silent detection", "UAM"], path: ["Extensions"]),
+                                     "Delay high glucose repeats after a bolus", "Bolus after alert", "Observe after bolus"], path: ["Extensions"]),
         SettingItem(title: "Alert History", view: .alertJournal, path: ["Extensions"]),
         SettingItem(title: "Dosing extensions", view: .hiroDosingExtensions,
                     searchContents: ["Basal-only Closed Loop", "Basal Pulse Closed Loop", "128 hours"], path: ["Extensions"]),

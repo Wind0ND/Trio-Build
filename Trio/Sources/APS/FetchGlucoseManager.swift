@@ -283,7 +283,6 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         if changed {
             removeCalibrations()
             HiroRapidGlucoseAlarms.shared.reset()
-            Task { @MainActor in HiroMealRiseMonitor.shared.reset() }
         }
     }
 
@@ -415,7 +414,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     @discardableResult private func glucoseStoreAndHeartDecision(
-        syncDate: Date, glucose: [BloodGlucose], isAuthorized: @escaping @Sendable () -> Bool = { true }, sourceID: String? = nil
+        syncDate: Date, glucose: [BloodGlucose], isAuthorized: @Sendable () -> Bool = { true }, sourceID: String? = nil
     ) async throws -> Bool {
         guard isAuthorized() else { return false }
         if glucose.contains(where: \.isSimulated),
@@ -424,14 +423,8 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         // Alarm-only raw cadence, before persistence frequency selection and smoothing.
         sourceChangeLock.perform {
             guard isAuthorized() else { return }
-            let owner = sourceID ?? freshnessSourceID
-            let cadence = cgmManager?.expectedGlucoseSampleInterval
-            let units = settingsManager.settings.units
-            HiroRapidGlucoseAlarms.shared.consume(newGlucose, source: owner, units: units, expectedInterval: cadence)
-            Task { @MainActor in
-                await HiroMealRiseMonitor.shared.consume(newGlucose, source: owner, units: units,
-                    interval: cadence, authorized: isAuthorized)
-            }
+            HiroRapidGlucoseAlarms.shared.consume(newGlucose, source: sourceID ?? freshnessSourceID,
+                units: settingsManager.settings.units, expectedInterval: cgmManager?.expectedGlucoseSampleInterval)
         }
         var backgroundTaskID = startBackgroundTask(withName: "Glucose Store and Heartbeat Decision")
         defer { endBackgroundTaskSafely(&backgroundTaskID, taskName: "Glucose Store and Heartbeat Decision") }

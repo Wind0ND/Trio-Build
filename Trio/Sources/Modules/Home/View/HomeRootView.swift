@@ -220,27 +220,26 @@ extension Home {
         }
 
         @ViewBuilder func mainViewElements(_ geo: GeometryProxy) -> some View {
-            // viewport-sized content: rubber-bands for the pull-down, never scrolls
-            ScrollView(.vertical, showsIndicators: false) {
-                dashboardContent(geo)
-                    .padding(.top, isForcingLoop ? HomeLayout.refreshIndicatorHeight : 0)
-                    .animation(.easeInOut(duration: 0.25), value: isForcingLoop)
-                    .background(
-                        GeometryReader { g in
-                            Color.clear.preference(
-                                key: HomePullOffsetKey.self,
-                                value: g.frame(in: .named("homeScroll")).minY
-                            )
-                        }
-                    )
-            }
-            .coordinateSpace(name: "homeScroll")
-            .scrollBounceBehavior(.always, axes: [.vertical])
-            .modifier(HomePullOffsetReader(onChange: handlePullChange))
-            .onPreferenceChange(HomePullOffsetKey.self) { handlePullChange($0) }
-            .overlay(alignment: .top) { pullToRefreshIndicator }
-            // safe-area anchor: the tab bar can never cover the bottom controls
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                // viewport-sized content: rubber-bands for the pull-down, never scrolls
+                ScrollView(.vertical, showsIndicators: false) {
+                    dashboardContent(geo)
+                        .padding(.top, isForcingLoop ? HomeLayout.refreshIndicatorHeight : 0)
+                        .animation(.easeInOut(duration: 0.25), value: isForcingLoop)
+                        .background(
+                            GeometryReader { g in
+                                Color.clear.preference(
+                                    key: HomePullOffsetKey.self,
+                                    value: g.frame(in: .named("homeScroll")).minY
+                                )
+                            }
+                        )
+                }
+                .coordinateSpace(name: "homeScroll")
+                .scrollBounceBehavior(.always, axes: [.vertical])
+                .modifier(HomePullOffsetReader(onChange: handlePullChange))
+                .onPreferenceChange(HomePullOffsetKey.self) { handlePullChange($0) }
+                .overlay(alignment: .top) { pullToRefreshIndicator }
                 bottomControls(recentAlertHeight: recentAlertHeight(geo))
             }
             .background(appState.trioBackgroundColor(for: colorScheme))
@@ -294,11 +293,17 @@ extension Home {
             .frame(maxWidth: .infinity)
         }
 
-        @ViewBuilder func mainView() -> some View {
-            GeometryReader { geo in
-                mainViewElements(geo)
-                    // fixed zones bust beyond XXL; cap dashboard type size
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        @ViewBuilder func mainView(screenBottom: CGFloat? = nil) -> some View {
+            GeometryReader { viewport in
+                // Reserve only the part of the glass bar missing from the system inset.
+                let missing = HiroCompactChartPolicy.missingBarInset(
+                    viewBottom: viewport.frame(in: .global).maxY, screenBottom: screenBottom
+                )
+                GeometryReader { geo in
+                    mainViewElements(geo)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                }
+                .padding(.bottom, missing)
             }
             // no inline text input here; a stale keyboard inset must never shrink the zone budget
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -412,7 +417,12 @@ extension Home {
 
         @ViewBuilder func tabBar() -> some View {
             if #available(iOS 26.0, *), !RootView.designRequiresCompatibility {
-                modernTabBar()
+                GeometryReader { screen in
+                    let inset = screen.safeAreaInsets
+                    let bottomBar = UIDevice.current.userInterfaceIdiom == .phone && inset.leading + inset.trailing == 0
+                    modernTabBar(screenBottom: bottomBar ? screen.frame(in: .global).maxY + inset.bottom : nil)
+                }
+                .ignoresSafeArea(.keyboard, edges: .bottom)
             } else {
                 legacyTabBar()
             }
@@ -421,12 +431,12 @@ extension Home {
         /// Legacy layout on the glass bar: a dead middle slot with the
         /// treatment button overlaid; the slot's selection is swallowed.
         @available(iOS 26.0, *)
-        @ViewBuilder private func modernTabBar() -> some View {
+        @ViewBuilder private func modernTabBar(screenBottom: CGFloat?) -> some View {
             ZStack(alignment: .bottom) {
                 TabView(selection: modernTabSelection) {
                     let carbsRequiredBadge: String? = carbsRequiredBadgeValue
 
-                    NavigationStack { mainView() }
+                    NavigationStack { mainView(screenBottom: screenBottom) }
                         .tabItem { Label("", systemImage: "chart.xyaxis.line").accessibilityLabel(Text("Main")) }
                         .badge(carbsRequiredBadge).tag(0)
 
@@ -459,6 +469,7 @@ extension Home {
                         ).accessibilityLabel(Text("Settings")) }.tag(3)
                 }
                 .tint(Color.tabBar)
+                .tabBarMinimizeBehavior(.never)
 
                 // fixed distance from the physical screen bottom; immune to
                 // safe-area changes (keyboard, accessories)
@@ -468,7 +479,6 @@ extension Home {
                 }
                 .ignoresSafeArea(.all, edges: .bottom)
             }
-            .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .blur(radius: state.waitForSuggestion ? 8 : 0)
             .onChange(of: selectedTab) {
@@ -485,7 +495,7 @@ extension Home {
         private func treatmentButtonPosition(in geo: GeometryProxy) -> CGPoint {
             let insets = geo.safeAreaInsets
             guard UIDevice.current.userInterfaceIdiom == .phone, insets.leading + insets.trailing > 0 else {
-                return CGPoint(x: geo.size.width / 2, y: geo.size.height - 52)
+                return CGPoint(x: geo.size.width / 2, y: geo.size.height - HiroCompactChartPolicy.buttonBottomOffset)
             }
             // rail centre is 48 pt in from the screen edge, the dead slot 156 pt up
             let x = insets.trailing > 0 ? geo.size.width + insets.trailing - 48 : 48 - insets.leading

@@ -188,8 +188,8 @@ import Testing
     @Test("the four grouped sections and two individual entries cover each alarm once")
     func groupMembership() {
         let rows = HiroAlarmControls.originalGlucoseFamilies + HiroAlarmControls.rapidGlucoseFamilies +
-            HiroAlarmControls.deviceFamilies + HiroAlarmControls.backgroundFamilies + [.uam, .meal, .other]
-        #expect(rows.count == 16)
+            HiroAlarmControls.deviceFamilies + HiroAlarmControls.backgroundFamilies + [.meal, .other]
+        #expect(rows.count == 15)
         #expect(Set(rows) == Set(HiroAlarmControls.Family.allCases))
     }
 

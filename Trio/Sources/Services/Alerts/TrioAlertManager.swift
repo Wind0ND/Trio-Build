@@ -380,7 +380,9 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             return
         }
         info(.alerts, "Alert \(effective.identifier.value) issued, level \(effective.interruptionLevel)")
-        HiroMealRiseMonitor.accepted(effective.identifier, at: now)
+        if effective.identifier.managerIdentifier == Self.managerIdentifier {
+            HiroHighRepeatPolicy.accepted(effective.identifier.alertIdentifier, at: now)
+        }
         var metadata = effective.metadata ?? [:]
         let occurrence = UUID()
         metadata[HiroAlertJournal.occurrenceKey] = .init(occurrence.uuidString)
@@ -513,9 +515,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         let muted = muter.shouldMute(at: now)
         for entry in entries {
             let identifier = Alert.Identifier(managerIdentifier: entry.managerIdentifier, alertIdentifier: entry.alertIdentifier)
-            // A trend from a previous process is not current evidence.
-            guard identifier.alertIdentifier != HiroMealRiseMonitor.slug,
-                  HiroLoopReminderPreferences.shared.allows(identifier) else {
+            if identifier.managerIdentifier == "hiro.mealRise", identifier.alertIdentifier == "glucose.mealRise.primary" {
+                retractAlert(identifier: identifier)
+                continue
+            }
+            guard HiroLoopReminderPreferences.shared.allows(identifier) else {
                 alertHistoryStorage.acknowledgeAlert(entry.issuedDate, nil)
                 continue
             }
@@ -734,11 +738,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             let level = entry?.primitiveInterruptionLevel.flatMap { Alert.InterruptionLevel(storedValue: NSDecimalNumber(decimal: $0)) }
             critical = (level ?? .critical) == .critical
         }
-        let interval = id.alertIdentifier == HiroMealRiseMonitor.slug
-            ? HiroAlarmControls.shared.repeatInterval(manager: id.managerIdentifier, identifier: id.alertIdentifier)
-            : nil
-        guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date(),
-                                        mealRiseInterval: interval) else { return }
+        guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date()) else { return }
         requestSnooze(identifier: id, until: until)
     }
 
@@ -939,10 +939,7 @@ extension BaseTrioAlertManager: TrioModalAlertResponder {
     }
 
     func requestSnooze(identifier: Alert.Identifier, duration: TimeInterval) {
-        let effective = identifier.alertIdentifier == HiroMealRiseMonitor.slug
-            ? HiroAlarmControls.shared.repeatInterval(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
-            : duration
-        let until = effective > 0 ? Date().addingTimeInterval(effective) : .distantPast
+        let until = duration > 0 ? Date().addingTimeInterval(duration) : .distantPast
         requestSnooze(identifier: identifier, until: until)
     }
 

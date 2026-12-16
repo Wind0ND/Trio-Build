@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import LoopKit
 import PrivacyKit
@@ -99,12 +100,6 @@ enum HiroMealAlarmActions {
             return
         }
         #endif
-        let record = occurrence.flatMap { activeRecord($0, in: HiroAlertJournal.shared.recent()) }
-        if record?.kind == HiroMealRiseMonitor.slug || presentedIdentifier?.alertIdentifier == HiroMealRiseMonitor.slug {
-            if let occurrence { await stop(occurrence, presentedIdentifier: presentedIdentifier) }
-            HiroAlertHistoryNavigation.shared.request(occurrence: occurrence, treatment: true)
-            return
-        }
         await open(occurrence: occurrence, navigation: .shared) { await stop($0, presentedIdentifier: presentedIdentifier) }
     }
 
@@ -186,3 +181,45 @@ enum HiroMealAlarmActions {
     }
 }
 #endif
+
+extension HiroHighRepeatPolicy {
+    // PumpHistoryStorage writes both manual pump and external doses as non-SMB boluses.
+    // Read completed doses only. A backdated entry uses the injection timestamp, never its save time.
+    static func confirmedBolusDate(_ event: PumpEventStored) -> Date? {
+        guard event.type == PumpEventStored.EventType.bolus.rawValue, !event.isMutable,
+              event.isSimulated?.boolValue == false, let bolus = event.bolus, !bolus.isSMB,
+              let amount = bolus.amount, amount.decimalValue > 0 else { return nil }
+        return event.timestamp
+    }
+
+    static func observingIDs(
+        alarms: [GlucoseAlert], level: Decimal, now: Date, simulated: Bool,
+        stack: CoreDataStack = .shared, defaults: UserDefaults = .standard
+    ) async -> Set<UUID> {
+        var windows = [UUID: Window]()
+        for alarm in alarms where alarm.type == .high {
+            if simulated || !alarm.shouldEvaluate || GlucoseAlertCoordinator.shouldRetract(
+                type: .high, latestMgDL: level, thresholdMgDL: alarm.thresholdMgDL
+            ) {
+                clear(alarm.id, defaults: defaults)
+            } else if level >= alarm.thresholdMgDL {
+                windows[alarm.id] = window(for: alarm.id, at: now, defaults: defaults)
+            }
+        }
+        guard let start = windows.values.map(\.issued).min(), let end = windows.values.map(\.through).max() else { return [] }
+        let context = stack.newTaskContext()
+        do {
+            let doses = try await context.perform { () throws -> [Date] in
+                let request = NSFetchRequest<PumpEventStored>(entityName: "PumpEventStored")
+                request.predicate = NSPredicate(format: "type == %@ AND timestamp >= %@ AND timestamp <= %@",
+                    PumpEventStored.EventType.bolus.rawValue, start as NSDate, min(now, end) as NSDate)
+                request.relationshipKeyPathsForPrefetching = ["bolus"]
+                return try context.fetch(request).compactMap { confirmedBolusDate($0) }
+            }
+            return Set(windows.compactMap { id, window in window.observing(doses, at: now) ? id : nil })
+        } catch {
+            warning(.alerts, "Could not verify manual bolus for high alert repeat", error: error)
+            return []
+        }
+    }
+}

@@ -18,7 +18,7 @@ enum HiroFocusWindow: String, CaseIterable, Codable {
 final class HiroAlarmControls {
     enum Family: String, CaseIterable, Codable {
         case urgentLow, low, forecastLow, high, carbs, rapidRise, rapidFall
-        case uam, pumpDelivery, pumpState, cgm, loop, algorithm, meal, data, other
+        case pumpDelivery, pumpState, cgm, loop, algorithm, meal, data, other
     }
     // Persisted in UserDefaults. Keep the original three values stable.
     enum RingMode: Int { case inherit = 0, timed = 1, untilStopped = 2, off = 3 }
@@ -31,7 +31,7 @@ final class HiroAlarmControls {
     static let backgroundFamilies: [Family] = [.loop, .algorithm, .data]
 
     static func isGlucose(_ family: Family) -> Bool {
-        family == .uam || originalGlucoseFamilies.contains(family) || rapidGlucoseFamilies.contains(family)
+        originalGlucoseFamilies.contains(family) || rapidGlucoseFamilies.contains(family)
     }
 
     static func duration(mode: RingMode, seconds: TimeInterval) -> TimeInterval? {
@@ -60,7 +60,6 @@ final class HiroAlarmControls {
             case "low": return .low
             case "forecastedLow": return .forecastLow
             case "high": return .high
-            case "mealRise": return .uam
             case "carbsRequired": return .carbs
             case "rapidRise", "risingFast": return .rapidRise
             case "rapidFall", "fallingFast": return .rapidFall
@@ -85,7 +84,7 @@ final class HiroAlarmControls {
     static func eventKey(_ event: String) -> String { "hiro.alarmControls.event." + event + ".overrideFocus" }
 
     static func defaultFocus(_ family: Family) -> HiroFocusWindow {
-        [.rapidRise, .rapidFall, .meal, .uam].contains(family) ? .always : .off
+        [.rapidRise, .rapidFall, .meal].contains(family) ? .always : .off
     }
 
     func overridesFocus(_ family: Family, isNight: Bool) -> Bool {
@@ -120,18 +119,13 @@ final class HiroAlarmControls {
         isGlucose(family(manager: manager, identifier: identifier))
     }
 
-    func repeatInterval(manager: String, identifier: String) -> TimeInterval {
-        guard Self.family(manager: manager, identifier: identifier) == .uam else { return Self.glucoseRepeatInterval }
-        return Double(HiroMealRiseSettings.read(defaults).repeatMinutes) * 60
-    }
-
     private static let lock = NSLock()
     private let pausesKey = "hiro.alarmControls.pauses.v1"
     private func scope(_ manager: String, _ identifier: String) -> String { manager + "|" + identifier }
     func pause(manager: String, identifier: String, now: Date, until: Date? = nil,
                preservingStopAfter issuedAt: Date? = nil) {
         guard Self.isGlucose(manager: manager, identifier: identifier) else { return }
-        let deadline = until ?? now.addingTimeInterval(repeatInterval(manager: manager, identifier: identifier))
+        let deadline = until ?? now.addingTimeInterval(Self.glucoseRepeatInterval)
         guard deadline > now else { return }
         Self.lock.lock(); defer { Self.lock.unlock() }
         var pauses = (defaults.dictionary(forKey: pausesKey) as? [String: Date] ?? [:]).filter { $0.value > now.addingTimeInterval(-86_400) }
@@ -160,7 +154,7 @@ final class HiroAlarmControls {
         }
         guard let last else { return true }
         guard let duration = ringDuration(manager: manager, identifier: identifier) else { return false }
-        return now.timeIntervalSince(last) >= duration + repeatInterval(manager: manager, identifier: identifier)
+        return now.timeIntervalSince(last) >= duration + Self.glucoseRepeatInterval
     }
 }
 
@@ -190,5 +184,55 @@ struct HiroAlertThrottle {
 
     mutating func reset(manager: String, identifier: String) {
         lastAccepted.removeValue(forKey: Key(manager: manager, identifier: identifier))
+    }
+}
+
+/// One window per accepted high alert. The normal throttle and manual snooze still apply.
+enum HiroHighRepeatPolicy {
+    static let enabledKey = "hiro.highRepeat.enabled"
+    static let matchKey = "hiro.highRepeat.matchMinutes"
+    static let observeKey = "hiro.highRepeat.observeMinutes"
+    static let defaultMatch = 15
+    static let defaultObservation = 30
+    static let matchRange = 5 ... 30
+    static let observationRange = 15 ... 60
+
+    private static func key(_ id: UUID) -> String { "hiro.highRepeat.issued." + id.uuidString }
+
+    static func accepted(_ identifier: String, at date: Date, defaults: UserDefaults = .standard) {
+        let prefix = "glucose.high."
+        guard identifier.hasPrefix(prefix), let id = UUID(uuidString: String(identifier.dropFirst(prefix.count))) else { return }
+        if defaults.object(forKey: enabledKey) as? Bool == false {
+            clear(id, defaults: defaults)
+        } else {
+            defaults.set(date, forKey: key(id))
+        }
+    }
+
+    static func clear(_ id: UUID, defaults: UserDefaults = .standard) {
+        if defaults.object(forKey: key(id)) != nil { defaults.removeObject(forKey: key(id)) }
+    }
+
+    struct Window {
+        let issued: Date
+        let through: Date
+        let observation: TimeInterval
+
+        func observing(_ doses: [Date], at now: Date) -> Bool {
+            guard let first = doses.filter({ $0 >= issued && $0 <= through && $0 <= now }).min() else { return false }
+            return now < first.addingTimeInterval(observation)
+        }
+    }
+
+    static func window(for id: UUID, at now: Date, defaults: UserDefaults = .standard) -> Window? {
+        guard let issued = defaults.object(forKey: key(id)) as? Date,
+              issued <= now, defaults.object(forKey: enabledKey) as? Bool != false else { return nil }
+        let match = defaults.object(forKey: matchKey) as? Int ?? defaultMatch
+        let observe = defaults.object(forKey: observeKey) as? Int ?? defaultObservation
+        guard matchRange.contains(match), observationRange.contains(observe) else { return nil }
+        let through = issued.addingTimeInterval(Double(match * 60))
+        let observation = TimeInterval(observe * 60)
+        guard now < through.addingTimeInterval(observation) else { return nil }
+        return Window(issued: issued, through: through, observation: observation)
     }
 }
