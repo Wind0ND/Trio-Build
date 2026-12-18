@@ -56,6 +56,12 @@ public enum AiDEXFrameDecodeResult: Equatable, Sendable {
     case rejected(AiDEXFrameRejection)
 }
 
+public enum AiDEXMeasurementIssue: Hashable, Sendable {
+    case unsupportedManufacturerFrame
+    case checksumMismatch
+    case readingUnavailable
+}
+
 extension AiDEXFrameRejection {
     /// Maps every decoder rejection to the probe's finite issue. The ordinary
     /// five-byte scan response is not a measurement and is not an error.
