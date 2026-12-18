@@ -112,9 +112,13 @@ final class LogExport: Injectable {
         guard window.duration > 0, window.duration.isFinite else { throw SelectionError.invalidWindow }
         var files: [URL] = []
         var written: Set<Kind> = []
+        var cachedRedactor: Redactor?
         for kind in kinds where written.insert(kind).inserted {
             try Task.checkCancellation()
-            files.append(try await writeLog(kind, window: window, into: directory))
+            if kind != .diagnostics, cachedRedactor == nil {
+                cachedRedactor = Redactor(exactValues: try await sensitiveValues(in: window))
+            }
+            files.append(try await writeLog(kind, window: window, redactor: cachedRedactor, into: directory))
         }
         return files
     }
@@ -122,10 +126,16 @@ final class LogExport: Injectable {
     func writeLog(_ kind: Kind, days: Int, into directory: URL) async throws -> URL {
         let now = Date()
         let window = DateInterval(start: now.addingTimeInterval(-Double(max(days, 1)) * 24 * 60 * 60), end: now)
-        return try await writeLog(kind, window: window, includeWindow: false, into: directory)
+        return try await writeLog(kind, window: window, includeWindow: false, redactor: nil, into: directory)
     }
 
-    private func writeLog(_ kind: Kind, window: DateInterval, includeWindow: Bool = true, into directory: URL) async throws -> URL {
+    private func writeLog(
+        _ kind: Kind,
+        window: DateInterval,
+        includeWindow: Bool = true,
+        redactor precomputedRedactor: Redactor? = nil,
+        into directory: URL
+    ) async throws -> URL {
         let now = Date()
         // Early branch: diagnostics must not touch the app/device/algorithm
         // stores, which is what keeps health logs out of this ZIP by default.
@@ -164,7 +174,12 @@ final class LogExport: Injectable {
         }
         await appLog?.flush()
         let traceStore = traceLabels.isEmpty ? nil : try? OSLogStore(scope: .currentProcessIdentifier)
-        let redactor = Redactor(exactValues: try await sensitiveValues(in: window))
+        let redactor: Redactor
+        if let precomputedRedactor {
+            redactor = precomputedRedactor
+        } else {
+            redactor = Redactor(exactValues: try await sensitiveValues(in: window))
+        }
         let algorithmStack = kind == .all ? coreDataStack : nil
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -194,7 +209,7 @@ final class LogExport: Injectable {
     /// snapshot and no algorithm data; the only content is the allowlisted
     /// event stream plus schema/version/window metadata.
     private func writeDiagnosticLog(window: DateInterval, now: Date, into directory: URL) async throws -> URL {
-        let events = diagnosticEvents(window).filter { window.contains($0.timestamp) && $0.isValid }
+        let events = diagnosticEvents(window)
         let header = try Self.diagnosticHeader(window: window, eventCount: events.count, exportedAt: now,
                                                earliestEvent: events.map(\.timestamp).min(), latestEvent: events.map(\.timestamp).max())
         let redactor = Redactor(exactValues: storedValues.values)
@@ -214,9 +229,10 @@ final class LogExport: Injectable {
 
     // Use the writer's exact boundary rule before encoding, so each event is serialized just once.
     static func diagnosticLines(_ events: [DiagnosticEvent], in slice: DateInterval, isLast: Bool) -> [LogLine] {
-        events.compactMap { event in
+        let encoder = DiagnosticEvent.makeExportEncoder()
+        return events.compactMap { event in
             guard LogFileWriter.contains(slice, event.timestamp, isLast: isLast) else { return nil }
-            return LogLine(date: event.timestamp, source: "event", text: event.jsonLine())
+            return LogLine(date: event.timestamp, source: "event", text: event.jsonLine(using: encoder))
         }
     }
 

@@ -19,7 +19,7 @@ public struct MedtrumShortTempAlarmOwnership: Codable {
     private var closed: [UUID] = []
     public init() {}
     public mutating func reserve(commandID: UUID, deadline: Date) -> Ticket? {
-        guard !closed.contains(commandID), deadline.timeIntervalSince1970.isFinite,
+        guard !closed.contains(commandID),
               cleanupTickets.count < 32, records.count < 64 else { return nil }
         if !records.contains(where: { $0.commandID == commandID && !$0.resolved }) {
             records.append(Record(commandID: commandID, generation: UUID()))

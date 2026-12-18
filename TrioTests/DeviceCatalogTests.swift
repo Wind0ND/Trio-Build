@@ -67,10 +67,9 @@ import XCTest
 
     @Test("Pulse history marker persists without changing the delivered basal")
     func pulseHistoryProvenancePersists() async throws {
-        let suite = "pulse-history-app-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let history = MedtrumBasalPulseHistory(defaults: defaults)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-history-app-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = MedtrumBasalPulseHistory(storageURL: dir.appendingPathComponent("pulse.sqlite"))
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var intent = try #require(MedtrumShortTempBasal(sessionID: Data([1]), sessionStartedAt: now,
             commandID: UUID(), rate: 4, minutes: 4, requestedAt: now, automatic: true))

@@ -273,4 +273,16 @@ import Testing
         #expect(roundTrip?["telemetryTier"] as? String == "minimal")
         #expect(roundTrip?["telemetryDisclosureShown"] as? Bool == true)
     }
+
+    @Test("Wire redaction masks phone and SMS validCode while keeping status code") func wireRedactionCoversPhoneAndOTP() throws {
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "phone": "13800138000",
+            "validCode": "654321",
+            "code": "OK"
+        ])
+        let redacted = OttaiEnvelopedClient.redactedJSON(payload)
+        #expect(!redacted.contains("13800138000"))
+        #expect(!redacted.contains("654321"))
+        #expect(redacted.contains("OK"))
+    }
 }

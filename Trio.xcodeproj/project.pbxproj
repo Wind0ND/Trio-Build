@@ -1354,7 +1354,6 @@
 				"0A0C0A0C0A0C0A0C0A0C0004",
 				"0A0C0A0C0A0C0A0C0A0C0003",
 				"A1DE00000000000000000003",
-				"51B100000000000000000003",
 				"BACC00000000000000000003",
 				"AA3011300000000000000003",
 				"51B145000000000000000002",
@@ -1559,7 +1558,6 @@
 				"AA9100000000000000000002",
 				"AA9100000000000000000004",
 				"A1DE00000000000000000002",
-				"51B100000000000000000002",
 				"BACC00000000000000000002",
 				"AA3011300000000000000002",
 			);
@@ -1720,7 +1718,6 @@
 				"5E12FE112EBC0000000000B0",
 				"AA9100000000000000000001",
 				"A1DE00000000000000000001",
-				"51B100000000000000000001",
 				"BACC00000000000000000001",
 				"AA3011300000000000000001",
 			);
@@ -2791,10 +2788,6 @@
 			"isa" = "PBXBuildFile";
 			"productRef" = "A1DE00000000000000000002";
 		};
-		"51B100000000000000000003" = {
-			"isa" = "PBXBuildFile";
-			"productRef" = "51B100000000000000000002";
-		};
 		"BACC00000000000000000003" = {
 			"isa" = "PBXBuildFile";
 			"productRef" = "BACC00000000000000000002";
@@ -3114,10 +3107,6 @@
 			"isa" = "XCLocalSwiftPackageReference";
 			"relativePath" = "BackgroundKeepAliveKit";
 		};
-		"51B100000000000000000001" = {
-			"isa" = "XCLocalSwiftPackageReference";
-			"relativePath" = "SiBionicsKit";
-		};
 		"A1DE00000000000000000001" = {
 			"isa" = "XCLocalSwiftPackageReference";
 			"relativePath" = "AiDEXKit";
@@ -3142,11 +3131,6 @@
 			"package" = "BACC00000000000000000001";
 			"productName" = "BackgroundKeepAliveKit";
 		};
-		"51B100000000000000000002" = {
-			"isa" = "XCSwiftPackageProductDependency";
-			"package" = "51B100000000000000000001";
-			"productName" = "SiBionicsKit";
-		};
 		"A1DE00000000000000000002" = {
 			"isa" = "XCSwiftPackageProductDependency";
 			"package" = "A1DE00000000000000000001";
@@ -3154,12 +3138,12 @@
 		};
 		"AA3011300000000000000001" = {
 			"isa" = "XCLocalSwiftPackageReference";
-			"relativePath" = "HiroLoggingKit";
+			"relativePath" = "HiroCore";
 		};
 		"AA3011300000000000000002" = {
 			"isa" = "XCSwiftPackageProductDependency";
 			"package" = "AA3011300000000000000001";
-			"productName" = "HiroLoggingKit";
+			"productName" = "HiroCore";
 		};
 		"AA3011300000000000000003" = {
 			"isa" = "PBXBuildFile";

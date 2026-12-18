@@ -162,8 +162,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     func requestRecovery(isAuthorized: @escaping @Sendable () -> Bool, completion: @escaping @Sendable (Bool) -> Void) {
-        let revision = recoverySourceRevision
-        let owner = freshnessSourceID
+        let (revision, owner) = sourceChangeLock.perform { (recoverySourceRevision, freshnessSourceID) }
         let current: @Sendable () -> Bool = { [weak self] in
             isAuthorized() && self?.recoverySourceRevision == revision
         }
@@ -202,23 +201,25 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     /// Combine pipeline CGM managers can send backfill glucose readings, which come
     /// right after a new glucose reading, typically.
     func newGlucoseFromCgmManager(newGlucose: [BloodGlucose], revision: UUID, completion: @escaping (Bool) -> Void) {
-        guard revision == recoverySourceRevision else { completion(false); return }
-        let owner = freshnessSourceID
+        let (currentRevision, owner) = sourceChangeLock.perform { (recoverySourceRevision, freshnessSourceID) }
+        guard revision == currentRevision else { completion(false); return }
         glucoseStoreAndHeartLock.wait()
         let syncDate = glucoseStorage.syncDate()
         Task {
+            let outcome: Bool
             do {
                 try await glucoseStoreAndHeartDecision(
                     syncDate: syncDate,
                     glucose: newGlucose,
                     isAuthorized: { self.recoverySourceRevision == revision }, sourceID: owner
                 )
-                completion(recoverySourceRevision == revision)
+                outcome = recoverySourceRevision == revision
             } catch {
                 warning(.cgm, "Storing glucose from the CGM failed", error: error)
-                completion(false)
+                outcome = false
             }
             glucoseStoreAndHeartLock.signal()
+            completion(outcome)
         }
     }
 
@@ -437,17 +438,19 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
 
         let backfill = newGlucose.filter { $0.dateString <= syncDate }
         var storedBackfill: [BloodGlucose] = []
-        if !backfill.isEmpty {
-            guard isAuthorized() else { return false }
-            storedBackfill = try await glucoseStorage.backfillGlucose(backfill)
-            guard isAuthorized() else { return false }
-            reportAcceptedSamples(storedBackfill, sourceID: sourceID)
+        if !backfill.isEmpty, isAuthorized() {
+            do {
+                storedBackfill = try await glucoseStorage.backfillGlucose(backfill)
+                reportAcceptedSamples(storedBackfill, sourceID: sourceID)
+            } catch {
+                warning(.cgm, "Backfill glucose failed", error: error)
+            }
         }
 
         let fresh = glucoseStorage.filterTooFrequentGlucose(newGlucose.filter { $0.dateString > syncDate }, at: syncDate)
         guard !fresh.isEmpty, isAuthorized() else { return storedBackfill.contains(where: Self.isValidStoredSample) }
         let stored = try await glucoseStorage.storeGlucose(fresh)
-        guard !stored.isEmpty, isAuthorized() else { return storedBackfill.contains(where: Self.isValidStoredSample) }
+        guard !stored.isEmpty else { return storedBackfill.contains(where: Self.isValidStoredSample) }
         reportAcceptedSamples(stored, sourceID: sourceID, fresh: true)
         if settingsManager.settings.smoothGlucose {
             let context = CoreDataStack.shared.newTaskContext()

@@ -90,7 +90,7 @@ public actor OttaiEnvelopedClient {
         _ request: URLRequest,
         plaintext: Data
     ) {
-        guard Self.wireLoggingEnabled || backend.isOttaiCn else { return }
+        guard Self.wireLoggingEnabled else { return }
         wireLog.info("> \(method) \(path) | headers=\(Self.redactedHeaders(request)) | plaintext=\(Self.redactedJSON(plaintext))")
         OttaiWireTrace.shared.append("> \(method) \(path) \(Self.redactedJSON(plaintext).prefix(220))")
     }
@@ -99,7 +99,7 @@ public actor OttaiEnvelopedClient {
     /// `code` is always logged, since that is what a bug report needs.
     private func wireLogResponse(_ path: String, _ response: URLResponse, body: Data) {
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-        if Self.wireLoggingEnabled || backend.isOttaiCn {
+        if Self.wireLoggingEnabled {
             wireLog.info("< \(status) \(path) | body=\(Self.redactedJSON(body))")
             OttaiWireTrace.shared.append("< \(status) \(path) \(Self.redactedJSON(body).prefix(260))")
         } else if let code = Self.responseCode(body), !Self.isOKCode(code) {
@@ -164,6 +164,8 @@ public actor OttaiEnvelopedClient {
         if k.contains("secret") || k.contains("signature") || k.contains("password")
             || k.contains("encryptinfo") || k == "keya" || k == "coefficient" || k == "apitoken"
             || k == "auth" || k == "shainfo" || k == "cf" || k == "kb"
+            || k.contains("phone") || k.contains("mobile") || k.contains("validcode")
+            || k.contains("smscode") || k.contains("captcha") || k == "tel"
         {
             return .full
         }

@@ -2,6 +2,7 @@ import Foundation
 
 /// Session-scoped capability policy. It never calculates insulin doses.
 public struct MedtrumExtendedLifePolicy: Codable, Equatable {
+    public static let maximumBaseAge: TimeInterval = 120 * 60 * 60
     public static let maximumExtendedAge: TimeInterval = 128 * 60 * 60
     public enum Restriction: String {
         case none = "available"
@@ -23,11 +24,11 @@ public struct MedtrumExtendedLifePolicy: Codable, Equatable {
     public func isWithinPulseWindow(sessionID: Data, activatedAt: Date?, now: Date) -> Bool {
         guard !sessionID.isEmpty, pulseWindowClosedSessionID != sessionID,
               let age = effectiveAge(sessionID: sessionID, activatedAt: activatedAt, now: now) else { return false }
-        return age.isFinite && age >= 120 * 60 * 60 && age < Self.maximumExtendedAge
+        return age.isFinite && age >= Self.maximumBaseAge && age < Self.maximumExtendedAge
     }
 
     public mutating func observe(age: TimeInterval, sessionID: Data, at: Date) {
-        guard age.isFinite, age >= 0, !sessionID.isEmpty, at.timeIntervalSince1970.isFinite else { return }
+        guard age.isFinite, age >= 0, !sessionID.isEmpty else { return }
         if observedSessionID == sessionID, let observedAge, age <= observedAge { return }
         observedSessionID = sessionID
         observedAge = age
@@ -57,7 +58,7 @@ public struct MedtrumExtendedLifePolicy: Codable, Equatable {
         if restrictedSessionID == sessionID { return .extendedAgeLimit }
         guard extended || extendedSessionID == sessionID else { return .none }
         guard let age = effectiveAge(sessionID: sessionID, activatedAt: activatedAt, now: now) else { return .ageUnknown }
-        return age >= 120 * 60 * 60 ? .extendedAgeLimit : .none
+        return age >= Self.maximumBaseAge ? .extendedAgeLimit : .none
     }
 
     private func effectiveAge(sessionID: Data, activatedAt: Date?, now: Date) -> TimeInterval? {

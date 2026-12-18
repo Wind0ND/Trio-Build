@@ -5,7 +5,7 @@ import Testing
 @testable import Trio
 
 @Suite("Hiro normal log integration", .serialized) struct HiroNormalLogIntegrationTests {
-    @Test("App success repeats coalesce but changed status and errors survive") func appLogs() {
+    @Test("App success repeats coalesce to the previous message and errors survive") func appLogs() {
         let sink = InMemoryLogSink(capacity: 1000)
         let token = UUID().uuidString
         TrioLogger.capturing(into: sink) {
@@ -21,12 +21,14 @@ import Testing
             }
         }
         let records = sink.snapshot().filter { $0.message.contains(token) }
-        #expect(records.count == 5)
+        #expect(records.count == 6)
         #expect(records.filter { $0.level == .warning }.count == 3)
-        #expect(records[1].message.contains("coalesced 99"))
+        #expect(records[0].message == "Pump status: \(token)")
+        #expect(records[1].message == "Pump status: \(token) [coalesced 99 repeated normal updates]")
+        #expect(records[2].message == "Pump status: changed \(token)")
     }
 
-    @Test("Device completions survive suppression and recovery evidence is never coalesced") func deviceLogs() async throws {
+    @Test("Device completions survive suppression and coalesced summary writes into DeviceLogStore") func deviceLogs() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = DeviceLogStore(storageURL: directory.appendingPathComponent("DeviceLog.sqlite"), isProtectedDataAvailable: { true })
@@ -44,5 +46,6 @@ import Testing
         let records = await store.entries(in: DateInterval(start: Date().addingTimeInterval(-60), end: Date().addingTimeInterval(60)))
         #expect(records.filter { $0.message == evidence }.count == 2)
         #expect(records.filter { $0.message == normal }.count == 2)
+        #expect(records.contains { $0.message == "Coalesced 29 repeated Medtrum normal-state packets" })
     }
 }

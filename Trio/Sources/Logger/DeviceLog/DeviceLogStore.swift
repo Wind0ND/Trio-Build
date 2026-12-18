@@ -1,6 +1,6 @@
 import CoreData
 import Foundation
-import HiroLoggingKit
+import HiroCore
 import LoopKit
 import UIKit
 
@@ -32,7 +32,7 @@ final class DeviceLogStore: @unchecked Sendable {
     private var didMoveStoreAside = false
     private var isPurging = false
     private var afterPurge: [() -> Void] = []
-    private var normalLogs = NormalLogCoalescer()
+    private var normalLogs = HiroLogCoalescer()
 
     init(
         storageURL: URL = DeviceLogStore.defaultStorageURL,
@@ -79,38 +79,81 @@ final class DeviceLogStore: @unchecked Sendable {
         completion: ((Error?) -> Void)? = nil
     ) {
         let date = Date()
+        let bootTime = HiroClock.bootTime()
         queue.async {
-            if type == .delegate, NormalLogCoalescer.isRoutineMedtrumState(managerIdentifier: managerIdentifier, message: message) {
-                guard let repeats = self.normalLogs.record(.medtrumNormalState, message: deviceIdentifier ?? "", at: ProcessInfo.processInfo.systemUptime) else {
+            if type == .delegate, HiroLogCoalescer.isRoutineMedtrumState(managerIdentifier: managerIdentifier, message: message) {
+                guard let emission = self.normalLogs.record(.medtrumNormalState, message: deviceIdentifier ?? "", at: bootTime) else {
                     completion?(nil)
                     return
                 }
-                if repeats > 0 { info(.pump, "Coalesced \(repeats) repeated Medtrum normal-state packets") }
-            } else if managerIdentifier == "Medtrum", message.contains("State update: ") {
-                self.normalLogs.reset(.medtrumNormalState)
-            }
-            if let deviceLog = self.deviceLog {
-                deviceLog.log(
+                if let summary = emission.previousSummary {
+                    self.writeEntry(
+                        managerIdentifier: managerIdentifier,
+                        deviceIdentifier: summary.message.isEmpty ? nil : summary.message,
+                        type: .delegate,
+                        message: "Coalesced \(summary.suppressedCount) repeated Medtrum normal-state packets",
+                        date: date
+                    )
+                }
+                if emission.repeatedCurrentCount > 0 {
+                    self.writeEntry(
+                        managerIdentifier: managerIdentifier,
+                        deviceIdentifier: deviceIdentifier,
+                        type: .delegate,
+                        message: "Coalesced \(emission.repeatedCurrentCount) repeated Medtrum normal-state packets",
+                        date: date
+                    )
+                }
+            } else if managerIdentifier == "Medtrum", message.contains("State update: "),
+                      let summary = self.normalLogs.flush(.medtrumNormalState) {
+                self.writeEntry(
                     managerIdentifier: managerIdentifier,
-                    deviceIdentifier: deviceIdentifier,
-                    type: type,
-                    message: message,
-                    completion: completion
+                    deviceIdentifier: summary.message.isEmpty ? nil : summary.message,
+                    type: .delegate,
+                    message: "Coalesced \(summary.suppressedCount) repeated Medtrum normal-state packets",
+                    date: date
                 )
-                return
             }
-            self.buffer.append(PendingEntry(
+            self.writeEntry(
                 managerIdentifier: managerIdentifier,
                 deviceIdentifier: deviceIdentifier,
                 type: type,
                 message: message,
-                date: date
-            ))
-            if self.buffer.count > Self.bufferLimit {
-                self.buffer.removeFirst(self.buffer.count - Self.bufferLimit)
-            }
-            completion?(nil)
+                date: date,
+                completion: completion
+            )
         }
+    }
+
+    private func writeEntry(
+        managerIdentifier: String,
+        deviceIdentifier: String?,
+        type: DeviceLogEntryType,
+        message: String,
+        date: Date,
+        completion: ((Error?) -> Void)? = nil
+    ) {
+        if let deviceLog = self.deviceLog {
+            deviceLog.log(
+                managerIdentifier: managerIdentifier,
+                deviceIdentifier: deviceIdentifier,
+                type: type,
+                message: message,
+                completion: completion
+            )
+            return
+        }
+        self.buffer.append(PendingEntry(
+            managerIdentifier: managerIdentifier,
+            deviceIdentifier: deviceIdentifier,
+            type: type,
+            message: message,
+            date: date
+        ))
+        if self.buffer.count > Self.bufferLimit {
+            self.buffer.removeFirst(self.buffer.count - Self.bufferLimit)
+        }
+        completion?(nil)
     }
 
     func entries(in window: DateInterval, managerIdentifier: String? = nil) async -> [StoredDeviceLogEntry] {

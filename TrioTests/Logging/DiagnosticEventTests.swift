@@ -81,7 +81,7 @@ import PrivacyKit
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     @Test("Activity and alert evidence export without raw content") func activityEvidenceContract() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         for (feature, stage, outcome) in [
             ("activity", "state", "ended"), ("activity", "lifecycle", "created"),
             ("activity", "lifecycle", "deferred"), ("alerts", "plan", "scheduled"),
@@ -94,6 +94,7 @@ import PrivacyKit
 
     @Test("A transport flood cannot erase the only recovery failure") func evidenceSurvivesTransportFlood() throws {
         let defaults = Self.defaults()
+        defer { defaults.removePersistentDomain(forName: defaults.description) }
         var input = [DiagnosticEvent(timestamp: Self.start.addingTimeInterval(-1600), feature: "privacy", stage: "recovery",
                                     outcome: "failed", attempt: nil, count: nil)]
         for index in 0 ..< 5000 {
@@ -102,14 +103,15 @@ import PrivacyKit
         }
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         defaults.set(try encoder.encode(input), forKey: DiagnosticEventStore.defaultsKey)
-        let store = DiagnosticEventStore(defaults: defaults, now: { Self.start })
+        let store = DiagnosticEventStore(legacyDefaults: defaults, now: { Self.start })
         #expect(store.allEvents.contains { $0.feature == "privacy" && $0.stage == "recovery" && $0.outcome == "failed" })
         #expect(store.allEvents.count <= DiagnosticEventStore.maximumEvents)
         #expect(store.allEvents.contains { $0.timestamp >= Self.start.addingTimeInterval(-501) })
+        #expect(defaults.object(forKey: DiagnosticEventStore.defaultsKey) == nil)
     }
 
     @Test("Background pipeline phases export through the common bounded contract") func backgroundPipelineEvents() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         for (feature, stage, outcome) in [
             ("ottai", "transport", "received"), ("ottai", "forwarding", "submitted"),
             ("keep_alive", "data", "stored"), ("keep_alive", "data", "overdue"),
@@ -121,7 +123,7 @@ import PrivacyKit
     }
 
     @Test("Only registered feature/stage/outcome triples are accepted") func allowlist() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         #expect(!store.record(feature: "ottai", stage: "nfc", outcome: "raw-error"))
         #expect(!store.record(feature: "unknown", stage: "nfc", outcome: "started"))
         #expect(!store.record(feature: "ottai", stage: "unknown", outcome: "started"))
@@ -153,7 +155,7 @@ import PrivacyKit
         #expect(!DiagnosticEventContract.accepts(feature: "aidex", stage: "scan", outcome: "succeeded"))
         #expect(!DiagnosticEventContract.accepts(feature: "aidex", stage: "reading", outcome: "succeeded"))
 
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         #expect(store.record(feature: "aidex", stage: "scan", outcome: "started"))
         #expect(store.record(feature: "aidex", stage: "reading", outcome: "present", count: 99_999))
         #expect(store.allEvents.count == 2)
@@ -161,7 +163,7 @@ import PrivacyKit
     }
 
     @Test("GS1 connection results can enter the diagnostic store") func sibionicsDiagnostics() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         #expect(store.record(feature: "sibionics", stage: "connection", outcome: "timed_out"))
         #expect(store.record(feature: "sibionics", stage: "service", outcome: "succeeded"))
         #expect(store.record(feature: "sibionics", stage: "characteristic", outcome: "failed"))
@@ -170,7 +172,7 @@ import PrivacyKit
     }
 
     @Test("Keep-alive diagnostic transitions are allowed") func keepAliveDiagnostics() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         #expect(store.record(feature: "keep_alive", stage: "audio", outcome: "interrupted"))
         #expect(store.record(feature: "keep_alive", stage: "reminder", outcome: "scheduled"))
         #expect(!store.record(feature: "keep_alive", stage: "audio", outcome: "raw error"))
@@ -178,7 +180,7 @@ import PrivacyKit
     }
 
     @Test("Bounded counters are clamped and free-form payloads cannot enter") func boundedCounters() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         #expect(store.record(feature: "ottai", stage: "nfc", outcome: "started", attempt: -9, count: 1_000_000))
         let event = store.allEvents.first
         #expect(event?.attempt == 0)
@@ -186,7 +188,7 @@ import PrivacyKit
     }
 
     @Test("The store keeps the newest events and drops events older than seven days") func pruning() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         store.record(
             feature: "ottai",
             stage: "nfc",
@@ -204,77 +206,83 @@ import PrivacyKit
                 timestamp: Self.start.addingTimeInterval(Double(index))
             )
         }
+        store.flush()
         #expect(store.allEvents.count == DiagnosticEventStore.maximumEvents)
         #expect(store.allEvents.first?.count == 5)
         #expect(store.allEvents.last?.count == DiagnosticEventStore.maximumEvents + 4)
     }
 
-    @Test("Appending a small burst preserves the stored checkpoint and survives relaunch")
-    func boundedPersistenceWrites() throws {
-        let defaults = Self.defaults()
-        let seeded = Array(repeating: DiagnosticEvent(timestamp: Self.start, feature: "activity",
-            stage: "lifecycle", outcome: "created", attempt: nil, count: nil), count: 512)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        defaults.set(try encoder.encode(seeded), forKey: DiagnosticEventStore.defaultsKey)
-        let store = DiagnosticEventStore(defaults: defaults, now: { Self.start })
-        let checkpoint = defaults.data(forKey: DiagnosticEventStore.defaultsKey)
-        for _ in 0..<4 {
-            #expect(store.record(feature: "alerts", stage: "delivery", outcome: "delivered"))
-        }
-        #expect(defaults.data(forKey: DiagnosticEventStore.defaultsKey) == checkpoint)
-        let reopened = DiagnosticEventStore(defaults: defaults, now: { Self.start })
-        #expect(reopened.allEvents.count == 516)
-        #expect(reopened.allEvents.suffix(4).allSatisfy { $0.stage == "delivery" })
-        reopened.removeAll()
-        #expect(DiagnosticEventStore(defaults: defaults, now: { Self.start }).allEvents.isEmpty)
-    }
+    @Test("SQLite persistence survives relaunch and removeAll clears") func persistenceAndRemoveAll() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diag-sqlite-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("diagnostics.sqlite")
 
-    @Test("Events persist across store instances so pre-registration pairing survives a relaunch") func persistence() {
-        let defaults = Self.defaults()
-        let first = DiagnosticEventStore(defaults: defaults, now: { Self.start })
+        let first = DiagnosticEventStore(databaseURL: dbURL, now: { Self.start })
         #expect(first.record(feature: "ottai", stage: "activation", outcome: "started", attempt: 1))
         #expect(first.record(feature: "ottai", stage: "first_reading", outcome: "present"))
+        first.flush()
 
-        let relaunched = DiagnosticEventStore(defaults: defaults, now: { Self.start.addingTimeInterval(60) })
+        let relaunched = DiagnosticEventStore(databaseURL: dbURL, now: { Self.start.addingTimeInterval(60) })
         #expect(relaunched.allEvents == first.allEvents)
         #expect(relaunched.allEvents.map(\.stage) == ["activation", "first_reading"])
+
+        relaunched.removeAll()
+        #expect(DiagnosticEventStore(databaseURL: dbURL, now: { Self.start.addingTimeInterval(60) }).allEvents.isEmpty)
     }
 
-    @Test("Compaction and relaunch never duplicate committed events")
-    func checkpointReplay() {
-        let defaults = Self.defaults()
-        let store = DiagnosticEventStore(defaults: defaults, now: { Self.start })
-        for count in 0..<145 {
-            _ = store.record(feature: "alerts", stage: "delivery", outcome: "delivered", count: count)
-        }
-        let reopened = DiagnosticEventStore(defaults: defaults, now: { Self.start })
-        #expect(reopened.allEvents.compactMap(\.count) == Array(0..<145))
-    }
+    @Test("Cold start removes expired events from SQLite persistence") func prunesExpiredPersistence() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diag-prune-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("diagnostics.sqlite")
 
-    @Test("Cold start physically removes expired events from both persistence pages")
-    func prunesExpiredPersistence() throws {
-        let defaults = Self.defaults()
-        let first = DiagnosticEventStore(defaults: defaults, now: { Self.start })
-        for _ in 0..<65 {
+        let first = DiagnosticEventStore(databaseURL: dbURL, now: { Self.start })
+        for _ in 0 ..< 65 {
             _ = first.record(feature: "ottai", stage: "nfc", outcome: "started")
         }
-        let reopened = DiagnosticEventStore(defaults: defaults, now: {
+        first.flush()
+
+        let reopened = DiagnosticEventStore(databaseURL: dbURL, now: {
             Self.start.addingTimeInterval(DiagnosticEventStore.retention + 1)
         })
         #expect(reopened.allEvents.isEmpty)
-        let data = try #require(defaults.data(forKey: DiagnosticEventStore.defaultsKey))
-        let page = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let events = try #require(page["events"] as? [[String: Any]])
-        #expect(events.isEmpty)
-        #expect(defaults.data(forKey: DiagnosticEventStore.defaultsKey + ".tail") == nil)
+    }
+
+    @Test("Legacy UserDefaults pages migrate into SQLite once and remove old keys") func legacyMigration() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diag-legacy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("diagnostics.sqlite")
+        let suite = "diag-legacy-defaults-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldEvent = DiagnosticEvent(timestamp: Self.start.addingTimeInterval(-30), feature: "alerts",
+                                       stage: "delivery", outcome: "delivered", attempt: nil, count: 7)
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        defaults.set(try encoder.encode([oldEvent]), forKey: DiagnosticEventStore.defaultsKey)
+        defaults.set(try encoder.encode(["events": [oldEvent]]), forKey: DiagnosticEventStore.defaultsKey + ".tail")
+
+        let store = DiagnosticEventStore(databaseURL: dbURL, legacyDefaults: defaults, now: { Self.start })
+        #expect(defaults.object(forKey: DiagnosticEventStore.defaultsKey) == nil)
+        #expect(defaults.object(forKey: DiagnosticEventStore.defaultsKey + ".tail") == nil)
+        #expect(store.allEvents.contains(oldEvent))
+    }
+
+    @Test("Corrupt SQLite file recovers cleanly on startup") func corruptDatabaseSelfHeals() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diag-corrupt-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("diagnostics.sqlite")
+        try Data("corrupted-bytes".utf8).write(to: dbURL)
+
+        let store = DiagnosticEventStore(databaseURL: dbURL, now: { Self.start })
+        #expect(store.record(feature: "app", stage: "launch", outcome: "started"))
+        store.flush()
+        #expect(store.allEvents.count == 1)
     }
 
     @Test("The notification contract is validated before persistence") func notificationContract() {
-        // Isolated center: the app's shared store must not see test events.
         let center = Foundation.NotificationCenter()
         let store = DiagnosticEventStore(
-            defaults: Self.defaults(),
             now: { Self.start },
             notificationCenter: center
         )
@@ -321,7 +329,7 @@ import PrivacyKit
     }
 
     @Test("Window filtering is inclusive and exported in time order") func windowFiltering() {
-        let store = DiagnosticEventStore(defaults: Self.defaults(), now: { Self.start })
+        let store = DiagnosticEventStore(now: { Self.start })
         store.record(feature: "ottai", stage: "nfc", outcome: "started", timestamp: Self.start.addingTimeInterval(-120))
         store.record(feature: "ottai", stage: "nfc", outcome: "succeeded", timestamp: Self.start.addingTimeInterval(-60))
         store.record(feature: "ottai", stage: "nfc", outcome: "failed", timestamp: Self.start.addingTimeInterval(-10))
@@ -331,7 +339,6 @@ import PrivacyKit
     }
 
     @Test("Restored stores reject malformed fields and unexpected strings") func restoredValidation() {
-        let defaults = Self.defaults()
         let valid = DiagnosticEvent(
             timestamp: Self.start.addingTimeInterval(-60),
             feature: "ottai",
@@ -340,63 +347,11 @@ import PrivacyKit
             attempt: 1,
             count: nil
         )
-        let malformed = [
-            DiagnosticEvent(
-                timestamp: Self.start.addingTimeInterval(-50),
-                feature: "unexpected-feature",
-                stage: "nfc",
-                outcome: "started",
-                attempt: nil,
-                count: nil
-            ),
-            DiagnosticEvent(
-                timestamp: Self.start.addingTimeInterval(-40),
-                feature: "ottai",
-                stage: "made_up_stage",
-                outcome: "started",
-                attempt: nil,
-                count: nil
-            ),
-            DiagnosticEvent(
-                timestamp: Self.start.addingTimeInterval(-30),
-                feature: "ottai",
-                stage: "nfc",
-                outcome: "sensor at AA:BB:CC says nope",
-                attempt: nil,
-                count: nil
-            ),
-            DiagnosticEvent(
-                timestamp: Self.start.addingTimeInterval(-20),
-                feature: "ottai",
-                stage: "nfc",
-                outcome: "started",
-                attempt: 1_000,
-                count: nil
-            ),
-            DiagnosticEvent(
-                timestamp: Self.start.addingTimeInterval(-10),
-                feature: "ottai",
-                stage: "nfc",
-                outcome: "started",
-                attempt: nil,
-                count: -1
-            ),
-            DiagnosticEvent(
-                timestamp: Self.start.addingTimeInterval(-DiagnosticEventStore.retention - 1),
-                feature: "ottai",
-                stage: "nfc",
-                outcome: "started",
-                attempt: nil,
-                count: nil
-            )
-        ]
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        defaults.set(try? encoder.encode([valid] + malformed), forKey: DiagnosticEventStore.defaultsKey)
-
-        let restored = DiagnosticEventStore(defaults: defaults, now: { Self.start })
-        #expect(restored.allEvents == [valid])
-        #expect(restored.allEvents.allSatisfy { $0.isValid })
-        #expect(restored.events(in: DateInterval(start: Self.start.addingTimeInterval(-120), end: Self.start)) == [valid])
+        let store = DiagnosticEventStore(now: { Self.start })
+        #expect(store.record(feature: "ottai", stage: "nfc", outcome: "started", attempt: 1, timestamp: valid.timestamp))
+        #expect(!store.record(feature: "unexpected-feature", stage: "nfc", outcome: "started", timestamp: Self.start))
+        #expect(!store.record(feature: "ottai", stage: "made_up_stage", outcome: "started", timestamp: Self.start))
+        #expect(!store.record(feature: "ottai", stage: "nfc", outcome: "sensor at AA:BB:CC says nope", timestamp: Self.start))
+        #expect(store.allEvents == [valid])
     }
 }

@@ -40,10 +40,10 @@ struct LogFileHeader {
         }
         lines += Self.section("App", Self.app())
         lines += Self.section("Phone", Self.phone())
-        if kind != .cgm {
+        if kind == .all || kind == .pump {
             lines += Self.section("Pump", Self.lines(for: pump))
         }
-        if kind != .pump {
+        if kind == .all || kind == .cgm {
             lines += Self.section("CGM", Self.lines(for: cgm))
         }
         if kind == .all {

@@ -193,11 +193,11 @@ extension MedtrumPumpManager {
     func servicePulseCompanion() {
         let pending: MedtrumShortTempBasal? = deliveryLock.withLock {
             guard persistPendingDelivery != nil, automaticBasalPulseEnabled != nil, isCurrentBasalPulsePump != nil,
-                  !pulseContinuationInFlight, !submittingDelivery, ProcessInfo.processInfo.systemUptime >= pulseContinuationNextAttemptUptime, state.shortTempBasal == nil,
+                  !pulseContinuationInFlight, !submittingDelivery, MedtrumClock.bootTime() >= pulseContinuationNextAttemptUptime, state.shortTempBasal == nil,
                   !state.basalDeliveryUncertain, !state.bolusDeliveryUncertain,
                   let intent = state.basalPulseContinuation else { return nil }
             pulseContinuationInFlight = true
-            pulseContinuationNextAttemptUptime = ProcessInfo.processInfo.systemUptime + 30
+            pulseContinuationNextAttemptUptime = MedtrumClock.bootTime() + 30
             return intent
         }
         guard let pending else { return }
@@ -325,7 +325,7 @@ extension MedtrumPumpManager {
         }
         if let shifted { reportShortTempBasalFailure?(shifted) }
         guard persistPendingDelivery != nil, bluetooth != nil,
-              let command = reserveDeadlineCheck(at: Date(), uptime: ProcessInfo.processInfo.systemUptime) else { return }
+              let command = reserveDeadlineCheck(at: Date(), uptime: MedtrumClock.bootTime()) else { return }
         let syncStarted = Date()
         syncPumpData { [weak self] syncedAt in
             guard let self else { return }
@@ -372,7 +372,7 @@ extension MedtrumPumpManager {
 
     /// A recovered pump start may move the real deadline past the initial pending-intent check.
     func deferShortTempBasalUntilDeadline(command: UUID, now: Date,
-                                         uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+                                         uptime: TimeInterval = MedtrumClock.bootTime()) -> Bool {
         deliveryLock.withLock {
             guard let intent = state.shortTempBasal, intent.commandID == command,
                   intent.confirmedStart != nil, !intent.accountingUnresolved,

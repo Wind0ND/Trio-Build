@@ -899,7 +899,7 @@ public extension MedtrumPumpManager {
             }
             let actualDuration = Self.pumpTempBasalDuration(requested: duration, automatic: isShort ? false : automatic)
             let commandID = shortIntentTemplate?.commandID ?? (isShort ? UUID() : decisionId)
-            let preparedTemplate = shortIntentTemplate?.preparedForWrite(at: Date(), uptime: ProcessInfo.processInfo.systemUptime)
+            let preparedTemplate = shortIntentTemplate?.preparedForWrite(at: Date(), uptime: MedtrumClock.bootTime())
             guard shortIntentTemplate == nil || preparedTemplate != nil else {
                 finish(.configuration(MedtrumWriteError.contextChanged)); return
             }

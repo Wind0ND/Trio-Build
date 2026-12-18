@@ -1258,7 +1258,11 @@ final class BaseAPSManager: APSManager, Injectable {
                     throw MedtrumBasalPulseError.cannotRepresent
                 }
                 var plan = initialPlan
-                plan.companionEnd = durationInSeconds.map { deliverAt.addingTimeInterval($0) } ?? medtrum.basalPulseCurrentEnd
+                if let durationInSeconds {
+                    plan.companionEnd = durationInSeconds > 0 ? deliverAt.addingTimeInterval(durationInSeconds) : nil
+                } else {
+                    plan.companionEnd = medtrum.basalPulseCurrentEnd
+                }
                 guard plan.companionEnd.map({ $0 > Date().addingTimeInterval(Double(plan.minutes) * 60) }) ?? true else {
                     throw MedtrumBasalPulseError.cannotRepresent
                 }

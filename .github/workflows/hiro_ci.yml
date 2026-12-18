@@ -1,0 +1,211 @@
+name: Hiro CI
+
+on:
+  push:
+    branches:
+      - 'refactor/hiro-v2-*'
+  workflow_dispatch:
+    inputs:
+      run_watch:
+        description: Run watchOS simulator tests
+        type: boolean
+        default: false
+
+concurrency:
+  group: hiro-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_APP: /Applications/Xcode_26.2.app/Contents/Developer
+  DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.2
+
+jobs:
+  guardrails:
+    if: github.repository_owner != 'nightscout'
+    name: Architecture & Localization Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install OpenStep parser
+        run: pip install openstep-parser
+
+      - name: Check boundaries, localization, beta copy, Fastfile and whitespace
+        run: |
+          set -euo pipefail
+          python3 scripts/check_extension_boundaries.py
+          python3 scripts/apply_zh_hans.py --check
+          python3 scripts/check_beta_metadata.py
+          ruby -c fastlane/Fastfile
+          git diff --check
+
+  swift-packages:
+    if: github.repository_owner != 'nightscout'
+    name: Standalone Swift Packages
+    runs-on: macos-15
+    steps:
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE_APP"
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Test SwiftPM packages and extension policies
+        run: |
+          set -euo pipefail
+          for package in HiroCore MedtrumLifecycleKit AiDEXKit BackgroundKeepAliveKit CGMSetupKit PrivacyKit AlgorithmPackage; do
+            swift test --package-path "$package" --scratch-path "$RUNNER_TEMP/spm-tests/$package"
+          done
+          python3 HiroExtensionsTests/run.py
+
+      - name: Build iOS simulator targets for core packages
+        run: |
+          set -euo pipefail
+          SDK_PATH="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          for package in HiroCore PrivacyKit; do
+            swift build --package-path "$package" \
+              --scratch-path "$RUNNER_TEMP/ios-build/$package" \
+              --triple arm64-apple-ios17.0-simulator \
+              --sdk "$SDK_PATH"
+          done
+
+  ios-app-tests:
+    if: github.repository_owner != 'nightscout'
+    name: iOS App Unit Tests
+    needs: [guardrails, swift-packages]
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE_APP"
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Apply Simplified Chinese localization overlay
+        run: python3 scripts/apply_zh_hans.py
+
+      - name: Capture submodule state for cache key
+        run: git submodule status --recursive | awk '{print $1, $2}' > .submodule-status
+
+      - name: Restore DerivedData
+        id: dd-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-hiro-ci-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-hiro-ci-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-
+            ${{ runner.os }}-dd-
+
+      - name: Cache BuildTools (SwiftFormat)
+        uses: actions/cache@v5
+        with:
+          path: BuildTools/.build
+          key: ${{ runner.os }}-buildtools-standard-${{ hashFiles('BuildTools/Package.swift', 'BuildTools/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-buildtools-standard-
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace Trio.xcworkspace \
+            -scheme "Trio Tests" \
+            -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Build and test Trio Tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -workspace Trio.xcworkspace \
+            -scheme "Trio Tests" \
+            -destination "$DESTINATION" \
+            -resultBundlePath "$RUNNER_TEMP/trio-tests.xcresult" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -parallel-testing-enabled NO \
+            -quiet \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            2>&1 | tee xcodebuild.log
+
+      - name: Verify executed tests summary
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/trio-tests.xcresult" > ci-test-summary.json
+          python3 - <<'PY'
+          import json
+          s = json.load(open("ci-test-summary.json"))
+          print(s)
+          assert s.get("passedTests", 0) > 0, s
+          assert s.get("failedTests", 0) == 0, s
+          PY
+
+      - name: Upload CI verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hiro-ci-verification
+          path: |
+            ci-test-summary.json
+            xcodebuild.log
+          if-no-files-found: ignore
+
+  watch-tests:
+    if: github.repository_owner != 'nightscout' && github.event_name == 'workflow_dispatch' && inputs.run_watch == true
+    name: watchOS Simulator Tests
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Select release Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Apply Simplified Chinese localization overlay
+        run: python3 scripts/apply_zh_hans.py
+
+      - name: Run Trio Watch AppTests
+        run: |
+          set -euo pipefail
+          if ! xcrun simctl list runtimes available | grep -q 'watchOS'; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+          watch_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next((d["udid"] for os in sorted(devices, reverse=True) if "watchOS" in os for d in devices[os]), ""))')
+          if [[ -z "$watch_id" ]]; then
+            runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "watchOS" in r["identifier"]][-1])')
+            model=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print([m["identifier"] for m in json.load(sys.stdin)["devicetypes"] if "Apple Watch Series 10" in m["name"]][-1])')
+            watch_id=$(xcrun simctl create "hiro watch" "$model" "$runtime")
+          fi
+          xcodebuild test -workspace Trio.xcworkspace -scheme "Trio Watch AppTests" \
+            -destination "platform=watchOS Simulator,id=$watch_id" \
+            -resultBundlePath "$RUNNER_TEMP/watch-tests.xcresult" \
+            -parallel-testing-enabled NO \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -quiet \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER=""
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/watch-tests.xcresult" > watch-summary.json
+          python3 -c 'import json; s=json.load(open("watch-summary.json")); print(s); assert s["passedTests"] > 0 and s["failedTests"] == 0'

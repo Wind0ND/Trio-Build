@@ -1,22 +1,21 @@
 import Foundation
+import HiroCore
 
 /// Display provenance only; never changes a dose or pump command.
 public final class MedtrumBasalPulseHistory: @unchecked Sendable {
-    public static let shared = MedtrumBasalPulseHistory()
+    public static let shared = MedtrumBasalPulseHistory(
+        storageURL: HiroPulseHistoryStore.defaultDatabaseURL(),
+        legacyDefaults: .standard
+    )
     public static let eventMarker = "hiro.basalPulse.v1"
-    private static let storeKey = "hiro.medtrum.basalPulseHistory.commands.v1"
-    private static let capacity = 4096
-    private let defaults: UserDefaults
-    private let lock = NSLock()
-    private var ordered: [UUID]
-    private var identifiers: Set<UUID>
+    private let store: HiroPulseHistoryStore
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        let saved = (defaults.stringArray(forKey: Self.storeKey) ?? []).compactMap(UUID.init(uuidString:))
-        let retained = Array(saved.suffix(Self.capacity))
-        ordered = retained
-        identifiers = Set(retained)
+    public init(storageURL: URL? = nil, capacity: Int = 4096, legacyDefaults: UserDefaults? = nil) {
+        self.store = HiroPulseHistoryStore(
+            databaseURL: storageURL,
+            capacity: capacity,
+            legacyDefaults: legacyDefaults
+        )
     }
 
     /// Receives the driver's locked raw-state snapshot, not live mutable state.
@@ -35,27 +34,17 @@ public final class MedtrumBasalPulseHistory: @unchecked Sendable {
            let unresolved = try? decoder.decode([MedtrumShortTempBasal].self, from: data) {
             intents.append(contentsOf: unresolved)
         }
-        let pulses = intents.filter { $0.isValid && $0.automaticPulse == true && $0.pulseBudget != nil }
-        guard !pulses.isEmpty else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        var changed = false
-        for pulse in pulses where identifiers.insert(pulse.commandID).inserted {
-            ordered.append(pulse.commandID)
-            changed = true
-        }
-        guard changed else { return }
-        if ordered.count > Self.capacity {
-            ordered.removeFirst(ordered.count - Self.capacity)
-            identifiers = Set(ordered)
-        }
-        defaults.set(ordered.map(\.uuidString), forKey: Self.storeKey)
+        let pulseIDs = intents
+            .filter { $0.isValid && $0.automaticPulse == true && $0.pulseBudget != nil }
+            .map(\.commandID)
+        store.record(pulseIDs)
     }
 
     public func contains(_ decisionID: UUID?) -> Bool {
-        guard let decisionID else { return false }
-        lock.lock()
-        defer { lock.unlock() }
-        return identifiers.contains(decisionID)
+        store.contains(decisionID)
+    }
+
+    public func flush() {
+        store.flush()
     }
 }

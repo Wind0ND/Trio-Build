@@ -1,4 +1,11 @@
 import Foundation
+import HiroCore
+
+public enum MedtrumClock {
+    public static func bootTime() -> TimeInterval {
+        HiroClock.bootTime()
+    }
+}
 
 /// A phone-side deadline. The actual pump dose always retains its native duration.
 public struct MedtrumShortTempBasal: Codable, Equatable {
@@ -27,7 +34,7 @@ public struct MedtrumShortTempBasal: Codable, Equatable {
     public var previousPulseAt: Date?
 
     public func preparedForWrite(at date: Date, uptime: TimeInterval) -> Self? {
-        guard date.timeIntervalSince1970.isFinite, uptime.isFinite, uptime >= 0,
+        guard uptime.isFinite, uptime >= 0,
               date >= requestedAt.addingTimeInterval(-2), absoluteEnd.map({ $0 > date }) ?? true else { return nil }
         var result = self
         result.requestedAt = date
@@ -38,13 +45,13 @@ public struct MedtrumShortTempBasal: Codable, Equatable {
         result.segmentSequence = nil
         return result.isValid ? result : nil
     }
-    public func deadlineHasPassed(at date: Date, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+    public func deadlineHasPassed(at date: Date, uptime: TimeInterval = HiroClock.bootTime()) -> Bool {
         if date >= targetEnd { return true }
         guard let requestedUptime, let deadlineUptime else { return false }
         // A reboot invalidates the mapping; reconcile/cancel instead of extending a high rate.
         return uptime < requestedUptime || uptime >= deadlineUptime
     }
-    public func clockMappingChanged(at date: Date, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+    public func clockMappingChanged(at date: Date, uptime: TimeInterval = HiroClock.bootTime()) -> Bool {
         guard let requestedUptime else { return false }
         return uptime < requestedUptime || abs(date.timeIntervalSince(requestedAt) - (uptime - requestedUptime)) > 5
     }
@@ -67,12 +74,10 @@ public struct MedtrumShortTempBasal: Codable, Equatable {
             (automaticPulse == true ? (1 ... 120).contains(minutes) : Self.supportedMinutes.contains(minutes)) &&
             (pulseBudget.map { $0.isFinite && $0 > 0 } ?? true) &&
             (pulseCompanionRate.map { $0.isFinite && (0 ... 30).contains($0) } ?? true) &&
-            (pulseCompanionEnd.map { $0.timeIntervalSince1970.isFinite && $0 >= requestedAt } ?? true) &&
-            (absoluteEnd.map { $0.timeIntervalSince1970.isFinite && $0 > requestedAt } ?? true) &&
-            requestedAt.timeIntervalSince1970.isFinite && sessionStartedAt.timeIntervalSince1970.isFinite &&
-            (pumpStart.map { $0.timeIntervalSince1970.isFinite } ?? true) &&
+            (pulseCompanionEnd.map { $0 >= requestedAt } ?? true) &&
+            (absoluteEnd.map { $0 > requestedAt } ?? true) &&
             (segmentSequence.map { $0.isFinite && (0 ... 65535).contains($0) } ?? true) &&
-            (confirmedStart.map { $0.timeIntervalSince1970.isFinite && $0 >= requestedAt.addingTimeInterval(-2) } ?? true)
+            (confirmedStart.map { $0 >= requestedAt.addingTimeInterval(-2) } ?? true)
     }
 
     public var targetEnd: Date {
@@ -110,7 +115,6 @@ public struct MedtrumShortTempBasal: Codable, Equatable {
     /// Normalize a confirmed pump transition without recording delivery after its reply or native end.
     public func confirmedEnd(pumpEnd: Date, observedAt: Date, clockOffset: TimeInterval) -> Date? {
         guard isValid, let started = confirmedStart, clockOffset.isFinite,
-              pumpEnd.timeIntervalSince1970.isFinite, observedAt.timeIntervalSince1970.isFinite,
               observedAt >= started else { return nil }
         let mapped = pumpEnd.addingTimeInterval(-clockOffset)
         let nativeEnd = started.addingTimeInterval(nativeDuration)

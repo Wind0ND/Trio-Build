@@ -29,7 +29,7 @@
 | 欧态/微泰激活时寿命设置 | OttaiKit、AiDEXKit、HiroExtensions/ExtensionsSettingsView.swift | 期限扩展 | 新激活入口；不把参数回读当实际延期验收 |
 | 包装码扫描与输入 | CGMSetupKit | CGM扩展中的设备添加流程 | 各驱动设置页调用独立输入组件 |
 | 品牌资源、图标及中文适配 | HiroBranding、独立资源、scripts/apply_zh_hans.py | 应用图标；中文随系统 | 资源/本地化接入，不向上游分散写死个人数据 |
-| 正常日志合并、诊断与可选日志单ZIP导出 | HiroLoggingKit、HiroExtensions/LogArchive.swift、LogExportSettingsView.swift、独立诊断事件存储 | 导出诊断 | LogExport沿用原收集/脱敏；所有选中内容使用同一时间窗口；错误仍保留 |
+| 正常日志合并、诊断与可选日志单ZIP导出 | HiroCore、HiroExtensions/LogArchive.swift、LogExportSettingsView.swift、独立诊断事件存储 | 导出诊断 | LogExport沿用原收集/脱敏；所有选中内容使用同一时间窗口；错误仍保留 |
 | 餐食草稿预测及碳水提示兼容修复 | 原Treatments/算法接入点，行为回归由GlucoseAlertCoordinatorTests保护 | 血糖闹钟可进入原血糖警报设置 | 修复上游流程，不另造碳水算法或增加无意义开关 |
 | 餐时提醒仅到点闹钟，不提前占用灵动岛 | MealTimeReminderService的必要上游适配 | 原治疗页“提醒我用餐” | 使用固定时间AlarmKit闹钟而非倒计时器；保留原授权、隐私、取消和提醒内容 |
 

@@ -6,7 +6,7 @@
 
 当前官方同步点：nightscout/Trio dev `10c36fc0cba0f9baf441c7ab5dcafecdd1befce9`（1.0.2.133）；同步前 hiro57 清理分支：`faf6325ec43d6efdb45846d942caa0208be7de95`。
 
-自有模块以 `HiroExtensions`、`HiroBranding`、`HiroLoggingKit`、`OttaiKit`、`AiDEXKit`、`SiBionicsKit`、`CGMSetupKit`、`BackgroundKeepAliveKit`、`PrivacyKit` 及移宇 `MedtrumKit` 定制代码为独立维护对象。上游合并阶段保留既有目录；之后用户另行要求 AiDEX X 正式直连，新增原生协议/连接归 AiDEXKit，宿主适配位于 `Trio/Sources/APS/CGM/AiDEX`，在设备目录与统一诊断处接入。个人传感器序列号不得写死。其他既有模块不因 AiDEX 接入改写，日志策略单独维护。
+自有模块以 `HiroExtensions`、`HiroBranding`、`HiroCore`、`OttaiKit`、`AiDEXKit`、`CGMSetupKit`、`BackgroundKeepAliveKit`、`PrivacyKit` 及移宇 `MedtrumKit` 定制代码为独立维护对象。上游合并阶段保留既有目录；之后用户另行要求 AiDEX X 正式直连，新增原生协议/连接归 AiDEXKit，宿主适配位于 `Trio/Sources/APS/CGM/AiDEX`，在设备目录与统一诊断处接入。个人传感器序列号不得写死。其他既有模块不因 AiDEX 接入改写，日志策略单独维护。
 
 共享接入点的合并必须人工核对：APS执行上下文/延期脉冲及取消保护、CGM真实/模拟数据归属、App后台与恢复入口、警报occurrence/静默例外/历史锁顺序、实时活动隐私、外部剂量持久化、工程目标与本地包依赖。官方治疗配置由官方模块维护，自有接入仅保留必要适配。
 
@@ -18,7 +18,7 @@
 
 配置切换接入采用共享执行互斥及therapy revision：等待当前闭环结束，阻止配置写入期间启动新闭环；完成/失败释放后才重算。首次计算与延期重试核对revision；已经接受并持久化的脉冲计划继续沿用原有配套段、到期取消、IOB及警报语义，不声称revision会撤销这类既有计划。
 
-2026-12-01 CGM流程移植：微泰原生激活与附近发现继续归AiDEXKit及宿主AiDEX目录；硅基完整实现独立归HiroSibionicsKit（MIT来源JetFoxy/SibionicsKit 50ec3eaf，保留NOTICE和Vendor算法原始声明），原SiBionicsKit探测包保留，不受大小写重名影响。欧态只扩展自有激活流程，协议事实独立实现，不复制GPL参考驱动。CGM数据仍统一进入现有PluginSource/FetchGlucoseManager/GlucoseStorage；本轮不修改过滤、平滑、闭环节奏或泵保护。用户明确这轮先小验证发真机，完整回归在反馈之后，不把小验证写成完整验收。
+2026-12-01 CGM流程移植：微泰原生激活与附近发现继续归AiDEXKit及宿主AiDEX目录；硅基完整实现独立归HiroSibionicsKit（MIT来源JetFoxy/SibionicsKit 50ec3eaf，保留NOTICE和Vendor算法原始声明）。欧态只扩展自有激活流程，协议事实独立实现，不复制GPL参考驱动。CGM数据仍统一进入现有PluginSource/FetchGlucoseManager/GlucoseStorage；本轮不修改过滤、平滑、闭环节奏或泵保护。用户明确这轮先小验证发真机，完整回归在反馈之后，不把小验证写成完整验收。
 
 GS1软件延期选择仍由HiroSibionicsKit独立维护；旧45/46的较长会话窗口并非一个默认关闭的选项，不得将新开关描述成已验证的设备寿命写入或回读。脉冲历史来源归MedtrumLifecycleKit，宿主仅接入来源与显示元数据；旧版本未保存该来源，无法可靠追溯的旧记录保留原色，不能按短时长、速率或当前模式猜测补标。
 
