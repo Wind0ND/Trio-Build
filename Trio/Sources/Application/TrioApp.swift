@@ -603,7 +603,7 @@ public extension Bundle {
 @MainActor
 final class TrioKeepAliveHost: BackgroundKeepAliveHost {
     private let settingsManager: SettingsManager
-    private weak var source: FetchGlucoseManager?
+    private let source: FetchGlucoseManager?
     private weak var activity: LiveActivityManager?
 
     init(settingsManager: SettingsManager, source: FetchGlucoseManager?, activity: LiveActivityManager?) {
