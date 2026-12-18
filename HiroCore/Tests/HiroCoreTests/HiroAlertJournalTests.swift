@@ -201,8 +201,9 @@ final class HiroAlertJournalTests: XCTestCase {
         let store = HiroAlertJournalSQLiteStore(databaseURL: dbURL, legacyJSONURL: legacyURL, canOpenStorage: { accessible })
         XCTAssertTrue(store.isUnavailable)
 
-        let pendingItem = JournalAlert(source: "CGM", kind: "new", title: "new", body: "body", issuedAt: now)
-        store.mutate(now: now) { $0.issue(pendingItem, now: now) }
+        let fixedNow = self.now
+        let pendingItem = JournalAlert(source: "CGM", kind: "new", title: "new", body: "body", issuedAt: fixedNow)
+        store.mutate(now: fixedNow) { $0.issue(pendingItem, now: fixedNow) }
         XCTAssertTrue(store.isUnavailable)
 
         accessible = true
