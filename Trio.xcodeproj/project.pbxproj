@@ -1366,6 +1366,7 @@
 			"buildActionMask" = "2147483647";
 			"files" = (
 				"0A0C0A0C0A0C0A0C0A0C0007",
+				"AA3011300000000000000005",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
 		};
@@ -1582,6 +1583,9 @@
 				"3E1D5D7530B38477009336E6",
 			);
 			"name" = "TrioTests";
+			"packageProductDependencies" = (
+				"AA3011300000000000000004",
+			);
 			"productName" = "TrioTests";
 			"productReference" = "38FCF3ED25E9028E0078B0D1";
 			"productType" = "com.apple.product-type.bundle.unit-test";
@@ -3148,6 +3152,15 @@
 		"AA3011300000000000000003" = {
 			"isa" = "PBXBuildFile";
 			"productRef" = "AA3011300000000000000002";
+		};
+		"AA3011300000000000000004" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"package" = "AA3011300000000000000001";
+			"productName" = "HiroCore";
+		};
+		"AA3011300000000000000005" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "AA3011300000000000000004";
 		};
 		"51B145000000000000000001" = {
 			"isa" = "PBXFileReference";
