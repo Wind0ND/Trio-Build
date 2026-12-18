@@ -7,7 +7,15 @@ let package = Package(
     products: [.library(name: "MedtrumLifecycleKit", targets: ["MedtrumLifecycleKit"])],
     dependencies: [.package(path: "../HiroCore")],
     targets: [
-        .target(name: "MedtrumLifecycleKit", dependencies: [.product(name: "HiroCore", package: "HiroCore")]),
-        .testTarget(name: "MedtrumLifecycleKitTests", dependencies: ["MedtrumLifecycleKit"])
+        .target(
+            name: "MedtrumLifecycleKit",
+            dependencies: [.product(name: "HiroCore", package: "HiroCore")],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+        .testTarget(
+            name: "MedtrumLifecycleKitTests",
+            dependencies: ["MedtrumLifecycleKit"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        )
     ]
 )

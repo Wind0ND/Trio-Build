@@ -59,36 +59,58 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Define CI step runner
+        run: |
+          cat <<'EOF' > "$RUNNER_TEMP/run_logged.sh"
+          #!/usr/bin/env bash
+          set -uo pipefail
+          label="$1"; shift
+          log="$RUNNER_TEMP/${label//[^A-Za-z0-9._-]/_}.log"
+          "$@" 2>&1 | tee "$log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            matches=$(grep -nE "error:|Undefined symbol|ld: |failed|Test Case .* failed|Expectation failed" "$log" | head -n 15 || true)
+            if [ -z "$matches" ]; then
+              matches=$(tail -n 10 "$log")
+            fi
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error::[$label] $line"
+            done <<< "$matches"
+          fi
+          exit "$rc"
+          EOF
+          chmod +x "$RUNNER_TEMP/run_logged.sh"
+
       - name: Test HiroCore
-        run: swift test --package-path HiroCore --scratch-path "$RUNNER_TEMP/spm-tests/HiroCore"
+        run: "$RUNNER_TEMP/run_logged.sh" HiroCore swift test --package-path HiroCore --scratch-path "$RUNNER_TEMP/spm-tests/HiroCore"
 
       - name: Test MedtrumLifecycleKit
-        run: swift test --package-path MedtrumLifecycleKit --scratch-path "$RUNNER_TEMP/spm-tests/MedtrumLifecycleKit"
+        run: "$RUNNER_TEMP/run_logged.sh" MedtrumLifecycleKit swift test --package-path MedtrumLifecycleKit --scratch-path "$RUNNER_TEMP/spm-tests/MedtrumLifecycleKit"
 
       - name: Test AiDEXKit
-        run: swift test --package-path AiDEXKit --scratch-path "$RUNNER_TEMP/spm-tests/AiDEXKit"
+        run: "$RUNNER_TEMP/run_logged.sh" AiDEXKit swift test --package-path AiDEXKit --scratch-path "$RUNNER_TEMP/spm-tests/AiDEXKit"
 
       - name: Test BackgroundKeepAliveKit
-        run: swift test --package-path BackgroundKeepAliveKit --scratch-path "$RUNNER_TEMP/spm-tests/BackgroundKeepAliveKit"
+        run: "$RUNNER_TEMP/run_logged.sh" BackgroundKeepAliveKit swift test --package-path BackgroundKeepAliveKit --scratch-path "$RUNNER_TEMP/spm-tests/BackgroundKeepAliveKit"
 
       - name: Test CGMSetupKit
-        run: swift test --package-path CGMSetupKit --scratch-path "$RUNNER_TEMP/spm-tests/CGMSetupKit"
+        run: "$RUNNER_TEMP/run_logged.sh" CGMSetupKit swift test --package-path CGMSetupKit --scratch-path "$RUNNER_TEMP/spm-tests/CGMSetupKit"
 
       - name: Test PrivacyKit
-        run: swift test --package-path PrivacyKit --scratch-path "$RUNNER_TEMP/spm-tests/PrivacyKit"
+        run: "$RUNNER_TEMP/run_logged.sh" PrivacyKit swift test --package-path PrivacyKit --scratch-path "$RUNNER_TEMP/spm-tests/PrivacyKit"
 
       - name: Test AlgorithmPackage
-        run: swift test --package-path AlgorithmPackage
+        run: "$RUNNER_TEMP/run_logged.sh" AlgorithmPackage swift test --package-path AlgorithmPackage
 
       - name: Test HiroExtensionsTests
-        run: python3 HiroExtensionsTests/run.py
+        run: "$RUNNER_TEMP/run_logged.sh" HiroExtensionsTests python3 HiroExtensionsTests/run.py
 
       - name: Build iOS simulator targets for core packages
         run: |
           set -euo pipefail
           SDK_PATH="$(xcrun --sdk iphonesimulator --show-sdk-path)"
           for package in HiroCore PrivacyKit; do
-            swift build --package-path "$package" \
+            "$RUNNER_TEMP/run_logged.sh" "ios-build-$package" swift build --package-path "$package" \
               --scratch-path "$RUNNER_TEMP/ios-build/$package" \
               --triple arm64-apple-ios17.0-simulator \
               --sdk "$SDK_PATH"
@@ -159,7 +181,13 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            2>&1 | tee xcodebuild.log
+            2>&1 | tee xcodebuild.log || {
+              rc=$?
+              grep -nE "error:|Undefined symbol|BUILD FAILED|Failing tests:|failed" xcodebuild.log | head -n 20 | while IFS= read -r line; do
+                echo "::error::[Trio Tests] $line"
+              done
+              exit $rc
+            }
 
       - name: Verify executed tests summary
         run: |

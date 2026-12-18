@@ -8,7 +8,14 @@ let package = Package(
         .library(name: "HiroCore", targets: ["HiroCore"])
     ],
     targets: [
-        .target(name: "HiroCore"),
-        .testTarget(name: "HiroCoreTests", dependencies: ["HiroCore"])
+        .target(
+            name: "HiroCore",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+        .testTarget(
+            name: "HiroCoreTests",
+            dependencies: ["HiroCore"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        )
     ]
 )
