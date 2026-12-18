@@ -82,4 +82,25 @@ final class RecoveryReviewTests: XCTestCase {
             acknowledged: recovered))
         XCTAssertEqual(KeepAliveReminderPolicy.acknowledgementAfterSample(old, sample: now - 700, now: now), old)
     }
+
+    func testContinuousClockIsMonotonicAndPositive() {
+        let first = KeepAliveClock.continuousSeconds()
+        let second = KeepAliveClock.continuousSeconds()
+        XCTAssertGreaterThan(first, 0)
+        XCTAssertGreaterThanOrEqual(second, first)
+    }
+
+    func testUnifiedLockCoordinatesIdentityAndAcceptedSnapshotStore() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let identity = KeepAliveSourceIdentity(defaults: defaults)
+        identity.select("dexcom/g7", replacing: true)
+        let activeID = identity.id
+        AcceptedCGMSnapshotStore.record(now, sourceID: activeID, defaults: defaults)
+        AcceptedCGMSnapshotStore.record(now + 60, sourceID: "wrong-source", defaults: defaults)
+        var loaded = AcceptedCGMSnapshotStore.load(defaults: defaults)
+        loaded.select(activeID)
+        XCTAssertEqual(loaded.latest(now: now + 120), now)
+    }
 }

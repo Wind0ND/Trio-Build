@@ -1,5 +1,4 @@
 import CoreData
-import MedtrumKit
 import SpriteKit
 import SwiftDate
 import SwiftUI
@@ -129,10 +128,12 @@ extension Home {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                // Keep the actual rate in the basal pane; Medtrum also uses it as the manual editor entry.
+                // Keep the actual rate in the basal pane; supported pumps also use it as the manual editor entry.
                 if let basal = currentBasalReadout {
+                    let pumpCapabilities = state.apsManager?.pumpManager as? HiroPumpCapabilities
+                    let supportsManualTempBasal = pumpCapabilities?.hiroSupportsManualTempBasal == true
                     Button {
-                        if state.apsManager?.pumpManager is MedtrumPumpManager { showManualTempBasal = true }
+                        if supportsManualTempBasal { showManualTempBasal = true }
                     } label: {
                       HStack(spacing: 3) {
                         if basal.isManual {
@@ -142,16 +143,16 @@ extension Home {
                         Text(basal.label)
                             .font(.system(size: 14, weight: .semibold))
                             .fontDesign(.rounded)
-                        if let short = (state.apsManager?.pumpManager as? MedtrumPumpManager)?.shortTempBasalStatus {
+                        if let short = pumpCapabilities?.hiroShortTempBasalSummary {
                             HomeManualTempBasalCountdown(status: short)
                         }
-                        if state.apsManager?.pumpManager is MedtrumPumpManager {
+                        if supportsManualTempBasal {
                             Image(systemName: "chevron.right").font(.caption2)
                         }
                       }
                     }
                     .buttonStyle(.plain)
-                    .disabled(!(state.apsManager?.pumpManager is MedtrumPumpManager))
+                    .disabled(!supportsManualTempBasal)
                     .foregroundStyle(basal.isManual ? Color.loopManualTemp : Color.insulin)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -338,8 +339,10 @@ extension Home {
                 }
             }
             .sheet(isPresented: $showManualTempBasal) {
-                if let pump = state.apsManager?.pumpManager as? MedtrumPumpManager {
-                    MedtrumManualTempBasalView(pumpManager: pump) { showManualTempBasal = false }
+                if let manualView = (state.apsManager?.pumpManager as? HiroPumpCapabilities)?.hiroMakeManualTempBasalView(onDismiss: {
+                    showManualTempBasal = false
+                }) {
+                    manualView
                 }
             }
             // DEVICE SELECTION (pump + CGM)
@@ -665,7 +668,7 @@ extension Home {
 }
 
 private struct HomeManualTempBasalCountdown: View {
-    let status: ShortTempBasalStatus
+    let status: HiroShortTempBasalSummary
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in

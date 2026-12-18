@@ -1,4 +1,20 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
+
+enum KeepAliveClock {
+    /// Monotonic time that advances continuously while the device sleeps (for background window & retry math).
+    static func continuousSeconds() -> TimeInterval {
+#if canImport(Darwin)
+        return TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+#else
+        return ProcessInfo.processInfo.systemUptime
+#endif
+    }
+}
+
+private let freshnessStorageLock = NSLock()
 
 struct SourceFreshness: Codable {
     private(set) var sourceID: String?
@@ -37,13 +53,12 @@ public final class KeepAliveSourceIdentity: @unchecked Sendable {
         guard let proposed else { return false }
         return current !== proposed
     }
-    private let lock = NSLock()
     private let defaults: UserDefaults
     private var value = ""
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-    public var id: String { lock.lock(); defer { lock.unlock() }; return value }
+    public var id: String { freshnessStorageLock.lock(); defer { freshnessStorageLock.unlock() }; return value }
     public func select(_ selection: String, replacing: Bool, legacySelection: String? = nil) {
-        lock.lock(); defer { lock.unlock() }
+        freshnessStorageLock.lock(); defer { freshnessStorageLock.unlock() }
         if !replacing, let previous = defaults.string(forKey: "hiro.freshness.selection"),
            previous == selection || previous == legacySelection,
            let existing = defaults.string(forKey: "hiro.freshness.source") {
@@ -58,14 +73,13 @@ public final class KeepAliveSourceIdentity: @unchecked Sendable {
 }
 
 enum AcceptedCGMSnapshotStore {
-    static let lock = NSLock()
     static let key = "hiro.freshness.accepted"
     static func load(defaults: UserDefaults = .standard) -> SourceFreshness {
-        lock.lock(); defer { lock.unlock() }
+        freshnessStorageLock.lock(); defer { freshnessStorageLock.unlock() }
         return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(SourceFreshness.self, from: $0) } ?? .init()
     }
     static func record(_ date: Date, sourceID: String, defaults: UserDefaults = .standard) {
-        lock.lock(); defer { lock.unlock() }
+        freshnessStorageLock.lock(); defer { freshnessStorageLock.unlock() }
         guard defaults.string(forKey: "hiro.freshness.source") == sourceID else { return }
         var state = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(SourceFreshness.self, from: $0) } ?? .init()
         state.select(sourceID)

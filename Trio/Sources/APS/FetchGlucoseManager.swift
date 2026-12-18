@@ -482,12 +482,11 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         guard let sourceID, sourceID == freshnessSourceID else { return }
         let valid = samples.filter(Self.isValidStoredSample)
         guard let latest = valid.max(by: { $0.dateString < $1.dateString }) else { return }
-        if fresh, cgmGlucoseSourceType == .plugin, cgmGlucosePluginId.contains("Libre") {
+        let cgmCapabilities = cgmManager as? HiroCGMCapabilities
+        if fresh, cgmGlucoseSourceType == .plugin, cgmCapabilities?.hiroRecordsLibreCalibration == true {
             calibrationService.recordLibreSample(latest)
         }
-        if let manager = cgmManager as? HiroAiDEXCGMManager {
-            manager.recordAcceptedReadings(at: Set(valid.map(\.dateString)))
-        }
+        cgmCapabilities?.hiroRecordAcceptedReadings(at: Set(valid.map(\.dateString)))
         BackgroundKeepAlive.reportStoredSample(at: latest.dateString, sourceID: sourceID)
     }
 

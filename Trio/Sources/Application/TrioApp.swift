@@ -31,6 +31,7 @@ extension Notification.Name {
         var error: Bool = false
         var migrationErrors: [String] = []
         var migrationFailed: Bool = false
+        var keepAliveHost: TrioKeepAliveHost?
     }
 
     // We use both InitState and @State variables to track coreDataStack
@@ -214,34 +215,13 @@ extension Notification.Name {
                     let source = resolver.resolve(FetchGlucoseManager.self)
                     let activity = resolver.resolve(LiveActivityManager.self)
                     if let settingsManager = resolver.resolve(SettingsManager.self) {
-                        BackgroundKeepAlive.shared.configure(
-                            initialSample: nil,
-                            hasSource: { settingsManager.settings.cgm != .none && settingsManager.settings.cgm != .simulator },
-                            refresh: { request in
-                                guard let manager = source else { request.complete(false); return }
-                                let revision = manager.recoverySourceRevision
-                                manager.requestRecovery { success in
-                                    Task { @MainActor in
-                                        guard request.isCurrent(), manager.recoverySourceRevision == revision else { request.complete(false); return }
-                                        await activity?.refreshCurrentContent(isAuthorized: {
-                                            request.isCurrent() && manager.recoverySourceRevision == revision
-                                        })
-                                        request.complete(success)
-                                    }
-                                }
-                            },
-                            privateReminderTitle: { PrivacyPreference.alertsEnabled ? PrivacyText.attention : nil },
-                            interruptionChanged: { HiroAlertJournal.shared.dataInterruption(deadline: $0) },
-                            sourceID: { source?.freshnessSourceID },
-                            interruptionDelivered: { HiroAlertJournal.shared.dataInterruption(deadline: $0, deliveredAt: $1) },
-                            sensorWarmup: { source.flatMap { CGMWarmup.confirmed(for: $0) } },
-                            reminderSoundEnabled: { !HiroAlarmControls.shared.isSilent(.data) },
-                            reminderOverridesFocus: { fireDate in
-                                let night = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
-                                return HiroAlarmControls.shared.overridesFocus(.data, isNight: night)
-                            },
-                            systemReminder: HiroDataAlarm.replace
+                        let host = TrioKeepAliveHost(
+                            settingsManager: settingsManager,
+                            source: source,
+                            activity: activity
                         )
+                        initState.keepAliveHost = host
+                        BackgroundKeepAlive.shared.configure(host: host)
                         BackgroundKeepAlive.shared.setBackground(scenePhase == .background)
                     }
 
@@ -617,5 +597,75 @@ extension Notification.Name {
 public extension Bundle {
     var appDevVersion: String? {
         object(forInfoDictionaryKey: "AppDevVersion") as? String
+    }
+}
+
+@MainActor
+final class TrioKeepAliveHost: BackgroundKeepAliveHost {
+    private let settingsManager: SettingsManager
+    private weak var source: FetchGlucoseManager?
+    private weak var activity: LiveActivityManager?
+
+    init(settingsManager: SettingsManager, source: FetchGlucoseManager?, activity: LiveActivityManager?) {
+        self.settingsManager = settingsManager
+        self.source = source
+        self.activity = activity
+    }
+
+    var hasActiveSource: Bool {
+        settingsManager.settings.cgm != .none && settingsManager.settings.cgm != .simulator
+    }
+
+    var sourceIdentifier: String? {
+        source?.freshnessSourceID
+    }
+
+    var sensorWarmup: DateInterval? {
+        source.flatMap { CGMWarmup.confirmed(for: $0) }
+    }
+
+    var privateReminderTitle: String? {
+        PrivacyPreference.alertsEnabled ? PrivacyText.attention : nil
+    }
+
+    var isReminderSoundEnabled: Bool {
+        !HiroAlarmControls.shared.isSilent(.data)
+    }
+
+    func reminderOverridesFocus(at fireDate: Date) -> Bool {
+        let night = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
+        return HiroAlarmControls.shared.overridesFocus(.data, isNight: night)
+    }
+
+    func requestRecovery(using request: BackgroundKeepAlive.RefreshRequest) {
+        guard let manager = source else {
+            request.complete(false)
+            return
+        }
+        let revision = manager.recoverySourceRevision
+        manager.requestRecovery { [weak activity] success in
+            Task { @MainActor in
+                guard request.isCurrent(), manager.recoverySourceRevision == revision else {
+                    request.complete(false)
+                    return
+                }
+                await activity?.refreshCurrentContent(isAuthorized: {
+                    request.isCurrent() && manager.recoverySourceRevision == revision
+                })
+                request.complete(success)
+            }
+        }
+    }
+
+    func interruptionChanged(deadline: Date?) {
+        HiroAlertJournal.shared.dataInterruption(deadline: deadline)
+    }
+
+    func interruptionDelivered(deadline: Date, deliveredAt: Date) {
+        HiroAlertJournal.shared.dataInterruption(deadline: deadline, deliveredAt: deliveredAt)
+    }
+
+    func scheduleSystemReminder(deadline: Date?, fireDate: Date?, title: String) async -> Bool {
+        await HiroDataAlarm.replace(deadline: deadline, fireDate: fireDate, title: title)
     }
 }

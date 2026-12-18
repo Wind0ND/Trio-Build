@@ -4,8 +4,6 @@ import Foundation
 import LoopKit
 import LoopKitUI
 import MockKit
-import MedtrumKit
-import MedtrumLifecycleKit
 import SwiftDate
 import Swinject
 import UIKit
@@ -174,6 +172,8 @@ actor LoopGuard {
     deinit {
         pendingRetry?.cancel()
         retryLeaseWaiters.forEach { $0.resume() }
+        loopWaiters.forEach { $0.resume() }
+        therapyWaiters.forEach { $0.resume() }
         let pending = pendingLease, active = activeRetryLease
         Task { await pending?.end(); await active?.end() }
     }
@@ -186,7 +186,10 @@ actor LoopGuard {
             guard allowsRetry else { cancelPendingRetry(id: retryID); return false }
         }
         if !allowsRetry { cancelPendingRetry() }
-        guard !isRunning, !isChangingTherapy else { return false }
+        guard !isRunning, !isChangingTherapy else {
+            if let retryID { cancelPendingRetry(id: retryID) }
+            return false
+        }
         let previousStart = max(lastLoopStartDate, lastAdmittedStart ?? .distantPast)
         let previousSuccess = max(lastLoopDate, lastSuccessfulCompletion ?? .distantPast)
         if previousSuccess > previousStart {
@@ -261,7 +264,10 @@ actor LoopGuard {
     private func fireRetry(id: UUID, retry: @Sendable (UUID) -> Void) {
         guard pendingRetryID == id else { return }
         pendingRetry = nil
-        guard !isRunning else { return }
+        guard !isRunning else {
+            cancelPendingRetry(id: id)
+            return
+        }
         DiagnosticEventStore.shared.record(feature: "loop", stage: "request", outcome: "retried")
         retry(id)
     }
@@ -505,8 +511,9 @@ final class BaseAPSManager: APSManager, Injectable {
             .sink { [weak self] _ in
                 guard let self, let error = self.lastError.value,
                       TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
-                      let pump = self.pumpManager as? MedtrumPumpManager,
-                      !pump.isInoperable, !pump.status.deliveryIsUncertain else { return }
+                      let pump = self.pumpManager,
+                      (pump as? HiroPumpCapabilities)?.hiroIsInoperablePump != true,
+                      !pump.status.deliveryIsUncertain else { return }
                 do {
                     if try HiroDeliveryConfirmationWindow.shared.current() == nil { self.lastError.send(nil) }
                 } catch {
@@ -684,7 +691,7 @@ final class BaseAPSManager: APSManager, Injectable {
     private var automaticDeliveryContext: AutomaticDeliveryContext {
         let pump = pumpManager
         let settings = settingsManager.settings
-        let capability = (pump as? MedtrumPumpManager)?.automaticBolusContext()
+        let capability = (pump as? HiroPumpCapabilities)?.hiroAutomaticBolusContext
         return AutomaticDeliveryContext(
             mode: settings.dosingMode.effectiveForPump(pump),
             modeRevision: settingsManager.dosingModeRevision,
@@ -705,9 +712,9 @@ final class BaseAPSManager: APSManager, Injectable {
         for attempt in 0 ... 1 {
             let inputs = attempt == 0 ? initialInputs : automaticDeliveryContext
             if attempt > 0, !initialInputs.canRecalculateBasalOnly(current: inputs) { throw AutomaticDeliveryInvalidation.contextChanged }
-            if let medtrum = pumpManager as? MedtrumPumpManager {
+            if let pumpCapabilities = pumpManager as? HiroPumpCapabilities {
                 DiagnosticEventStore.shared.record(feature: "medtrum", stage: "automatic_mode",
-                                                   outcome: medtrum.automaticBolusContext().restrictionReason)
+                                                   outcome: pumpCapabilities.hiroAutomaticBolusContext.restrictionReason)
             }
             let determinationID = try await calculateDetermination(
                 for: inputs.mode, simulatedPump: inputs.mockPump, automaticBolusAllowed: inputs.automaticBolusAllowed
@@ -746,9 +753,11 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     static func isPulsePreflightFailure(_ error: Error) -> Bool {
-        if error is MedtrumBasalPulseError { return true }
+        if let deliveryError = error as? HiroNonFatalDeliveryError {
+            return deliveryError.isPulsePreflightFailure
+        }
         if let pumpError = error as? PumpManagerError, case let .configuration(cause) = pumpError {
-            return cause is MedtrumBasalPulseError
+            return (cause as? HiroNonFatalDeliveryError)?.isPulsePreflightFailure == true
         }
         return false
     }
@@ -937,7 +946,7 @@ final class BaseAPSManager: APSManager, Injectable {
                 supportedBasalRates: supportedBasalRates,
                 shouldSmoothGlucose: settingsManager.settings.smoothGlucose,
                 automaticBolusAllowed: automaticBolusAllowed,
-                lastBasalPulseAt: (pumpManager as? MedtrumPumpManager)?.lastBasalPulseAt,
+                lastBasalPulseAt: (pumpManager as? HiroPumpCapabilities)?.hiroLastBasalPulseAt,
                 clock: now,
                 validateGlucose: { readings in
                     guard isValidGlucoseData, Self.hasRequiredGlucose(readings, now: Date()) else {
@@ -1237,40 +1246,26 @@ final class BaseAPSManager: APSManager, Injectable {
         }
 
         if inputs.mode.usesBasalPulse {
-            guard let medtrum = pump as? MedtrumPumpManager else {
+            guard let pulsePump = pump as? HiroPumpCapabilities, pulsePump.hiroSupportsAutomaticBasalPulse else {
                 throw APSError.invalidPumpState(message: String(localized: "Basal pulse requires a supported Medtrum pump"))
             }
-            if medtrum.hasActiveBasalPulse {
+            if pulsePump.hiroHasActiveBasalPulse {
                 if let rate = rateDecimal, let duration = durationInSeconds,
-                   MedtrumBasalPulsePlan.permitsProtectiveInterruption(rate: rate.doubleValue, duration: duration,
-                       scheduledRate: medtrum.basalPulseScheduledRate, pulseRate: medtrum.basalPulseCurrentRate) {
+                   pulsePump.hiroPermitsProtectivePulseInterruption(rate: rate.doubleValue, duration: duration) {
                     try await performBasal(pump: pump, rate: rate, duration: duration, validation: commandStillValid)
                     return (smbToDeliver?.doubleValue ?? 0) <= 0 // A protective interruption does not execute a new SMB.
                 }
                 return false // Supervise the owned pulse; never label a second SMB suggestion as delivered.
             }
             if let smb = smbToDeliver, smb.doubleValue > 0 {
-                guard let maximum = medtrum.manualTempBasalMaximum,
-                      let initialPlan = MedtrumBasalPulsePlan.make(units: smb.doubleValue,
-                          companionRate: rateDecimal?.doubleValue ?? medtrum.basalPulseCurrentRate,
-                          companionMinutes: durationInSeconds.map { Int($0 / 60) } ?? medtrum.basalPulseCurrentMinutes,
-                          supportedRates: medtrum.supportedBasalRates, maximumRate: maximum) else {
-                    throw MedtrumBasalPulseError.cannotRepresent
-                }
-                var plan = initialPlan
-                if let durationInSeconds {
-                    plan.companionEnd = durationInSeconds > 0 ? deliverAt.addingTimeInterval(durationInSeconds) : nil
-                } else {
-                    plan.companionEnd = medtrum.basalPulseCurrentEnd
-                }
-                guard plan.companionEnd.map({ $0 > Date().addingTimeInterval(Double(plan.minutes) * 60) }) ?? true else {
-                    throw MedtrumBasalPulseError.cannotRepresent
-                }
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    medtrum.enactAutomaticBasalPulse(plan, isValid: commandStillValid) { error in
-                        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-                    }
-                }
+                try await pulsePump.hiroEnactAutomaticBasalPulse(
+                    units: smb.doubleValue,
+                    companionRate: rateDecimal?.doubleValue,
+                    companionMinutes: durationInSeconds.map { Int($0 / 60) },
+                    deliverAt: deliverAt,
+                    durationInSeconds: durationInSeconds,
+                    isValid: commandStillValid
+                )
                 info(.loop, "Native SMB plan accepted through basal pulse; delivery follows confirmed basal history")
             } else if let rate = rateDecimal, let duration = durationInSeconds {
                 try await performBasal(pump: pump, rate: rate, duration: duration, validation: commandStillValid)
@@ -1316,12 +1311,12 @@ final class BaseAPSManager: APSManager, Injectable {
         if pump.roundToSupportedBasalRate(unitsPerHour: unitsPerHour) != unitsPerHour {
             debug(.pump, "Temp basal \(unitsPerHour) U/h is not on the pump's rate table")
         }
-        if let medtrum = pump as? MedtrumPumpManager {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                medtrum.enactGuardedAutomaticTempBasal(unitsPerHour: unitsPerHour, duration: duration, isValid: validation) { error in
-                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-                }
-            }
+        if let guardedPump = pump as? HiroPumpCapabilities {
+            try await guardedPump.hiroEnactGuardedAutomaticTempBasal(
+                unitsPerHour: unitsPerHour,
+                duration: duration,
+                isValid: validation
+            )
         } else {
             guard validation() else { throw AutomaticDeliveryInvalidation.contextChanged }
             try await pump.enactTempBasal(unitsPerHour: unitsPerHour, for: duration)
@@ -1330,12 +1325,11 @@ final class BaseAPSManager: APSManager, Injectable {
 
     private func performBolus(pump: PumpManager, smbToDeliver: NSDecimalNumber, validation: @escaping () -> Bool) async throws {
         guard !automaticDeliveryContext.mode.usesBasalPulse else { throw AutomaticDeliveryInvalidation.contextChanged }
-        if let medtrum = pump as? MedtrumPumpManager {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                medtrum.enactGuardedAutomaticBolus(units: smbToDeliver.decimalValue.nearestDouble, isValid: validation) { error in
-                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-                }
-            }
+        if let guardedPump = pump as? HiroPumpCapabilities {
+            try await guardedPump.hiroEnactGuardedAutomaticBolus(
+                units: smbToDeliver.decimalValue.nearestDouble,
+                isValid: validation
+            )
         } else {
             guard validation() else { throw AutomaticDeliveryInvalidation.contextChanged }
             try await pump.enactBolus(units: smbToDeliver.decimalValue.nearestDouble, automatic: true)
@@ -1437,13 +1431,15 @@ final class BaseAPSManager: APSManager, Injectable {
             return
         }
         if TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
-           let pump = pumpManager as? MedtrumPumpManager, !pump.isInoperable,
-           let key = HiroPumpDeliveryConfirmation.pumpKey(pump) {
-            let snapshot = MedtrumPumpState(rawValue: pump.rawState)
-            if snapshot.lastSync >= observedAt, !pump.status.deliveryIsUncertain {
+           let pump = pumpManager,
+           let capabilities = pump as? HiroPumpCapabilities,
+           !capabilities.hiroIsInoperablePump,
+           let key = capabilities.hiroPumpConfirmationKey,
+           let confirmedAt = capabilities.hiroLastConfirmedSyncAt {
+            if confirmedAt >= observedAt, !pump.status.deliveryIsUncertain {
                 info(.alerts, "Queued delivery error already resolved by fresh current-pump confirmation")
                 (trioAlertManager as? HiroDeliveryConfirmationResolving)?.resolveDeliveryConfirmation(
-                    pump: key, confirmedAt: snapshot.lastSync, deliveryIsUncertain: false)
+                    pump: key, confirmedAt: confirmedAt, deliveryIsUncertain: false)
                 return
             }
         }
@@ -1507,9 +1503,10 @@ final class BaseAPSManager: APSManager, Injectable {
             acknowledgeActionButtonLabel: "OK"
         )
         var metadata: Alert.Metadata?
-        if category == .deliveryUncertain, let pump = pumpManager as? MedtrumPumpManager,
-           !pump.isInoperable,
-           let key = HiroPumpDeliveryConfirmation.pumpKey(pump) {
+        if category == .deliveryUncertain, let pump = pumpManager,
+           let capabilities = pump as? HiroPumpCapabilities,
+           !capabilities.hiroIsInoperablePump,
+           let key = capabilities.hiroPumpConfirmationKey {
             metadata = [HiroDeliveryConfirmationWindow.markerKey: .init(key),
                         HiroPumpDeliveryConfirmation.observedAtKey: .init(observedAt.timeIntervalSince1970)]
         }
@@ -1523,12 +1520,14 @@ final class BaseAPSManager: APSManager, Injectable {
         )
         trioAlertManager?.issueAlert(alert)
         // Confirmation may have arrived before this queued error established its window.
-        if let pump = pumpManager as? MedtrumPumpManager, !pump.isInoperable,
+        if let pump = pumpManager,
+           let capabilities = pump as? HiroPumpCapabilities,
+           !capabilities.hiroIsInoperablePump,
            let key = metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String,
-           HiroPumpDeliveryConfirmation.pumpKey(pump) == key {
-            let snapshot = MedtrumPumpState(rawValue: pump.rawState)
+           capabilities.hiroPumpConfirmationKey == key,
+           let confirmedAt = capabilities.hiroLastConfirmedSyncAt {
             (trioAlertManager as? HiroDeliveryConfirmationResolving)?.resolveDeliveryConfirmation(
-                pump: key, confirmedAt: snapshot.lastSync, deliveryIsUncertain: pump.status.deliveryIsUncertain)
+                pump: key, confirmedAt: confirmedAt, deliveryIsUncertain: pump.status.deliveryIsUncertain)
         }
     }
 

@@ -1,12 +1,14 @@
 import LoopKit
-import MedtrumKit
 
 extension DosingMode {
     func effectiveForPump(_ pump: PumpManager?) -> Self {
-        if usesBasalPulse, (pump as? MedtrumPumpManager)?.supportsAutomaticBasalPulse != true { return .basalOnly }
-        let medtrum = pump as? MedtrumPumpManager
-        let restricted = medtrum?.automaticBolusContext().restrictionReason == "basal_only"
-        return effectiveForDevice(basalOnly: restricted,
-            pulseAvailable: medtrum?.isExtendedPulseWindow() == true && medtrum?.supportsAutomaticBasalPulse == true)
+        let capabilities = pump as? HiroPumpCapabilities
+        if usesBasalPulse, capabilities?.hiroSupportsAutomaticBasalPulse != true { return .basalOnly }
+        let restricted = capabilities?.hiroAutomaticBolusContext.restrictionReason == "basal_only"
+        return effectiveForDevice(
+            basalOnly: restricted,
+            pulseAvailable: capabilities?.hiroIsExtendedPulseWindow == true
+                && capabilities?.hiroSupportsAutomaticBasalPulse == true
+        )
     }
 }

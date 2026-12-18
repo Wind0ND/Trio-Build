@@ -57,7 +57,6 @@ public struct KeepAliveSettingsSection: View {
         case .protecting: return text("Audio fallback running")
         case .interrupted: return text("Audio interrupted; awaiting a wake opportunity")
         case .alert: return text("Alarm has audio priority")
-        case .limited: return text("Audio recovery limit reached")
         case .failed: return text("Audio unavailable; Bluetooth recovery remains enabled")
         case .waiting: return text("Audio off; waiting for data or the next audio window")
         }

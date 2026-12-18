@@ -455,8 +455,8 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         guard self.pumpManager === pumpManager else { return }
         let raw = pumpManager.rawValue
         rawPumpManager = raw
-        if pumpManager is MedtrumPumpManager, let state = raw["state"] as? PumpManager.RawStateValue {
-            MedtrumBasalPulseHistory.shared.observe(rawState: state)
+        if let pulsePump = pumpManager as? HiroPumpCapabilities, let state = raw["state"] as? PumpManager.RawStateValue {
+            pulsePump.hiroObserveBasalPulseHistory(rawState: state)
         }
         pumpName.send(pumpManager.localizedTitle)
     }
@@ -534,12 +534,14 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         if !status.deliveryIsUncertain, !pumpManager.status.deliveryIsUncertain {
             do {
                 if let episode = try HiroDeliveryConfirmationWindow.shared.current(),
-                   let medtrum = pumpManager as? MedtrumPumpManager, !medtrum.isInoperable,
-                   let key = HiroPumpDeliveryConfirmation.pumpKey(medtrum), episode.pump == key {
-                    let snapshot = MedtrumPumpState(rawValue: medtrum.rawState)
+                   let capabilities = pumpManager as? HiroPumpCapabilities,
+                   !capabilities.hiroIsInoperablePump,
+                   let key = capabilities.hiroPumpConfirmationKey,
+                   episode.pump == key,
+                   let confirmedAt = capabilities.hiroLastConfirmedSyncAt {
                     (resolver?.resolve(TrioAlertManager.self) as? HiroDeliveryConfirmationResolving)?
-                        .resolveDeliveryConfirmation(pump: key, confirmedAt: snapshot.lastSync,
-                            deliveryIsUncertain: medtrum.status.deliveryIsUncertain)
+                        .resolveDeliveryConfirmation(pump: key, confirmedAt: confirmedAt,
+                            deliveryIsUncertain: pumpManager.status.deliveryIsUncertain)
                 }
             } catch {
                 warning(.alerts, "Could not inspect pending delivery confirmation", error: error)
@@ -652,8 +654,8 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
 
         // State notifications bounce through main; an event can arrive first.
         // Capture the locked source snapshot before this batch can reach storage.
-        if let medtrum = reportingPump as? MedtrumPumpManager {
-            MedtrumBasalPulseHistory.shared.observe(rawState: medtrum.rawState)
+        if let pulsePump = reportingPump as? HiroPumpCapabilities {
+            pulsePump.hiroObserveBasalPulseHistory()
         }
         pumpEventsTask = Task { [previousBatch = pumpEventsTask] in
             await previousBatch?.value
@@ -665,7 +667,7 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
                     return PumpEventAcceptance.acceptsTemporaryBasal(
                         rate: $0.dose?.unitsPerHour ?? 0,
                         configuredMaximum: Double(settingsManager.pumpSettings.maxBasal),
-                        isMedtrum: reportingPump is MedtrumPumpManager
+                        isMedtrum: (reportingPump as? HiroPumpCapabilities)?.hiroUsesUnboundedPumpTempBasal == true
                     )
                 }
                 debug(.pump, "Storing \(events.count) new pump events")

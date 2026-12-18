@@ -1,3 +1,5 @@
+import CryptoKit
+import Security
 import XCTest
 @testable import PrivacyAppKit
 
@@ -19,6 +21,45 @@ final class PrivacyCredentialTests: XCTestCase {
         XCTAssertFalse(first.accepts("0124"))
         let decoded = try JSONDecoder().decode(PrivacyCredential.self, from: JSONEncoder().encode(first))
         XCTAssertTrue(decoded.accepts("0123"))
+    }
+
+    func testCommonCryptoPBKDF2MatchesReferenceHMACDerivation() throws {
+        let salt = Data("0123456789abcdef01234567".utf8)
+        let secret = "0123"
+        let key = SymmetricKey(data: Data(secret.utf8))
+        var block = Data(HMAC<SHA256>.authenticationCode(for: salt + Data([0, 0, 0, 1]), using: key))
+        var expected = Array(block)
+        for _ in 1 ..< 20_000 {
+            block = Data(HMAC<SHA256>.authenticationCode(for: block, using: key))
+            for index in expected.indices { expected[index] ^= block[index] }
+        }
+        let derived = try XCTUnwrap(PrivacyCredential.derive(secret: secret, salt: salt))
+        XCTAssertEqual(derived, Data(expected))
+    }
+
+    func testResolveConfiguredHealsRestoredUserDefaultsFromKeychainTruth() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // Simulates iCloud restore where UserDefaults restored `configured = true`, but device-only Keychain is absent.
+        defaults.set(true, forKey: PrivacyVault.configuredKey)
+        defaults.set(PrivacyLockMethod.pattern.rawValue, forKey: PrivacyVault.methodKey)
+        defaults.set(Data([1, 2, 3]), forKey: PrivacyVault.attemptsKey)
+
+        XCTAssertFalse(PrivacyVault.resolveConfigured(keychainStatus: errSecItemNotFound, defaults: defaults))
+        XCTAssertFalse(defaults.bool(forKey: PrivacyVault.configuredKey))
+        XCTAssertNil(defaults.string(forKey: PrivacyVault.methodKey))
+        XCTAssertNil(defaults.data(forKey: PrivacyVault.attemptsKey))
+
+        // Transient Keychain errors (e.g., before first unlock) must preserve existing configured state.
+        defaults.set(true, forKey: PrivacyVault.configuredKey)
+        XCTAssertTrue(PrivacyVault.resolveConfigured(keychainStatus: errSecInteractionNotAllowed, defaults: defaults))
+
+        // Keychain item present heals missing defaults flag.
+        defaults.set(false, forKey: PrivacyVault.configuredKey)
+        XCTAssertTrue(PrivacyVault.resolveConfigured(keychainStatus: errSecSuccess, defaults: defaults))
+        XCTAssertTrue(defaults.bool(forKey: PrivacyVault.configuredKey))
     }
 
     func testCooldownSurvivesSerializationAndIsBounded() throws {

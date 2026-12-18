@@ -111,20 +111,26 @@ func privacyText(_ key: String) -> String {
 
     func unlock(secret: String) async {
         guard !busy else { return }
-        let remaining = PrivacyVault.attempts.retryAfter.timeIntervalSinceNow
-        guard remaining <= 0 else {
-            message = String(format: privacyText("Try again in %d seconds."), Int(ceil(remaining)))
-            return
-        }
         busy = true
         let generation = authenticationGeneration
         defer { busy = false }
         do {
-            let valid = try await Task.detached(priority: .userInitiated) { try PrivacyVault.verify(secret) }.value
+            let result = try await Task.detached(priority: .userInitiated) { try PrivacyVault.verify(secret) }.value
             guard generation == authenticationGeneration else { return }
-            if valid { completeUnlock() } else {
-                message = privacyText("The code did not match. Try again.")
+            switch result {
+            case .matched:
+                completeUnlock()
+            case let .mismatched(retryAfter):
                 PrivacyPreference.record(stage: "authentication", outcome: "failed")
+                if let retryAfter, retryAfter.timeIntervalSinceNow > 0 {
+                    let seconds = max(1, Int(ceil(retryAfter.timeIntervalSinceNow)))
+                    message = String(format: privacyText("Try again in %d seconds."), seconds)
+                } else {
+                    message = privacyText("The code did not match. Try again.")
+                }
+            case let .lockedOut(retryAfter):
+                let seconds = max(1, Int(ceil(retryAfter.timeIntervalSinceNow)))
+                message = String(format: privacyText("Try again in %d seconds."), seconds)
             }
         } catch {
             message = privacyText("The viewing lock could not be read. Use device authentication to reset it.")
@@ -147,10 +153,16 @@ func privacyText(_ key: String) -> String {
             guard valid, generation == authenticationGeneration, UIApplication.shared.applicationState != .background else { return }
             if reset {
                 try PrivacyVault.clear()
+                pendingAction = nil
+                isLocked = false
+                message = nil
+                updateShield()
                 PrivacyPreference.record(stage: "lock", outcome: "reset")
                 PrivacyPreference.notifyChanged()
+                objectWillChange.send()
+            } else {
+                completeUnlock()
             }
-            completeUnlock()
         } catch {
             message = privacyText("Authentication was not completed.")
         }
@@ -158,6 +170,8 @@ func privacyText(_ key: String) -> String {
 
     func configure(method: PrivacyLockMethod, secret: String) async throws {
         try await Task.detached(priority: .userInitiated) { try PrivacyVault.configure(method: method, secret: secret) }.value
+        pendingAction = nil
+        message = nil
         isLocked = UIApplication.shared.applicationState != .active
         updateShield()
         PrivacyPreference.record(stage: "lock", outcome: "enabled")
@@ -168,6 +182,8 @@ func privacyText(_ key: String) -> String {
     func disable() {
         do {
             try PrivacyVault.clear()
+            pendingAction = nil
+            message = nil
             isLocked = false
             updateShield()
             PrivacyPreference.record(stage: "lock", outcome: "disabled")

@@ -456,6 +456,80 @@ private actor RetryCounter {
         #expect(atBoundary)
         await guardState.finish()
     }
+
+    @Test("Deferred retry colliding with therapy mutation ends pending lease and deallocates cleanly")
+    func deferredRetryEndsLeaseWhenBlockedAndDeallocates() async throws {
+        let created = RetryCounter(), ended = RetryCounter()
+        let (sleepGate, releaseSleep) = AsyncStream<Void>.makeStream()
+        let (fired, markFired) = AsyncStream<UUID>.makeStream()
+        defer { releaseSleep.finish(); markFired.finish() }
+
+        weak var weakGate: LoopGuard?
+        do {
+            let gate = LoopGuard(retrySleep: { _ in
+                var iterator = sleepGate.makeAsyncIterator()
+                _ = await iterator.next()
+            }, makeRetryLease: {
+                await created.increment()
+                return LoopRetryLease(end: { await ended.increment() })
+            })
+            weakGate = gate
+            let start = Date()
+            let accepted = await gate.requestStart(
+                minInterval: 180,
+                lastLoopDate: start.addingTimeInterval(2),
+                lastLoopStartDate: start,
+                now: start.addingTimeInterval(170),
+                retry: { token in markFired.yield(token) }
+            )
+            #expect(!accepted)
+            await gate.waitForPendingLease()
+            #expect(await created.count == 1)
+            #expect(await ended.count == 0)
+
+            await gate.beginTherapyProfileMutation()
+            releaseSleep.yield()
+            var firedIterator = fired.makeAsyncIterator()
+            let token = try #require(await firedIterator.next())
+            let retried = await gate.requestStart(
+                minInterval: 180,
+                lastLoopDate: start.addingTimeInterval(2),
+                lastLoopStartDate: start,
+                now: start.addingTimeInterval(181),
+                retry: { _ in },
+                retryID: token
+            )
+            #expect(!retried)
+            await gate.endTherapyProfileMutation()
+            try await Task.sleep(nanoseconds: 100_000_000)
+            #expect(await ended.count == 1)
+            #expect(await gate.pendingRetryDate == nil)
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(weakGate == nil)
+    }
+
+    @Test("Loop and therapy waiters resume cleanly on loop finish")
+    func loopAndTherapyWaitersResumeCleanly() async throws {
+        let gate = LoopGuard()
+        let start = Date()
+        let started = await gate.requestStart(
+            minInterval: 180,
+            lastLoopDate: .distantPast,
+            lastLoopStartDate: .distantPast,
+            now: start,
+            retry: { _ in }
+        )
+        #expect(started)
+
+        let waitTask = Task { await gate.waitForLoop() }
+        let therapyTask = Task { await gate.beginTherapyProfileMutation() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await gate.finish()
+        await waitTask.value
+        await therapyTask.value
+        await gate.endTherapyProfileMutation()
+    }
 }
 
 @Suite("Loop recovery integration boundaries") struct LoopRecoveryIntegrationTests {

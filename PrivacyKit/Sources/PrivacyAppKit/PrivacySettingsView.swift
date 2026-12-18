@@ -56,7 +56,7 @@ public struct PrivacySettingsView: View {
                 }
             }
             Section(privacyText("Display appearance")) {
-                Picker(privacyText("Color palette"), selection: protectedChoice($palette)) {
+                Picker(privacyText("Color palette"), selection: protected($palette)) {
                     Text(privacyText("Quiet dark")).tag(PrivacyPalettePreset.quiet.rawValue)
                     Text(privacyText("Soft balanced")).tag(PrivacyPalettePreset.balanced.rawValue)
                     Text(privacyText("Muted mist")).tag(PrivacyPalettePreset.mist.rawValue)
@@ -69,7 +69,7 @@ public struct PrivacySettingsView: View {
                         Circle().fill(selectedColors[index].swiftUIColor).frame(width: 18, height: 18)
                     }
                 }.accessibilityHidden(true)
-                Picker(privacyText("Waveform style"), selection: protectedChoice($meterStyle)) {
+                Picker(privacyText("Waveform style"), selection: protected($meterStyle)) {
                     Text(privacyText("Six recent readings")).tag(PrivacyMeterStyle.history.rawValue)
                     Text(privacyText("Five readings and reference")).tag(PrivacyMeterStyle.referenceFive.rawValue)
                 }
@@ -130,7 +130,7 @@ public struct PrivacySettingsView: View {
         .task(id: selectedPhoto) { await loadCover() }
     }
 
-    private func protected(_ binding: Binding<Bool>) -> Binding<Bool> {
+    private func protected<Value>(_ binding: Binding<Value>) -> Binding<Value> {
         Binding(get: { binding.wrappedValue }, set: { value in
             lock.requireAuthentication {
                 binding.wrappedValue = value
@@ -142,16 +142,6 @@ public struct PrivacySettingsView: View {
 
     private var selectedColors: [PrivacyColor] {
         (PrivacyPalettePreset(rawValue: palette) ?? .quiet).colors
-    }
-
-    private func protectedChoice(_ binding: Binding<String>) -> Binding<String> {
-        Binding(get: { binding.wrappedValue }, set: { value in
-            lock.requireAuthentication {
-                binding.wrappedValue = value
-                PrivacyPreference.record(stage: "settings", outcome: "changed")
-                PrivacyPreference.notifyChanged()
-            }
-        })
     }
 
     private func saveBoundaries() {
@@ -185,7 +175,7 @@ public struct PrivacySettingsView: View {
             guard let data = try await photo.loadTransferable(type: Data.self) else { throw PrivacyVaultError.storage }
             try Task.checkCancellation()
             guard generation == coverSelectionGeneration, selectedPhoto == photo else { return }
-            guard let thumbnail = PrivacyCoverImage.thumbnail(data) else {
+            guard let thumbnail = await PrivacyCoverImage.makeThumbnail(data) else {
                 message = privacyText("This image could not be processed into a cover. Try another image.")
                 PrivacyPreference.record(stage: "cover", outcome: "failed")
                 return

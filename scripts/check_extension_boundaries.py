@@ -103,6 +103,35 @@ for medtrum_dir in ("MedtrumKit", "MedtrumLifecycleKit"):
 ottai_client = (root / "OttaiKit/OttaiKit/Server/Crypto/OttaiEnvelopedClient.swift").read_text(encoding="utf-8")
 assert "wireLoggingEnabled || backend.isOttaiCn" not in ottai_client, "CN production must not force plaintext wire logging"
 
+# Phase 3A architectural guardrails: host seams, keep-alive clock/host protocol, CommonCrypto PBKDF2.
+for decoupled_file in (
+    "Trio/Sources/APS/APSManager.swift",
+    "Trio/Sources/Modules/Home/View/HomeRootView.swift",
+    "HiroExtensions/BasalOnlyDosingMode.swift",
+    "HiroExtensions/PumpDeliveryConfirmation.swift",
+):
+    text = (root / decoupled_file).read_text(encoding="utf-8")
+    assert "MedtrumPumpManager" not in text and "import MedtrumKit" not in text, (
+        f"{decoupled_file} must use HiroPumpCapabilities seam instead of concrete MedtrumKit dependency"
+    )
+
+fetch_glucose = (root / "Trio/Sources/APS/FetchGlucoseManager.swift").read_text(encoding="utf-8")
+assert "HiroAiDEXCGMManager" not in fetch_glucose and 'contains("Libre")' not in fetch_glucose, (
+    "FetchGlucoseManager.swift must use HiroCGMCapabilities seam"
+)
+
+keep_alive_source = (root / "BackgroundKeepAliveKit/Sources/BackgroundKeepAliveKit/BackgroundKeepAlive.swift").read_text(encoding="utf-8")
+assert "ProcessInfo.processInfo.systemUptime" not in keep_alive_source, (
+    "BackgroundKeepAlive.swift must use KeepAliveClock.continuousSeconds()"
+)
+for banned_keep_alive in ("ReminderDeliveryArchive", "limited", "stallMinutes", "maxSessionMinutes"):
+    assert banned_keep_alive not in keep_alive_source, (
+        f"BackgroundKeepAlive.swift must not retain retired symbol {banned_keep_alive}"
+    )
+
+privacy_cred = (root / "PrivacyKit/Sources/PrivacyAppKit/PrivacyCredential.swift").read_text(encoding="utf-8")
+assert "CCKeyDerivationPBKDF" in privacy_cred, "PrivacyCredential.swift must use CommonCrypto CCKeyDerivationPBKDF"
+
 try:
     import yaml
     for wf in (root / ".github/workflows").glob("*.yml"):
