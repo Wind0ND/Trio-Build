@@ -178,7 +178,8 @@ final class DeliveryRecoveryTests: XCTestCase {
         manager.state.lastBasalPulseAt = request.startDate
         manager.state.lastBasalPulseSessionID = intent.sessionID
         manager.state.lastBasalPulseSessionStart = intent.sessionStartedAt
-        sync(manager, response(manager, prior), logs: [])
+        manager.state.lastConfirmedBasalSegment = nil
+        sync(manager, response(manager, prior))
         XCTAssertNil(manager.state.pendingTempBasal)
         XCTAssertNil(manager.state.shortTempBasal)
         XCTAssertFalse(manager.state.basalDeliveryUncertain)
@@ -487,11 +488,11 @@ final class DeliveryRecoveryTests: XCTestCase {
         manager.state.patchActivationIsProvisional = true
         var packet = response(manager, basal)
         packet.startTime = manager.state.patchActivatedAt!.addingTimeInterval(-0.4)
-        sync(manager, packet, logs: [])
+        sync(manager, packet)
         XCTAssertEqual(manager.state.patchActivatedAt, packet.startTime)
         XCTAssertFalse(MedtrumPumpState(rawValue: manager.rawState).patchActivationIsProvisional)
         XCTAssertNil(manager.verifiedPumpObservation)
-        sync(manager, packet, logs: [])
+        sync(manager, packet)
         XCTAssertNotNil(manager.verifiedPumpDataDate(at: Date()))
     }
 
@@ -511,7 +512,7 @@ final class DeliveryRecoveryTests: XCTestCase {
         manager.state.pendingTempBasal = nil
         manager.state.basalDeliveryUncertain = false
         manager.state.pumpState = .suspended
-        sync(manager, response(manager, basal), logs: [])
+        sync(manager, response(manager, basal))
         XCTAssertEqual(manager.state.pumpState, .active)
         XCTAssertNotNil(manager.verifiedPumpDataDate(at: Date()))
     }
@@ -646,7 +647,7 @@ final class DeliveryRecoveryTests: XCTestCase {
             }
             if condition == 2 { packet.truncated = true }
             if condition == 3 { packet.storage = StorageData(sequence: 907, patchId: 257) }
-            sync(manager, packet, logs: [], full: condition == 0)
+            sync(manager, packet, full: condition == 0)
             XCTAssertNil(manager.cachedPumpDataDate(at: Date()), "condition \(condition)")
             XCTAssertFalse(manager.state.patchSessionEnded)
             XCTAssertEqual(manager.state.patchActivatedAt, activation)

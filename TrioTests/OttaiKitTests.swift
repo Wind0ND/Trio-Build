@@ -315,6 +315,7 @@ import Testing
             activatedAt: activatedAt
         )
         let manager = try #require(OttaiCGMManager(rawState: initialState.rawValue))
+        await Task.yield()
         manager.cancelReconnect()
         defer {
             manager.cancelReconnect()
