@@ -343,7 +343,7 @@ jobs:
           grep -F 'an obsolete banner cannot stop a replacement alert' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'current glucose limits are applied to live rapid-change alarms' "$evidence/xcodebuild.log" > /dev/null
           grep -F 'a meal alarm retains its ID until stopped and ignores the legacy repeat setting' "$evidence/xcodebuild.log" > /dev/null
-          grep -F 'custom loop repeat survives foreground reconciliation and is cancelled after restart recovery' "$evidence/xcodebuild.log" > /dev/null
+          grep -F 'global snooze re-arms only warning steps and leaves critical escalation intact' "$evidence/xcodebuild.log" > /dev/null
           echo "Verified the focused App tests for $TESTED_SOURCE_SHA"
 
       - name: Fastlane upload to TestFlight
