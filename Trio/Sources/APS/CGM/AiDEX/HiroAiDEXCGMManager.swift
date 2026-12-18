@@ -475,8 +475,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private func hasLifetimePreparationAttempt() -> Bool {
         if let cached = locked({ cachedLifetimePreparationAttempt }) { return cached }
         // An unavailable keychain is not permission to replay a preparation.
-        var ignored: CFTypeRef?
-        let status = SecItemCopyMatching(lifetimePreparationQuery as CFDictionary, &ignored)
+        let status = SecItemCopyMatching(lifetimePreparationQuery as CFDictionary, nil)
         let exists = status != errSecItemNotFound
         if status == errSecSuccess || status == errSecItemNotFound {
             locked { cachedLifetimePreparationAttempt = exists }

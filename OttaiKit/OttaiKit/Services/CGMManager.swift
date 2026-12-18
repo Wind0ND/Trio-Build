@@ -429,6 +429,7 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
     }
 
     private let statusObservers = WeakSynchronizedSet<CGMManagerStatusObserver>()
+    private let statusLock = NSLock()
     private var lastNotifiedStatus: NotifiedStatusSnapshot?
     public func addStatusObserver(_ observer: CGMManagerStatusObserver, queue: DispatchQueue) {
         statusObservers.insert(observer, queue: queue)
@@ -441,8 +442,11 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
     func notifyStatusObservers() {
         let status = cgmManagerStatus
         let snapshot = NotifiedStatusSnapshot(status)
-        guard snapshot != lastNotifiedStatus else { return }
-        lastNotifiedStatus = snapshot
+        statusLock.lock()
+        let changed = snapshot != lastNotifiedStatus
+        if changed { lastNotifiedStatus = snapshot }
+        statusLock.unlock()
+        guard changed else { return }
         statusObservers.forEach { $0.cgmManager(self, didUpdate: status) }
     }
 

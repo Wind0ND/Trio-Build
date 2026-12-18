@@ -666,6 +666,6 @@ final class TrioKeepAliveHost: BackgroundKeepAliveHost {
     }
 
     func scheduleSystemReminder(deadline: Date?, fireDate: Date?, title: String) async -> Bool {
-        await HiroDataAlarm.replace(deadline: deadline, fireDate: fireDate, title: title)
+        await HiroDataAlarm.replace(deadline, fireDate, title)
     }
 }
