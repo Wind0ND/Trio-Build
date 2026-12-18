@@ -38,7 +38,7 @@ public final class HiroPulseHistoryStore: @unchecked Sendable {
                     command_id TEXT UNIQUE NOT NULL
                 );
             """)
-            if let existing = try? db.withStatement("SELECT command_id FROM pulse_history ORDER BY seq ASC;")({ stmt in
+            let existing: [UUID]? = try? db.withStatement("SELECT command_id FROM pulse_history ORDER BY seq ASC;") { stmt -> [UUID] in
                 var list: [UUID] = []
                 while sqlite3_step(stmt) == SQLITE_ROW {
                     if let raw = HiroSQLiteDatabase.columnText(stmt, index: 0), let uuid = UUID(uuidString: raw) {
@@ -46,7 +46,8 @@ public final class HiroPulseHistoryStore: @unchecked Sendable {
                     }
                 }
                 return list
-            }) {
+            }
+            if let existing {
                 loaded = existing
             }
         }

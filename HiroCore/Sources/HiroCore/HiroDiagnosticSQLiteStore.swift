@@ -97,7 +97,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     }
 
     public func query(in window: DateInterval?) -> [HiroDiagnosticRecord] {
-        queue.sync {
+        queue.sync { () -> [HiroDiagnosticRecord] in
             guard let database else { return [] }
             let cutoff = now().addingTimeInterval(-retention).timeIntervalSince1970
             let lower = window.map { max(cutoff, $0.start.timeIntervalSince1970) } ?? cutoff
@@ -105,7 +105,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
             let sql = upper == nil
                 ? "SELECT timestamp, feature, stage, outcome, attempt, count FROM diagnostic_events WHERE timestamp >= ?1 ORDER BY timestamp ASC, id ASC;"
                 : "SELECT timestamp, feature, stage, outcome, attempt, count FROM diagnostic_events WHERE timestamp >= ?1 AND timestamp <= ?2 ORDER BY timestamp ASC, id ASC;"
-            return (try? database.withStatement(sql) { stmt in
+            let result: [HiroDiagnosticRecord]? = try? database.withStatement(sql) { stmt -> [HiroDiagnosticRecord] in
                 sqlite3_bind_double(stmt, 1, lower)
                 if let upper { sqlite3_bind_double(stmt, 2, upper) }
                 var rows: [HiroDiagnosticRecord] = []
@@ -125,7 +125,8 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
                     ))
                 }
                 return rows
-            }) ?? []
+            }
+            return result ?? []
         }
     }
 
@@ -171,7 +172,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
             _ = sqlite3_step(stmt)
         }
 
-        let total: Int = (try? database.withStatement("SELECT COUNT(*) FROM diagnostic_events;") { stmt in
+        let total: Int = (try? database.withStatement("SELECT COUNT(*) FROM diagnostic_events;") { stmt -> Int in
             sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
         }) ?? 0
         cachedRowCount = total

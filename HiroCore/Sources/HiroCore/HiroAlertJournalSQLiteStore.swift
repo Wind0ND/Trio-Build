@@ -123,16 +123,16 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
     }
 
     public func recent(now: Date = Date()) -> [HiroJournalAlertRecord] {
-        queue.sync {
+        queue.sync { () -> [HiroJournalAlertRecord] in
             guard let database else { return [] }
             let cutoff = now.addingTimeInterval(-retention).timeIntervalSince1970
-            return (try? database.withStatement("""
+            let result: [HiroJournalAlertRecord]? = try? database.withStatement("""
                 SELECT id, source, kind, title, body, issued_at, scheduled_for,
                        system_scheduled_at, triggered_at, delivered_at, acknowledged_at, cancelled_at, resolved_at
                 FROM alert_journal
                 WHERE issued_at >= ?1
                 ORDER BY COALESCE(triggered_at, issued_at) DESC;
-            """) { stmt in
+            """) { stmt -> [HiroJournalAlertRecord] in
                 sqlite3_bind_double(stmt, 1, cutoff)
                 var rows: [HiroJournalAlertRecord] = []
                 while sqlite3_step(stmt) == SQLITE_ROW {
@@ -158,7 +158,8 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
                     ))
                 }
                 return rows
-            }) ?? []
+            }
+            return result ?? []
         }
     }
 

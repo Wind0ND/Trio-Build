@@ -78,6 +78,13 @@ for medtrum_dir in ("MedtrumKit", "MedtrumLifecycleKit"):
 ottai_client = (root / "OttaiKit/OttaiKit/Server/Crypto/OttaiEnvelopedClient.swift").read_text(encoding="utf-8")
 assert "wireLoggingEnabled || backend.isOttaiCn" not in ottai_client, "CN production must not force plaintext wire logging"
 
+try:
+    import yaml
+    for wf in (root / ".github/workflows").glob("*.yml"):
+        yaml.safe_load(wf.read_text(encoding="utf-8"))
+except ImportError:
+    pass
+
 catalog = (root / "HiroExtensions/FeatureCatalog.swift").read_text(encoding="utf-8")
 routes = re.findall(r'view: \.(\w+)', catalog)
 screen = (root / "Trio/Sources/Router/Screen.swift").read_text(encoding="utf-8")
