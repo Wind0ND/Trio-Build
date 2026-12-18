@@ -183,7 +183,11 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="" \
             2>&1 | tee xcodebuild.log || {
               rc=$?
-              grep -nE "error:|Undefined symbol|BUILD FAILED|Failing tests:|failed" xcodebuild.log | head -n 20 | while IFS= read -r line; do
+              if [ -d "$RUNNER_TEMP/trio-tests.xcresult" ]; then
+                xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/trio-tests.xcresult" > ci-test-summary.json 2>/dev/null || true
+                python3 -c 'import json; s=json.load(open("ci-test-summary.json")); print(f"::error::[Trio Tests Summary] result={s.get(\"result\")} passed={s.get(\"passedTests\")} failed={s.get(\"failedTests\")}"); [print(f"::error::[Test Failure] {f.get(\"testIdentifierString\") or f.get(\"testName\")}: {f.get(\"failureText\")}") for f in s.get("testFailures", [])[:10]]' || true
+              fi
+              grep -v ": warning:" xcodebuild.log | grep -niE "error:|Undefined symbol|BUILD FAILED|TEST FAILED|Failing tests:|Test Case .* failed|✘|Fatal error|dyld:|Restarting after|Exception" | tail -n 15 | while IFS= read -r line; do
                 echo "::error::[Trio Tests] $line"
               done
               exit $rc

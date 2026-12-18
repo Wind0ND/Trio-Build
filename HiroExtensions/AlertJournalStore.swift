@@ -159,7 +159,7 @@ final class HiroAlertJournal: @unchecked Sendable {
     private func update(now: Date = Date(), _ change: @escaping (inout AlertJournal) -> Void) {
         store.mutate(now: now, change)
         if store.isUnavailable {
-            recordDiagnostic(feature: "privacy", stage: "journal", outcome: "failed")
+            DiagnosticEventStore.shared.record(feature: "privacy", stage: "journal", outcome: "failed")
         }
         notify()
     }
