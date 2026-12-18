@@ -148,13 +148,13 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
                         title: HiroSQLiteDatabase.columnText(stmt, index: 3) ?? "",
                         body: HiroSQLiteDatabase.columnText(stmt, index: 4) ?? "",
                         issuedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5)),
-                        scheduledFor: HiroSQLiteDatabase.columnDouble(stmt, 6).map(Date.init(timeIntervalSince1970:)),
-                        systemScheduledAt: HiroSQLiteDatabase.columnDouble(stmt, 7).map(Date.init(timeIntervalSince1970:)),
-                        triggeredAt: HiroSQLiteDatabase.columnDouble(stmt, 8).map(Date.init(timeIntervalSince1970:)),
-                        deliveredAt: HiroSQLiteDatabase.columnDouble(stmt, 9).map(Date.init(timeIntervalSince1970:)),
-                        acknowledgedAt: HiroSQLiteDatabase.columnDouble(stmt, 10).map(Date.init(timeIntervalSince1970:)),
-                        cancelledAt: HiroSQLiteDatabase.columnDouble(stmt, 11).map(Date.init(timeIntervalSince1970:)),
-                        resolvedAt: HiroSQLiteDatabase.columnDouble(stmt, 12).map(Date.init(timeIntervalSince1970:))
+                        scheduledFor: HiroSQLiteDatabase.columnDouble(stmt, index: 6).map(Date.init(timeIntervalSince1970:)),
+                        systemScheduledAt: HiroSQLiteDatabase.columnDouble(stmt, index: 7).map(Date.init(timeIntervalSince1970:)),
+                        triggeredAt: HiroSQLiteDatabase.columnDouble(stmt, index: 8).map(Date.init(timeIntervalSince1970:)),
+                        deliveredAt: HiroSQLiteDatabase.columnDouble(stmt, index: 9).map(Date.init(timeIntervalSince1970:)),
+                        acknowledgedAt: HiroSQLiteDatabase.columnDouble(stmt, index: 10).map(Date.init(timeIntervalSince1970:)),
+                        cancelledAt: HiroSQLiteDatabase.columnDouble(stmt, index: 11).map(Date.init(timeIntervalSince1970:)),
+                        resolvedAt: HiroSQLiteDatabase.columnDouble(stmt, index: 12).map(Date.init(timeIntervalSince1970:))
                     ))
                 }
                 return rows
