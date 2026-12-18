@@ -196,8 +196,8 @@ import UserNotifications
         let alarmID = UUID()
         let token1 = UUID()
         let token2 = UUID()
-        let task1 = Task { try? await Task.sleep(for: .seconds(60)) }
-        let task2 = Task { try? await Task.sleep(for: .seconds(60)) }
+        let task1 = Task<Void, Never> { _ = try? await Task.sleep(for: .seconds(60)) }
+        let task2 = Task<Void, Never> { _ = try? await Task.sleep(for: .seconds(60)) }
         registry.register(id: alarmID, token: token1, task: task1)
         registry.register(id: alarmID, token: token2, task: task2)
         #expect(!registry.isCurrent(id: alarmID, token: token1))
