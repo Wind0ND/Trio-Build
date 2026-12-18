@@ -7,23 +7,25 @@ struct HiroAlarmControlsSettingsView: View {
     let resolver: Resolver
     @AppStorage(HiroAlarmControls.bannersKey) private var banners = false
 
+    private var units: GlucoseUnits { resolver.resolve(SettingsManager.self)?.settings.units ?? .mmolL }
+
     var body: some View {
         Form {
             Section("Glucose alarms") {
-                ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+                ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
             }
             Section("Glucose trends") {
-                ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+                ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
             }
             Section("Device Alarms") {
-                ForEach(HiroAlarmControls.deviceFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+                ForEach(HiroAlarmControls.deviceFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
             }
             Section("Loop and background") {
-                ForEach(HiroAlarmControls.backgroundFamilies, id: \.self) { HiroAlarmTimingRow(family: $0) }
+                ForEach(HiroAlarmControls.backgroundFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
             }
             Section("Other reminders") {
-                HiroAlarmTimingRow(family: .meal)
-                HiroAlarmTimingRow(family: .other)
+                HiroAlarmTimingRow(family: .meal, units: units)
+                HiroAlarmTimingRow(family: .other, units: units)
             }
             Section {
                 Toggle("Foreground alert banners", isOn: $banners)
@@ -40,25 +42,27 @@ struct HiroAlarmControlsSettingsView: View {
 
 private struct HiroAlarmTimingRow: View {
     let family: HiroAlarmControls.Family
+    let units: GlucoseUnits
     @ObservedObject private var glucose = GlucoseAlertsStore.shared
     @ObservedObject private var loop = HiroLoopReminderPreferences.shared
     @State private var editing: GlucoseAlert?
-    @AppStorage("hiro.rapidGlucose.rise.enabled") private var rise = true
-    @AppStorage("hiro.rapidGlucose.fall.enabled") private var fall = true
-    @AppStorage("hiro.rapidGlucose.rise.threshold") private var riseRate = 0.20
-    @AppStorage("hiro.rapidGlucose.fall.threshold") private var fallRate = 0.20
-    private var units: GlucoseUnits { TrioApp.resolver.resolve(SettingsManager.self)?.settings.units ?? .mmolL }
     private var native: [GlucoseAlert] {
         glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
     }
 
     @AppStorage private var ringMode: Int
     @AppStorage private var seconds: Double
+    @AppStorage private var rapidEnabled: Bool
+    @AppStorage private var rapidRate: Double
 
-    init(family: HiroAlarmControls.Family) {
+    init(family: HiroAlarmControls.Family, units: GlucoseUnits) {
         self.family = family
+        self.units = units
+        let direction: HiroRapidGlucosePreferences.Direction = family == .rapidRise ? .rise : .fall
         _ringMode = AppStorage(wrappedValue: 0, HiroAlarmControls.key(family, "ringMode"))
         _seconds = AppStorage(wrappedValue: HiroAlarmControls.defaultRingDuration, HiroAlarmControls.key(family, "seconds"))
+        _rapidEnabled = AppStorage(wrappedValue: true, HiroRapidGlucosePreferences.enabledKey(direction))
+        _rapidRate = AppStorage(wrappedValue: 0.20, HiroRapidGlucosePreferences.thresholdKey(direction))
     }
 
     var body: some View {
@@ -155,9 +159,7 @@ private struct HiroAlarmTimingRow: View {
     }
 
     private var rapidText: String {
-        let enabled = family == .rapidRise ? rise : fall
-        let rate = family == .rapidRise ? riseRate : fallRate
-        let speed = enabled ? String(format: "%.2f mmol/L/min", rate) : String(localized: "Off")
+        let speed = rapidEnabled ? String(format: "%.2f mmol/L/min", rapidRate) : String(localized: "Off")
         let trio = native.contains(where: { $0.shouldEvaluate }) ? String(localized: "Enabled") : String(localized: "Disabled")
         return "hiro · " + speed + "   Trio · " + trio
     }

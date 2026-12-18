@@ -145,6 +145,29 @@ for banned_medtrum in ("legacyBasalPredecessor", "MedtrumBasalRecoveryLogEntry",
 ddm = (root / "Trio/Sources/APS/DeviceDataManager.swift").read_text(encoding="utf-8")
 assert "legacyBasalEvidenceProvider" not in ddm, "DeviceDataManager.swift must not wire legacyBasalEvidenceProvider"
 
+# Phase 4 architectural guardrails: HomeRootView GeometryReader budget, HomeStateModel CGM decoupling & AlarmControlsSettingsView resolver decoupling.
+home_root_view = (root / "Trio/Sources/Modules/Home/View/HomeRootView.swift").read_text(encoding="utf-8")
+assert home_root_view.count("GeometryReader") <= 2, (
+    f"HomeRootView.swift must use at most 2 GeometryReaders (found {home_root_view.count('GeometryReader')})"
+)
+assert "is24HourFormat" not in home_root_view and "formatTimeRange(" not in home_root_view, (
+    "HomeRootView.swift must not retain dead time formatting helpers"
+)
+
+home_state_model = (root / "Trio/Sources/Modules/Home/HomeStateModel.swift").read_text(encoding="utf-8")
+for cgm_module in (
+    "AccuChekKit", "EversenseKit", "G6SensorKit", "G7SensorKit",
+    "LibreLoop", "LibreTransmitter", "OttaiKit", "HiroSibionicsKit", "SyaiKit",
+):
+    assert f"import {cgm_module}" not in home_state_model, (
+        f"HomeStateModel.swift must not import concrete CGM module {cgm_module}"
+    )
+
+alarm_controls = (root / "HiroExtensions/AlarmControlsSettingsView.swift").read_text(encoding="utf-8")
+assert "TrioApp.resolver" not in alarm_controls, (
+    "AlarmControlsSettingsView.swift must inject dependencies instead of reading TrioApp.resolver"
+)
+
 try:
     import yaml
     for wf in (root / ".github/workflows").glob("*.yml"):

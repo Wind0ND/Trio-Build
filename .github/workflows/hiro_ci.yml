@@ -215,7 +215,7 @@ jobs:
           if-no-files-found: ignore
 
   watch-tests:
-    if: github.repository_owner != 'nightscout' && github.event_name == 'workflow_dispatch' && inputs.run_watch == true
+    if: github.repository_owner != 'nightscout' && ((github.event_name == 'workflow_dispatch' && inputs.run_watch == true) || contains(github.event.head_commit.message, '[run-watch]'))
     name: watchOS Simulator Tests
     runs-on: macos-26
     timeout-minutes: 40

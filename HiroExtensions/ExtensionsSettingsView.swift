@@ -6,12 +6,23 @@ import PrivacyAppKit
 import SwiftUI
 import Swinject
 
+private struct HiroExtensionFormModifier: ViewModifier {
+    let title: LocalizedStringKey
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background(appState.trioBackgroundColor(for: colorScheme))
+            .navigationTitle(title)
+    }
+}
+
 /// Custom settings stay together; device setup and the upstream settings retain their own routes.
 struct HiroExtensionsSettingsView: BaseView {
     let resolver: Resolver
     @ObservedObject var state: Settings.StateModel
-    @Environment(\.colorScheme) var colorScheme
-    @Environment(AppState.self) var appState
 
     var body: some View {
         Form {
@@ -30,9 +41,7 @@ struct HiroExtensionsSettingsView: BaseView {
                 Text("Export diagnostics and selected logs together in one ZIP.")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(appState.trioBackgroundColor(for: colorScheme))
-        .navigationTitle("Extensions")
+        .modifier(HiroExtensionFormModifier(title: "Extensions"))
         .onAppear { configureView() }
     }
 }
@@ -65,7 +74,7 @@ struct HiroDosingExtensionsView: BaseView {
                 Text("Insulin Pump").navigationLink(to: .pumpConfig, from: self)
             }
         }
-        .navigationTitle("Dosing extensions")
+        .modifier(HiroExtensionFormModifier(title: "Dosing extensions"))
         .onAppear {
             configureView()
             modeEnabled = state.hasCgmAndPump()
@@ -76,7 +85,7 @@ struct HiroDosingExtensionsView: BaseView {
 struct HiroBackgroundProtectionView: View {
     var body: some View {
         Form { KeepAliveSettingsSection() }
-            .navigationTitle("Background protection")
+            .modifier(HiroExtensionFormModifier(title: "Background protection"))
     }
 }
 
@@ -125,7 +134,7 @@ struct HiroDeviceLifetimeView: BaseView {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Lifetime extensions")
+        .modifier(HiroExtensionFormModifier(title: "Lifetime extensions"))
         .onAppear { configureView() }
     }
 }

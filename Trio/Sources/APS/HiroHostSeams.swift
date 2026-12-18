@@ -1,5 +1,6 @@
 import AccuChekKit
 import CryptoKit
+import EversenseKit
 import Foundation
 import G6SensorCore
 import G6SensorKit
@@ -185,6 +186,7 @@ extension MedtrumPumpManager: HiroPumpCapabilities {
 
 protocol HiroCGMCapabilities: AnyObject {
     var hiroWarmupDates: (start: Date?, end: Date)? { get }
+    var hiroSensorExpirationDate: Date? { get }
     var hiroConfirmsWarmup: Bool { get }
     var hiroRecordsLibreCalibration: Bool { get }
     func hiroRecordAcceptedReadings(at timestamps: Set<Date>)
@@ -192,6 +194,7 @@ protocol HiroCGMCapabilities: AnyObject {
 
 extension HiroCGMCapabilities {
     var hiroWarmupDates: (start: Date?, end: Date)? { nil }
+    var hiroSensorExpirationDate: Date? { nil }
     var hiroRecordsLibreCalibration: Bool { false }
     func hiroRecordAcceptedReadings(at timestamps: Set<Date>) {}
 }
@@ -208,6 +211,18 @@ extension G7CGMManager: HiroCGMCapabilities {
         sensorFinishesWarmupAt.map { (sensorActivatedAt, $0) }
     }
 
+    var hiroSensorExpirationDate: Date? {
+        // Once a G7 enters grace period, `sensorExpiresAt` is in the past
+        // and would collapse the bobble countdown to "<1m" while the arc
+        // (driven by lifecycle.percentComplete against `sensorEndsAt`) is
+        // still mid-progress. Fall back to `sensorEndsAt` so bobble and
+        // arc agree, and the user sees grace-period time remaining.
+        if let exp = sensorExpiresAt, exp > Date.now {
+            return exp
+        }
+        return sensorEndsAt ?? sensorExpiresAt
+    }
+
     var hiroConfirmsWarmup: Bool {
         if case .warmup = lifecycleState { return true }
         return false
@@ -218,6 +233,8 @@ extension G6SensorKit.G6CGMManager: HiroCGMCapabilities {
     var hiroWarmupDates: (start: Date?, end: Date)? {
         state.warmupEndDate.map { (state.sensorStartDate, $0) }
     }
+
+    var hiroSensorExpirationDate: Date? { state.sensorExpirationDate }
 }
 
 extension LibreLoopCGMManager: HiroCGMCapabilities {
@@ -226,11 +243,24 @@ extension LibreLoopCGMManager: HiroCGMCapabilities {
         return (state.activatedAt, Date().addingTimeInterval(remaining))
     }
 
+    var hiroSensorExpirationDate: Date? {
+        if case let .active(remaining, _) = sensorLifecycle, remaining > 0 {
+            return Date().addingTimeInterval(remaining)
+        }
+        // Warmup / initializing / expired: no meaningful expiry yet.
+        return nil
+    }
+
     var hiroRecordsLibreCalibration: Bool { true }
 }
 
 extension LibreTransmitterManagerV3: HiroCGMCapabilities {
+    var hiroSensorExpirationDate: Date? { sensorInfoObservable.expiresAt }
     var hiroRecordsLibreCalibration: Bool { true }
+}
+
+extension EversenseCGMManager: HiroCGMCapabilities {
+    var hiroSensorExpirationDate: Date? { state.expiresAt }
 }
 
 extension AccuChekCgmManager: HiroCGMCapabilities {
@@ -238,6 +268,8 @@ extension AccuChekCgmManager: HiroCGMCapabilities {
         guard state.calibrationPhase != .done, let end = state.cgmWarmupCompleted else { return nil }
         return (state.cgmStartTime, end)
     }
+
+    var hiroSensorExpirationDate: Date? { state.cgmEndTime }
 
     var hiroConfirmsWarmup: Bool {
         state.onboarded && !state.readingsUnavailable
@@ -248,12 +280,16 @@ extension OttaiKit.OttaiCGMManager: HiroCGMCapabilities {
     var hiroWarmupDates: (start: Date?, end: Date)? {
         sensorWarmupEndDate.map { (state.activatedAt, $0) }
     }
+
+    var hiroSensorExpirationDate: Date? { sensorExpirationDate }
 }
 
 extension HiroAiDEXCGMManager: HiroCGMCapabilities {
     var hiroWarmupDates: (start: Date?, end: Date)? {
         sensorWarmupEndDate.map { (sensorStartedAt, $0) }
     }
+
+    var hiroSensorExpirationDate: Date? { sensorExpirationDate }
 
     func hiroRecordAcceptedReadings(at timestamps: Set<Date>) {
         recordAcceptedReadings(at: timestamps)
@@ -264,10 +300,14 @@ extension SibionicsCGMManager: HiroCGMCapabilities {
     var hiroWarmupDates: (start: Date?, end: Date)? {
         sensorWarmupEndDate.map { (sensorStartedAt, $0) }
     }
+
+    var hiroSensorExpirationDate: Date? { sensorExpirationDate }
 }
 
 extension SyaiKit.SyaiCGMManager: HiroCGMCapabilities {
     var hiroWarmupDates: (start: Date?, end: Date)? {
         sensorWarmupEndDate.map { (state.activatedAt, $0) }
     }
+
+    var hiroSensorExpirationDate: Date? { sensorExpirationDate }
 }

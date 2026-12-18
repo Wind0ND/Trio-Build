@@ -1,48 +1,42 @@
 import SwiftUI
 
 struct HiroGlucoseRateSettingsSection: View {
-    @AppStorage("hiro.rapidGlucose.rise.enabled") private var riseEnabled = true
-    @AppStorage("hiro.rapidGlucose.fall.enabled") private var fallEnabled = true
-    @AppStorage("hiro.rapidGlucose.rise.threshold") private var riseThreshold = 0.20
-    @AppStorage("hiro.rapidGlucose.fall.threshold") private var fallThreshold = 0.20
-
-    @AppStorage(HiroRapidGlucosePreferences.glucoseLimitKey(.rise)) private var riseGlucoseLimit = 0.0
-    @AppStorage(HiroRapidGlucosePreferences.glucoseLimitKey(.fall)) private var fallGlucoseLimit = 0.0
-
     let rising: Bool
+    @AppStorage private var enabled: Bool
+    @AppStorage private var threshold: Double
+    @AppStorage private var glucoseLimit: Double
+
+    init(rising: Bool) {
+        self.rising = rising
+        let direction: HiroRapidGlucosePreferences.Direction = rising ? .rise : .fall
+        _enabled = AppStorage(wrappedValue: true, HiroRapidGlucosePreferences.enabledKey(direction))
+        _threshold = AppStorage(wrappedValue: 0.20, HiroRapidGlucosePreferences.thresholdKey(direction))
+        _glucoseLimit = AppStorage(wrappedValue: 0.0, HiroRapidGlucosePreferences.glucoseLimitKey(direction))
+    }
+
     var body: some View {
         Section("Rapid glucose changes") {
-            if rising {
-                Toggle("Glucose Rising Fast", isOn: $riseEnabled)
-                Stepper(value: $riseThreshold, in: 0.05 ... 0.50, step: 0.05) {
-                    HStack { Text("Rise threshold"); Spacer(); Text(riseThreshold, format: .number.precision(.fractionLength(2))) }
-                }.disabled(!riseEnabled)
-                VStack(alignment: .leading) {
-                    Text("Current glucose above (mmol/L)")
-                    glucoseLimitField($riseGlucoseLimit)
-                }.disabled(!riseEnabled)
-            } else {
-                Toggle("Glucose Falling Fast", isOn: $fallEnabled)
-                Stepper(value: $fallThreshold, in: 0.05 ... 0.50, step: 0.05) {
-                    HStack { Text("Fall threshold"); Spacer(); Text(fallThreshold, format: .number.precision(.fractionLength(2))) }
-                }.disabled(!fallEnabled)
-                VStack(alignment: .leading) {
-                    Text("Current glucose below (mmol/L)")
-                    glucoseLimitField($fallGlucoseLimit)
-                }.disabled(!fallEnabled)
-            }
+            Toggle(rising ? LocalizedStringKey("Glucose Rising Fast") : LocalizedStringKey("Glucose Falling Fast"), isOn: $enabled)
+            Stepper(value: $threshold, in: 0.05 ... 0.50, step: 0.05) {
+                HStack {
+                    Text(rising ? LocalizedStringKey("Rise threshold") : LocalizedStringKey("Fall threshold"))
+                    Spacer()
+                    Text(threshold, format: .number.precision(.fractionLength(2)))
+                }
+            }.disabled(!enabled)
+            VStack(alignment: .leading) {
+                Text(rising ? LocalizedStringKey("Current glucose above (mmol/L)") : LocalizedStringKey("Current glucose below (mmol/L)"))
+                glucoseLimitField($glucoseLimit)
+            }.disabled(!enabled)
             Text("Trio also offers separate rate alarms. Enabling both for the same direction can produce two alerts.")
                 .font(.footnote).foregroundStyle(.secondary)
             Text("Leave the glucose limit blank to use the rate alone.")
             Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        .onChange(of: riseEnabled) { _, _ in changed() }
-        .onChange(of: fallEnabled) { _, _ in changed() }
-        .onChange(of: riseThreshold) { _, _ in changed() }
-        .onChange(of: fallThreshold) { _, _ in changed() }
-        .onChange(of: riseGlucoseLimit) { _, _ in changed() }
-        .onChange(of: fallGlucoseLimit) { _, _ in changed() }
+        .onChange(of: enabled) { _, _ in changed() }
+        .onChange(of: threshold) { _, _ in changed() }
+        .onChange(of: glucoseLimit) { _, _ in changed() }
     }
     private func glucoseLimitField(_ stored: Binding<Double>) -> some View {
         TextField("Off", value: Binding<Double?>(

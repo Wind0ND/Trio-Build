@@ -9,7 +9,26 @@ struct HomePullOffsetKey: PreferenceKey {
     }
 }
 
-/// Streams the pull-down distance from the scroll geometry on iOS 18+.
+/// Reports scroll content's top frame on iOS 17; zero overhead on iOS 18+.
+struct HomePullOffsetContentTracker: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+        } else {
+            content.background(
+                GeometryReader { g in
+                    Color.clear.preference(
+                        key: HomePullOffsetKey.self,
+                        value: g.frame(in: .named("homeScroll")).minY
+                    )
+                }
+            )
+        }
+    }
+}
+
+/// Streams the pull-down distance from the scroll geometry on iOS 18+,
+/// falling back to layout preferences on iOS 17.
 struct HomePullOffsetReader: ViewModifier {
     let onChange: (CGFloat) -> Void
 
@@ -21,7 +40,7 @@ struct HomePullOffsetReader: ViewModifier {
                 onChange(pull)
             }
         } else {
-            content
+            content.onPreferenceChange(HomePullOffsetKey.self) { onChange($0) }
         }
     }
 }

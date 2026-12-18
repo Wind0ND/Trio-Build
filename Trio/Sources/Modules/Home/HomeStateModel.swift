@@ -1,20 +1,11 @@
-import AccuChekKit
 import Combine
 import CoreData
-import EversenseKit
 import Foundation
-import G6SensorKit
-import G7SensorKit
-import LibreLoop
-import LibreTransmitter
 import LoopKit
 import LoopKitUI
 import Observation
-import OttaiKit
-import HiroSibionicsKit
 import SwiftDate
 import SwiftUI
-import SyaiKit
 
 extension Home {
     @Observable final class StateModel: BaseStateModel<Provider> {
@@ -931,52 +922,7 @@ extension Home {
                 return source.xDrip4iOSCGMState.value?.lifecycleEnd
             }
 
-            switch manager {
-            case let g7 as G7CGMManager:
-                // Once a G7 enters grace period, `sensorExpiresAt` is in the past
-                // and would collapse the bobble countdown to "<1m" while the arc
-                // (driven by lifecycle.percentComplete against `sensorEndsAt`) is
-                // still mid-progress. Fall back to `sensorEndsAt` so bobble and
-                // arc agree, and the user sees grace-period time remaining.
-                if let exp = g7.sensorExpiresAt, exp > Date.now {
-                    return exp
-                }
-                return g7.sensorEndsAt ?? g7.sensorExpiresAt
-
-            case let g6 as G6SensorKit.G6CGMManager:
-                return g6.state.sensorExpirationDate
-
-            case let libreTransmitter as LibreTransmitterManagerV3:
-                return libreTransmitter.sensorInfoObservable.expiresAt
-
-            case let libreLoop as LibreLoopCGMManager:
-                if case let .active(remaining, _) = libreLoop.sensorLifecycle, remaining > 0 {
-                    return Date().addingTimeInterval(remaining)
-                }
-                // Warmup / initializing / expired: no meaningful expiry yet.
-                return nil
-
-            case let eversense as EversenseCGMManager:
-                return eversense.state.expiresAt
-
-            case let accuChek as AccuChekCgmManager:
-                return accuChek.state.cgmEndTime
-
-            case let ottai as OttaiKit.OttaiCGMManager:
-                return ottai.sensorExpirationDate
-
-            case let aidex as HiroAiDEXCGMManager:
-                return aidex.sensorExpirationDate
-
-            case let sibionics as SibionicsCGMManager:
-                return sibionics.sensorExpirationDate
-
-            case let syai as SyaiKit.SyaiCGMManager:
-                return syai.sensorExpirationDate
-
-            default:
-                return nil
-            }
+            return (manager as? HiroCGMCapabilities)?.hiroSensorExpirationDate
         }
     }
 }
