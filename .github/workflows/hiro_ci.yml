@@ -59,13 +59,29 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Test SwiftPM packages and extension policies
-        run: |
-          set -euo pipefail
-          for package in HiroCore MedtrumLifecycleKit AiDEXKit BackgroundKeepAliveKit CGMSetupKit PrivacyKit AlgorithmPackage; do
-            swift test --package-path "$package" --scratch-path "$RUNNER_TEMP/spm-tests/$package"
-          done
-          python3 HiroExtensionsTests/run.py
+      - name: Test HiroCore
+        run: swift test --package-path HiroCore --scratch-path "$RUNNER_TEMP/spm-tests/HiroCore"
+
+      - name: Test MedtrumLifecycleKit
+        run: swift test --package-path MedtrumLifecycleKit --scratch-path "$RUNNER_TEMP/spm-tests/MedtrumLifecycleKit"
+
+      - name: Test AiDEXKit
+        run: swift test --package-path AiDEXKit --scratch-path "$RUNNER_TEMP/spm-tests/AiDEXKit"
+
+      - name: Test BackgroundKeepAliveKit
+        run: swift test --package-path BackgroundKeepAliveKit --scratch-path "$RUNNER_TEMP/spm-tests/BackgroundKeepAliveKit"
+
+      - name: Test CGMSetupKit
+        run: swift test --package-path CGMSetupKit --scratch-path "$RUNNER_TEMP/spm-tests/CGMSetupKit"
+
+      - name: Test PrivacyKit
+        run: swift test --package-path PrivacyKit --scratch-path "$RUNNER_TEMP/spm-tests/PrivacyKit"
+
+      - name: Test AlgorithmPackage
+        run: swift test --package-path AlgorithmPackage
+
+      - name: Test HiroExtensionsTests
+        run: python3 HiroExtensionsTests/run.py
 
       - name: Build iOS simulator targets for core packages
         run: |

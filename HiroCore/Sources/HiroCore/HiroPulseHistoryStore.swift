@@ -10,10 +10,15 @@ public final class HiroPulseHistoryStore: @unchecked Sendable {
             .appendingPathComponent("pulse-history.sqlite")
     }
 
+    private struct CacheState: Sendable {
+        var ordered: [UUID]
+        var set: Set<UUID>
+    }
+
     private let queue = DispatchQueue(label: "hiro.core.pulseHistory.sqlite", qos: .utility)
     private let database: HiroSQLiteDatabase?
     private let capacity: Int
-    private let cache: OSAllocatedUnfairLock<(ordered: [UUID], set: Set<UUID>)>
+    private let cache: OSAllocatedUnfairLock<CacheState>
 
     public init(
         databaseURL: URL?,
@@ -59,7 +64,7 @@ public final class HiroPulseHistoryStore: @unchecked Sendable {
         }
 
         let retained = Array(loaded.suffix(self.capacity))
-        self.cache = OSAllocatedUnfairLock(initialState: (ordered: retained, set: Set(retained)))
+        self.cache = OSAllocatedUnfairLock(initialState: CacheState(ordered: retained, set: Set(retained)))
 
         if let db, !migratedIDs.isEmpty {
             let cap = self.capacity
