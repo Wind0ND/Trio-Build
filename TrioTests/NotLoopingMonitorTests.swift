@@ -1,9 +1,10 @@
 import Combine
 import Foundation
+import HiroCore
 import LoopKit
+import PrivacyKit
 import Testing
 import UserNotifications
-import PrivacyKit
 
 @testable import Trio
 

@@ -1,30 +1,20 @@
 import Combine
 import Foundation
+import HiroCore
 import LoopKit
 import Swinject
-import PrivacyKit
 import UIKit
 import UserNotifications
 
 /// Escalating watchdog for a stalled loop. On every successful loop the
 /// pending alarms are retracted and a fresh ladder is armed: a Time-Sensitive
 /// warning at 20, 40, 60, 80 and 100 minutes, then a Critical alarm at 120.
-///
-/// The whole ladder is armed up front rather than re-armed as each one fires.
-/// `Alert.Trigger.delayed(interval:)` becomes a `UNTimeIntervalNotification-
-/// Trigger`, so the OS owns every step and the Critical alarm still arrives
-/// when iOS has suspended Trio — which is the overnight device-failure case
-/// the Critical tier exists for. Re-arming as a chain, or counting loop
-/// invocations, would both stop dead the moment the app stops running.
-///
-/// A loop that recovers at any point retracts the remaining steps, so a brief
-/// connectivity drop never reaches Critical.
-///
-/// Replaces the legacy `scheduleMissingLoopNotifiactions` direct-UN path
-/// in `BaseUserNotificationsManager`. The alert now flows through
-/// `TrioAlertManager` and inherits tier config from Device Alarms
-/// (Critical tier by default).
 final class NotLoopingMonitor: Injectable {
+    private struct AlertActions {
+        var retracts: [Alert.Identifier] = []
+        var issues: [Alert] = []
+    }
+
     @Injected() private var apsManager: APSManager!
     @Injected() private var trioAlertManager: TrioAlertManager!
     @Injected() private var settingsManager: SettingsManager!
@@ -36,54 +26,41 @@ final class NotLoopingMonitor: Injectable {
     private var remindersEnabled = true
     private var hasReceivedPreference = false
     private var lastDosingMode: DosingMode?
-    private let alarmLock = NSRecursiveLock()
+    private let alarmLock = NSLock()
     private var window = HiroLoopReminderWindow()
     private var now: () -> Date = Date.init
     private var suspended = false
     private var reconciliationInFlight = false
 
-    /// Minutes of staleness for each Time-Sensitive warning step.
     private static let warningMinutes: [Int] = [20, 40, 60, 80, 100]
-
-    /// Minutes of staleness before the alarm escalates to Critical. Two hours
-    /// of no automated dosing, which is the window discussed for onset of harm
-    /// from undelivered insulin.
     private static let criticalMinutes: Int = 120
 
-    /// Critical escalation. Keeps the bare identifier so existing Critical
-    /// tier configuration carries over.
     private static let alertID = Alert.Identifier(
         managerIdentifier: "trio.aps",
         alertIdentifier: "loop.notActive"
     )
 
-    /// One identifier per warning step — a single identifier cannot hold more
-    /// than one pending notification, the later `add` would replace the earlier.
     private static func warningID(_ step: Int) -> Alert.Identifier {
         Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w\(step)")
     }
 
-    static var focusSteps: [(id: Alert.Identifier, minutes: Int?)] {
-        warningMinutes.enumerated().map { (warningID($0.offset + 1), Optional($0.element)) }
-            + [(alertID, Optional(criticalMinutes)), (repeatedWarningID, nil)]
+    static var focusSteps: [(id: Alert.Identifier, minutes: Int)] {
+        warningMinutes.enumerated().map { (warningID($0.offset + 1), $0.element) }
+            + [(alertID, criticalMinutes)]
     }
 
     private static var allIDs: [Alert.Identifier] {
         [alertID] + warningMinutes.indices.map { warningID($0 + 1) }
     }
 
-    private var hasRepeatedWarning = false
-    private static let repeatedWarningID = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.repeat")
     private var subscriptions = Set<AnyCancellable>()
 
     init(resolver: Resolver) {
         injectServices(resolver)
         window = HiroLoopReminderWindow(defaults: .standard)
-        hasRepeatedWarning = window.storedWarningRepeat
         let manualChanged = window.setManualTempBasal(apsManager.isManualTempBasal, at: now())
         suspended = apsManager.isSuspended
-        // No successful loop yet: start only this reminder's local window now. Never change
-        // APS's real success time or turn a brand-new setup into an immediate two-hour alert.
+        // No successful loop yet: start only this reminder's local window now.
         lastLoopDate = window.anchor(lastSuccess: apsManager.lastLoopDate) == .distantPast ? now() : apsManager.lastLoopDate
         lastDosingMode = settingsManager.settings.dosingMode
         hasLoopAnchor = true
@@ -93,30 +70,43 @@ final class NotLoopingMonitor: Injectable {
         subscribe(toSuspended: deviceDataManager.suspended.receive(on: DispatchQueue.main).eraseToAnyPublisher())
         broadcaster.register(SnoozeObserver.self, observer: self)
         broadcaster.register(SettingsObserver.self, observer: self)
-        if !expectsAutomaticDosing { retractAll() }
-        else if manualChanged { rescheduleAlarm() }
+
+        let initialActions: AlertActions = alarmLock.withLock {
+            var actions = AlertActions()
+            if !expectsAutomaticDosingLocked {
+                appendRetractAll(into: &actions)
+            } else if manualChanged {
+                appendReschedule(into: &actions)
+            }
+            return actions
+        }
+        apply(initialActions)
+
         for name in [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification] {
             Foundation.NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.requestReconciliation() }.store(in: &subscriptions)
         }
-        // loadServices replays retained foreground alerts immediately after this init.
         DispatchQueue.main.async { [weak self] in self?.requestReconciliation() }
     }
 
-    /// Publisher-only seam for tests: assigns the alert manager directly and
-    /// subscribes to a supplied loop-date publisher, avoiding the need to stub
-    /// the full `APSManager` protocol.
-    init(loopDates: AnyPublisher<Date, Never>, trioAlertManager: TrioAlertManager,
-         remindersEnabled: AnyPublisher<Bool, Never> = Just(true).eraseToAnyPublisher(),
-         manualTempBasal: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher(),
-         suspended: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher(),
-         window: HiroLoopReminderWindow = HiroLoopReminderWindow(), now: @escaping () -> Date = Date.init,
-         initialLoopDate: Date? = nil) {
+    /// Publisher-only seam for tests.
+    init(
+        loopDates: AnyPublisher<Date, Never>,
+        trioAlertManager: TrioAlertManager,
+        remindersEnabled: AnyPublisher<Bool, Never> = Just(true).eraseToAnyPublisher(),
+        manualTempBasal: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher(),
+        suspended: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher(),
+        window: HiroLoopReminderWindow = HiroLoopReminderWindow(),
+        now: @escaping () -> Date = Date.init,
+        initialLoopDate: Date? = nil
+    ) {
         self.trioAlertManager = trioAlertManager
         self.window = window
-        hasRepeatedWarning = window.storedWarningRepeat
         self.now = now
-        if let initialLoopDate { lastLoopDate = initialLoopDate; hasLoopAnchor = true }
+        if let initialLoopDate {
+            lastLoopDate = initialLoopDate
+            hasLoopAnchor = true
+        }
         subscribe(to: loopDates)
         subscribe(to: remindersEnabled)
         subscribe(toManualBasal: manualTempBasal)
@@ -127,12 +117,14 @@ final class NotLoopingMonitor: Injectable {
         loopDates
             .sink { [weak self] date in
                 guard let self else { return }
-                self.alarmLock.withLock {
-                    if date != self.lastLoopDate { self.window.clearRepeatPlan() }
+                let actions: AlertActions = self.alarmLock.withLock {
                     self.lastLoopDate = date
                     self.hasLoopAnchor = true
-                    self.rescheduleAlarm()
+                    var actions = AlertActions()
+                    self.appendReschedule(into: &actions)
+                    return actions
                 }
+                self.apply(actions)
             }
             .store(in: &subscriptions)
     }
@@ -140,19 +132,24 @@ final class NotLoopingMonitor: Injectable {
     private func subscribe(to enabled: AnyPublisher<Bool, Never>) {
         enabled.removeDuplicates().sink { [weak self] value in
             guard let self else { return }
-            self.alarmLock.withLock {
+            let actions: AlertActions = self.alarmLock.withLock {
                 let previous = self.remindersEnabled
                 let initialized = self.hasReceivedPreference
                 self.remindersEnabled = value
                 self.hasReceivedPreference = true
-                if !value { self.retractAll(); self.window.clearRepeatPlan() }
-                else if initialized, !previous, self.hasLoopAnchor { self.rescheduleAlarm(includeOverdue: true) }
-                // An enabled initial value must preserve OS alarms and unresolved history for cold-start replay.
+                var actions = AlertActions()
+                if !value {
+                    self.appendRetractAll(into: &actions)
+                } else if initialized, !previous, self.hasLoopAnchor {
+                    self.appendReschedule(includeOverdue: true, into: &actions)
+                }
+                return actions
             }
+            self.apply(actions)
         }.store(in: &subscriptions)
     }
 
-    private var expectsAutomaticDosing: Bool {
+    private var expectsAutomaticDosingLocked: Bool {
         let mode = settingsManager?.settings.dosingMode ?? lastDosingMode
         return mode?.automation != AutomationLevel.off && !window.manualActive && !suspended
     }
@@ -160,11 +157,18 @@ final class NotLoopingMonitor: Injectable {
     private func subscribe(toManualBasal publisher: AnyPublisher<Bool, Never>) {
         publisher.sink { [weak self] active in
             guard let self else { return }
-            self.alarmLock.withLock {
-                guard self.window.setManualTempBasal(active, at: self.now()) else { return }
-                if active { self.retractAll(); self.window.clearRepeatPlan() }
-                else { self.rescheduleAlarm() }
-                DiagnosticEventStore.shared.record(feature: "loop", stage: "reminder", outcome: active ? "paused" : "resumed")
+            var recordedOutcome: String?
+            let actions: AlertActions = self.alarmLock.withLock {
+                guard self.window.setManualTempBasal(active, at: self.now()) else { return AlertActions() }
+                recordedOutcome = active ? "paused" : "resumed"
+                var actions = AlertActions()
+                if active { self.appendRetractAll(into: &actions) }
+                else { self.appendReschedule(into: &actions) }
+                return actions
+            }
+            self.apply(actions)
+            if let recordedOutcome {
+                DiagnosticEventStore.shared.record(feature: "loop", stage: "reminder", outcome: recordedOutcome)
             }
         }.store(in: &subscriptions)
     }
@@ -172,27 +176,26 @@ final class NotLoopingMonitor: Injectable {
     private func subscribe(toSuspended publisher: AnyPublisher<Bool, Never>) {
         publisher.sink { [weak self] value in
             guard let self else { return }
-            self.alarmLock.withLock {
-                guard value != self.suspended else { return }
+            let actions: AlertActions = self.alarmLock.withLock {
+                guard value != self.suspended else { return AlertActions() }
                 self.suspended = value
-                if value { self.retractAll(); self.window.clearRepeatPlan() }
-                else if !self.window.manualActive {
+                var actions = AlertActions()
+                if value {
+                    self.appendRetractAll(into: &actions)
+                } else if !self.window.manualActive {
                     self.window.beginRecovery(at: self.now())
-                    self.rescheduleAlarm()
+                    self.appendReschedule(into: &actions)
                 }
+                return actions
             }
+            self.apply(actions)
         }.store(in: &subscriptions)
     }
 
-    private func retractAll() {
-        if hasRepeatedWarning { trioAlertManager.retractAlert(identifier: Self.repeatedWarningID); hasRepeatedWarning = false }
-        for identifier in Self.allIDs { trioAlertManager.retractAlert(identifier: identifier) }
-    }
-
     private func requestReconciliation() {
-        let anchor = alarmLock.withLock { () -> Date? in
+        let anchor: Date? = alarmLock.withLock { () -> Date? in
             guard !reconciliationInFlight, hasLoopAnchor, window.hasRecoveryWindow,
-                  remindersEnabled, expectsAutomaticDosing else { return nil }
+                  remindersEnabled, expectsAutomaticDosingLocked else { return nil }
             reconciliationInFlight = true
             return window.anchor(lastSuccess: lastLoopDate)
         }
@@ -202,7 +205,9 @@ final class NotLoopingMonitor: Injectable {
             defer { self.alarmLock.withLock { self.reconciliationInFlight = false } }
             let center = UNUserNotificationCenter.current()
             let requests = await center.pendingNotificationRequests()
-            for note in await center.deliveredNotifications() { HiroAlertJournal.shared.observedNotification(note) }
+            for note in await center.deliveredNotifications() {
+                HiroAlertJournal.shared.observedNotification(note)
+            }
             guard !HiroAlertJournal.shared.unavailable else { return }
             let journal = HiroAlertJournal.shared.recent()
             var pending: [String: Date] = [:]
@@ -215,10 +220,11 @@ final class NotLoopingMonitor: Injectable {
                 } else {
                     nextDate = nil
                 }
-                if let date = nextDate { pending[request.identifier] = date }
-                else if let raw = request.content.userInfo[HiroAlertJournal.occurrenceKey] as? String,
-                        let occurrence = UUID(uuidString: raw),
-                        let entry = journal.first(where: { $0.id == occurrence }) {
+                if let date = nextDate {
+                    pending[request.identifier] = date
+                } else if let raw = request.content.userInfo[HiroAlertJournal.occurrenceKey] as? String,
+                          let occurrence = UUID(uuidString: raw),
+                          let entry = journal.first(where: { $0.id == occurrence }) {
                     pending[request.identifier] = entry.scheduledFor ?? entry.issuedAt
                 }
             }
@@ -227,21 +233,15 @@ final class NotLoopingMonitor: Injectable {
     }
 
     func reconcileReminders(pending: [String: Date], journal: [JournalAlert], expectedAnchor: Date) {
-        alarmLock.withLock {
-            guard hasLoopAnchor, window.hasRecoveryWindow, remindersEnabled, expectsAutomaticDosing,
-                  window.anchor(lastSuccess: lastLoopDate) == expectedAnchor else { return }
+        let actions: AlertActions = alarmLock.withLock {
+            guard hasLoopAnchor, window.hasRecoveryWindow, remindersEnabled, expectsAutomaticDosingLocked,
+                  window.anchor(lastSuccess: lastLoopDate) == expectedAnchor else { return AlertActions() }
             let now = self.now()
             let minutes = Self.warningMinutes + [Self.criticalMinutes]
-            let repeatPlan = window.repeatPlan(lastSuccess: lastLoopDate)
             let latestDue = minutes.lastIndex { expectedAnchor.addingTimeInterval(Double($0 * 60)) <= now }
+            var actions = AlertActions()
             for (index, step) in minutes.enumerated() {
                 let identifier = index == Self.warningMinutes.count ? Self.alertID : Self.warningID(index + 1)
-                if let plan = repeatPlan, index < Self.warningMinutes.count || plan.critical {
-                    if pending[identifier.value] != nil && identifier != (plan.critical ? Self.alertID : Self.repeatedWarningID) {
-                        trioAlertManager.retractAlert(identifier: identifier)
-                    }
-                    continue
-                }
                 let deadline = expectedAnchor.addingTimeInterval(Double(step * 60))
                 let installed = pending[identifier.value].map { abs($0.timeIntervalSince(deadline)) < 2 } ?? false
                 let observed = journal.contains {
@@ -251,63 +251,74 @@ final class NotLoopingMonitor: Injectable {
                 }
                 let obsoletePastStep = deadline <= now && index != latestDue
                 if pending[identifier.value] != nil, !installed || observed || obsoletePastStep {
-                    trioAlertManager.retractAlert(identifier: identifier)
+                    actions.retracts.append(identifier)
                 }
                 guard !observed, !installed, !obsoletePastStep else { continue }
-                issue(identifier: identifier, after: step,
-                      level: index == Self.warningMinutes.count ? .critical : .timeSensitive, now: now, allowOverdue: true)
+                if let alert = makeIssueAlertLocked(
+                    identifier: identifier,
+                    after: step,
+                    level: index == Self.warningMinutes.count ? .critical : .timeSensitive,
+                    now: now,
+                    allowOverdue: true
+                ) {
+                    actions.issues.append(alert)
+                }
             }
-            restoreLegacyRepeat(pending: pending, journal: journal)
+            return actions
         }
+        apply(actions)
     }
 
-    private func rescheduleAlarm(includeOverdue: Bool = false) {
-        alarmLock.lock()
-        defer { alarmLock.unlock() }
-        // Retract first — clears pending UN, modal timer, and throttler so the
-        // next issueAlert isn't blocked by 5-min duplicate suppression.
-        retractAll()
+    private func appendRetractAll(into actions: inout AlertActions) {
+        actions.retracts.append(contentsOf: Self.allIDs)
+    }
 
-        // Skip when Trio isn't expected to be auto-enacting: open loop, an
-        // active manual temp basal, or a suspended pump. In all three the
-        // user has implicitly told Trio "don't loop right now"; a "Not
-        // Looping" alarm would just be noise. nil injection (publisher-only
-        // test seam) passes so the existing tests still exercise the
-        // retract/reschedule plumbing.
-        guard hasLoopAnchor, remindersEnabled, expectsAutomaticDosing else { return }
+    private func appendReschedule(includeOverdue: Bool = false, into actions: inout AlertActions) {
+        appendRetractAll(into: &actions)
+        guard hasLoopAnchor, remindersEnabled, expectsAutomaticDosingLocked else { return }
 
         let now = self.now()
         for (index, minutes) in Self.warningMinutes.enumerated() {
-            issue(identifier: Self.warningID(index + 1), after: minutes, level: .timeSensitive, now: now)
+            if let alert = makeIssueAlertLocked(identifier: Self.warningID(index + 1), after: minutes, level: .timeSensitive, now: now) {
+                actions.issues.append(alert)
+            }
         }
-        issue(identifier: Self.alertID, after: Self.criticalMinutes, level: .critical, now: now)
-        restoreLegacyRepeat()
+        if let critical = makeIssueAlertLocked(identifier: Self.alertID, after: Self.criticalMinutes, level: .critical, now: now) {
+            actions.issues.append(critical)
+        }
         if includeOverdue {
             let elapsedMinutes = now.timeIntervalSince(window.anchor(lastSuccess: lastLoopDate)) / 60
             if elapsedMinutes >= Double(Self.criticalMinutes) {
-                issue(identifier: Self.alertID, after: Self.criticalMinutes, level: .critical, now: now, allowOverdue: true)
+                if let overdue = makeIssueAlertLocked(identifier: Self.alertID, after: Self.criticalMinutes, level: .critical, now: now, allowOverdue: true) {
+                    actions.issues.append(overdue)
+                }
             } else if let index = Self.warningMinutes.lastIndex(where: { Double($0) <= elapsedMinutes }) {
-                issue(identifier: Self.warningID(index + 1), after: Self.warningMinutes[index], level: .timeSensitive,
-                      now: now, allowOverdue: true)
+                if let overdue = makeIssueAlertLocked(identifier: Self.warningID(index + 1), after: Self.warningMinutes[index], level: .timeSensitive, now: now, allowOverdue: true) {
+                    actions.issues.append(overdue)
+                }
             }
         }
     }
 
-    /// The catalog decides the interruption level for `trio.aps` alerts, so the
-    /// level passed here only matters if the entry is ever removed.
-    ///
-    /// Steps are measured from the last successful loop, not from `now`, so a
-    /// mid-window re-arm keeps the original schedule. A step whose moment has
-    /// already passed is skipped rather than fired late.
-    private func issue(identifier: Alert.Identifier, after minutes: Int, level: Alert.InterruptionLevel, now: Date,
-                       allowOverdue: Bool = false) {
-        if let plan = window.repeatPlan(lastSuccess: lastLoopDate), identifier != Self.alertID || plan.critical { return }
+    private func makeIssueAlertLocked(
+        identifier: Alert.Identifier,
+        after minutes: Int,
+        level: Alert.InterruptionLevel,
+        now: Date,
+        allowOverdue: Bool = false
+    ) -> Alert? {
         let fireDate = window.anchor(lastSuccess: lastLoopDate).addingTimeInterval(TimeInterval(minutes * 60))
-        guard fireDate > now || allowOverdue else { return }
-        issue(identifier: identifier, minutes: minutes, level: level, fireDate: fireDate, now: now)
+        guard fireDate > now || allowOverdue else { return nil }
+        return Self.makeAlert(identifier: identifier, minutes: minutes, level: level, fireDate: fireDate, now: now)
     }
 
-    private func issue(identifier: Alert.Identifier, minutes: Int, level: Alert.InterruptionLevel, fireDate: Date, now: Date) {
+    private static func makeAlert(
+        identifier: Alert.Identifier,
+        minutes: Int,
+        level: Alert.InterruptionLevel,
+        fireDate: Date,
+        now: Date
+    ) -> Alert {
         let remaining = fireDate.timeIntervalSince(now)
         let content = Alert.Content(
             title: String(localized: "Loop Execution Overdue"),
@@ -317,7 +328,7 @@ final class NotLoopingMonitor: Injectable {
             ),
             acknowledgeActionButtonLabel: String(localized: "OK")
         )
-        let alert = Alert(
+        return Alert(
             identifier: identifier,
             foregroundContent: content,
             backgroundContent: content,
@@ -326,52 +337,50 @@ final class NotLoopingMonitor: Injectable {
             sound: .sound(name: "honk.caf"),
             metadata: [HiroLoopReminderWindow.deadlineMetadataKey: .init(fireDate.timeIntervalSince1970)]
         )
-        trioAlertManager.issueAlert(alert)
+    }
+
+    private func apply(_ actions: AlertActions) {
+        for identifier in actions.retracts {
+            trioAlertManager.retractAlert(identifier: identifier)
+        }
+        for alert in actions.issues {
+            trioAlertManager.issueAlert(alert)
+        }
     }
 }
 
 extension NotLoopingMonitor: SnoozeObserver {
-    /// A snooze clears pending non-critical notifications wholesale, which
-    /// would drop ladder steps scheduled past the end of the window as well as
-    /// the ones inside it. Re-arm from the same anchor; `TrioAlertManager`
-    /// drops the steps that fall inside the window and keeps the rest.
-    @MainActor func snoozeDidChange(_ untilDate: Date) {
-        alarmLock.withLock {
-            guard remindersEnabled, hasLoopAnchor, expectsAutomaticDosing else { return }
-            // Snooze clears warning notifications; preserve critical alarms and their history.
-            window.extendLegacyWarning(until: untilDate, lastSuccess: lastLoopDate)
+    /// A snooze clears pending non-critical notifications wholesale, so re-arm the warning steps from the same anchor.
+    @MainActor func snoozeDidChange(_: Date) {
+        let actions: AlertActions = alarmLock.withLock {
+            guard remindersEnabled, hasLoopAnchor, expectsAutomaticDosingLocked else { return AlertActions() }
             let now = self.now()
+            var actions = AlertActions()
             for (index, minutes) in Self.warningMinutes.enumerated() {
-                issue(identifier: Self.warningID(index + 1), after: minutes, level: .timeSensitive, now: now)
+                if let alert = makeIssueAlertLocked(identifier: Self.warningID(index + 1), after: minutes, level: .timeSensitive, now: now) {
+                    actions.issues.append(alert)
+                }
             }
-            restoreLegacyRepeat()
+            return actions
         }
+        apply(actions)
     }
 }
 
 extension NotLoopingMonitor: SettingsObserver {
     func settingsDidChange(_ settings: TrioSettings) {
-        alarmLock.withLock {
+        let actions: AlertActions = alarmLock.withLock {
             let previous = lastDosingMode
             lastDosingMode = settings.dosingMode
-            guard let previous, previous != settings.dosingMode else { return }
-            if settings.dosingMode.automation == .off { retractAll(); window.clearRepeatPlan() }
-            else if previous.automation == .off, remindersEnabled, hasLoopAnchor { rescheduleAlarm(includeOverdue: true) }
+            guard let previous, previous != settings.dosingMode else { return AlertActions() }
+            var actions = AlertActions()
+            if settings.dosingMode.automation == .off {
+                appendRetractAll(into: &actions)
+            } else if previous.automation == .off, remindersEnabled, hasLoopAnchor {
+                appendReschedule(includeOverdue: true, into: &actions)
+            }
+            return actions
         }
-    }
-}
-
-extension NotLoopingMonitor {
-    private func restoreLegacyRepeat(pending: [String: Date] = [:], journal: [JournalAlert] = []) {
-        guard let plan = window.repeatPlan(lastSuccess: lastLoopDate), remindersEnabled, expectsAutomaticDosing else { return }
-        let id = plan.critical ? Self.alertID : Self.repeatedWarningID
-        if pending[id.value].map({ abs($0.timeIntervalSince(plan.deadline)) < 2 }) == true { return }
-        if journal.contains(where: { $0.source == id.managerIdentifier && $0.kind == id.alertIdentifier &&
-            abs(($0.scheduledFor ?? $0.issuedAt).timeIntervalSince(plan.deadline)) < 2 &&
-            ($0.triggeredAt != nil || $0.acknowledgedAt != nil || $0.systemScheduledAt != nil || $0.resolvedAt != nil) }) { return }
-        hasRepeatedWarning = !plan.critical
-        let elapsed = max(0, Int(plan.deadline.timeIntervalSince(plan.anchor) / 60))
-        issue(identifier: id, minutes: elapsed, level: plan.critical ? .critical : .timeSensitive,
-              fireDate: plan.deadline, now: now())
+        apply(actions)
     }
 }

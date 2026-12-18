@@ -1,4 +1,5 @@
 import Foundation
+import HiroCore
 import LoopKit
 import PrivacyKit
 import Swinject
@@ -50,6 +51,7 @@ protocol MealTimeReminderService: AnyObject {
     @ObservationIgnored private let alarmCancellerOverride: (@MainActor (UUID) -> Void)?
     @MainActor private var operationRevision: UInt64 = 0
     @MainActor private var privacyRevision: UInt64 = 0
+    @MainActor private var ringToken = UUID()
 
     /// The AlarmKit alarm this service scheduled, so cancel never touches foreign alarms (e.g.
     /// the critical safety alarms that share `AlarmManager.shared`).
@@ -179,32 +181,12 @@ protocol MealTimeReminderService: AnyObject {
             return true
         }
         if let alarmCancellerOverride { alarmCancellerOverride(alarmID); return true }
-        #if canImport(AlarmKit)
-            if #available(iOS 26.0, *) {
-                // cancel clears a scheduled or counting-down alarm; an already alerting one
-                // rejects cancel and needs stop instead.
-                do {
-                    guard try AlarmManager.shared.alarms.contains(where: { $0.id == alarmID }) else {
-                        HiroAlertJournal.shared.resolve(id: alarmID)
-                        return true
-                    }
-                    try AlarmManager.shared.cancel(id: alarmID)
-                    debug(.bolus, "Meal-time reminder alarm canceled: \(alarmID)")
-                    HiroAlertJournal.shared.resolve(id: alarmID)
-                    return true
-                } catch {
-                    do {
-                        try AlarmManager.shared.stop(id: alarmID)
-                        debug(.bolus, "Meal-time reminder alarm stopped: \(alarmID)")
-                        HiroAlertJournal.shared.resolve(id: alarmID)
-                        return true
-                    } catch {
-                        warning(.bolus, "Meal-time reminder alarm cancel/stop failed", error: error)
-                        return false
-                    }
-                }
-            }
-        #endif
+        guard CriticalAlertAlarmScheduler.shared.stopOrCancel(id: alarmID) else {
+            warning(.bolus, "Meal-time reminder alarm cancel/stop failed")
+            return false
+        }
+        debug(.bolus, "Meal-time reminder alarm cancelled: \(alarmID)")
+        HiroAlertJournal.shared.resolve(id: alarmID)
         return true
     }
 
@@ -242,23 +224,22 @@ protocol MealTimeReminderService: AnyObject {
 
     @MainActor private func armRingTimeout(id: UUID, fireDate: Date) {
         ringTask?.cancel()
+        let token = UUID()
+        ringToken = token
         guard let duration = HiroAlarmControls.shared.ringDuration(manager: Self.alertIdentifier.managerIdentifier,
             identifier: Self.alertIdentifier.alertIdentifier) else { return }
         ringTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + duration))) }
             catch { return }
-            guard let self, !Task.isCancelled, self.pendingReminder?.alarmID == id else { return }
-            #if canImport(AlarmKit)
-            if #available(iOS 26, *) {
-                do {
-                    guard try AlarmManager.shared.alarms.contains(where: { $0.id == id && $0.state == .alerting }) else { return }
-                    try AlarmManager.shared.stop(id: id)
-                    HiroAlertJournal.shared.triggered(id: id)
-                    self.ringTask = nil
-                    self.setPendingReminder(nil)
-                } catch { warning(.bolus, "Timed meal alarm stop failed", error: error) }
+            guard let self, !Task.isCancelled, self.ringToken == token, self.pendingReminder?.alarmID == id else { return }
+            do {
+                guard try CriticalAlertAlarmScheduler.shared.stopIfAlerting(id: id) else { return }
+                HiroAlertJournal.shared.triggered(id: id)
+                self.ringTask = nil
+                self.setPendingReminder(nil)
+            } catch {
+                warning(.bolus, "Timed meal alarm stop failed", error: error)
             }
-            #endif
         }
     }
 
@@ -269,16 +250,14 @@ protocol MealTimeReminderService: AnyObject {
         else { return }
 
         var systemStillOwnsAlarm = false
-        #if canImport(AlarmKit)
-            if #available(iOS 26, *), let id = reminder.alarmID {
-                // A read failure does not prove that the system removed our alarm.
-                do { systemStillOwnsAlarm = try AlarmManager.shared.alarms.contains { $0.id == id } }
-                catch {
-                    systemStillOwnsAlarm = true
-                    warning(.bolus, "Could not verify the restored meal alarm", error: error)
-                }
+        if let id = reminder.alarmID {
+            // A read failure does not prove that the system removed our alarm.
+            do { systemStillOwnsAlarm = try CriticalAlertAlarmScheduler.shared.alarmExists(id: id) }
+            catch {
+                systemStillOwnsAlarm = true
+                warning(.bolus, "Could not verify the restored meal alarm", error: error)
             }
-        #endif
+        }
         guard reminder.fireDate > Date() || systemStillOwnsAlarm else {
             UserDefaults.standard.removeObject(forKey: Self.pendingReminderDefaultsKey)
             return

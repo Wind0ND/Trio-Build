@@ -1,6 +1,6 @@
 import Foundation
+import HiroCore
 import LoopKit
-import PrivacyKit
 
 /// Record real AlarmKit alerting/Stop evidence, never infer delivery from a deadline alone.
 enum HiroSystemAlarmObservation {

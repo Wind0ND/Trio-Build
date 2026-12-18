@@ -1,4 +1,5 @@
 import Foundation
+import HiroCore
 import LoopKit
 import PrivacyKit
 import Testing
@@ -59,20 +60,6 @@ import Testing
             alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: clock)
         }
         #expect(accepted == [firstEligible, firstEligible.addingTimeInterval(1020)])
-    }
-
-    @Test("an existing rapid pause survives upgrade and expires without extending")
-    func legacyPause() {
-        let (defaults, suite) = fixtureDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(origin.addingTimeInterval(240), forKey: "hiro.rapidGlucose.rise.pauseUntil")
-        var issued = 0
-        let alarms = HiroRapidGlucoseAlarms(defaults: defaults, issue: { _ in issued += 1 }, retract: { _ in })
-        for i in 0 ... 4 {
-            let point = sample(110 + i * 5, Double(i) * 60)
-            alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: point.dateString)
-            #expect(issued == (i == 4 ? 1 : 0))
-        }
     }
 
     @Test("current glucose limits are applied to live rapid-change alarms")

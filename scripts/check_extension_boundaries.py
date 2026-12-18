@@ -69,6 +69,31 @@ for retired in ("SiBionicsKit", "HiroLoggingKit"):
     assert not (root / retired).exists(), f"{retired} must remain removed"
     assert retired not in trio_pbx.read_text(encoding="utf-8"), f"{retired} reference remains in project.pbxproj"
 
+for retired_journal in (
+    "PrivacyKit/Sources/PrivacyKit/AlertJournal.swift",
+    "PrivacyKit/Sources/PrivacyKit/AlertJournalRepository.swift",
+):
+    assert not (root / retired_journal).exists(), f"{retired_journal} must remain removed"
+
+for alert_dir in ("HiroCore", "HiroExtensions", "Trio/Sources/Services/Alerts"):
+    for swift_file in (root / alert_dir).rglob("*.swift"):
+        assert "NSRecursiveLock" not in swift_file.read_text(encoding="utf-8"), (
+            f"{swift_file.relative_to(root)} must use NSLock instead of NSRecursiveLock"
+        )
+
+assert "Timer.scheduledTimer" not in (root / "HiroExtensions/BasalPulseAlarms.swift").read_text(encoding="utf-8"), (
+    "BasalPulseAlarms.swift must remain event-driven without Timer.scheduledTimer polling"
+)
+for loop_file in (
+    "HiroExtensions/LoopTimeoutReminderPreferences.swift",
+    "Trio/Sources/Services/Alerts/NotLoopingMonitor.swift",
+):
+    text = (root / loop_file).read_text(encoding="utf-8")
+    assert "RepeatPlan" not in text and "restoreLegacyRepeat" not in text, (
+        f"{loop_file} must not reintroduce legacy Build 56 RepeatPlan shims"
+    )
+assert "hiro.mealRise" not in (root / "Trio/Sources/Services/Alerts/TrioAlertManager.swift").read_text(encoding="utf-8")
+
 for medtrum_dir in ("MedtrumKit", "MedtrumLifecycleKit"):
     for swift_file in (root / medtrum_dir).rglob("*.swift"):
         assert "ProcessInfo.processInfo.systemUptime" not in swift_file.read_text(encoding="utf-8"), (

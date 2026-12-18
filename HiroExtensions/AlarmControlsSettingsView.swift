@@ -315,8 +315,7 @@ private struct HiroFocusSection: View {
 
     private func title(_ entry: LoopKit.Alert.CatalogEntry) -> String {
         if let step = NotLoopingMonitor.focusSteps.first(where: { $0.id == entry.identifier }) {
-            guard let minutes = step.minutes else { return String(localized: "Repeated loop warning") }
-            return String(format: String(localized: "%d minutes"), minutes)
+            return String(format: String(localized: "%d minutes"), step.minutes)
         }
         return NSLocalizedString(entry.title, comment: "Alarm catalog title")
     }

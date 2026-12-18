@@ -1,6 +1,7 @@
+import Combine
 import CoreData
 import Foundation
-import Combine
+import HiroCore
 import LoopKit
 import PrivacyKit
 import Testing
@@ -168,77 +169,69 @@ import UserNotifications
         HiroMealAlarmActions.stopped(id: id, at: now.addingTimeInterval(-22000))
         #expect(HiroMealAlarmActions.take(for: id, now: now) == nil)
     }
-    private func legacyWindow(_ defaults: UserDefaults, anchor: Date, deadline: Date, critical: Bool = false) throws -> HiroLoopReminderWindow {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "manualActive": false,
-            "resumeAnchor": anchor.timeIntervalSinceReferenceDate,
-            "repeatPlan": ["anchor": anchor.timeIntervalSinceReferenceDate,
-                           "deadline": deadline.timeIntervalSinceReferenceDate,
-                           "critical": critical] as [String: Any]
-        ] as [String: Any])
-        defaults.set(data, forKey: "hiro.loopTimeoutRecoveryWindow.v1")
-        return HiroLoopReminderWindow(defaults: defaults)
-    }
-
-    // Restore the persisted build 56 plan before reconciling, then simulate another launch.
-    @Test("custom loop repeat survives foreground reconciliation and is cancelled after restart recovery") func loopRepeatOwner() throws {
-        let suite = "loop-repeat." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let anchor = Date(timeIntervalSinceReferenceDate: 100000), deadline = anchor.addingTimeInterval(80 * 60)
-        let window = try legacyWindow(defaults, anchor: anchor, deadline: deadline)
-        let spy = SpyAlertManager()
-        let monitor = NotLoopingMonitor(loopDates: Empty().eraseToAnyPublisher(), trioAlertManager: spy,
-            window: window, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
-        let repeatID = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.repeat")
-        let count = spy.issuedAlerts.count
-        monitor.reconcileReminders(pending: [repeatID.value: deadline,
-            Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive").value: anchor.addingTimeInterval(120 * 60)],
-            journal: [], expectedAnchor: anchor)
-        #expect(spy.issuedAlerts.count == count)
-        let restored = HiroLoopReminderWindow(defaults: defaults)
-        #expect(restored.repeatPlan(lastSuccess: anchor.addingTimeInterval(-3600))?.deadline == deadline)
-        let dates = PassthroughSubject<Date, Never>(), nextSpy = SpyAlertManager()
-        let next = NotLoopingMonitor(loopDates: dates.eraseToAnyPublisher(), trioAlertManager: nextSpy,
-            window: restored, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
-        dates.send(anchor.addingTimeInterval(25 * 60))
-        #expect(nextSpy.retractedIdentifiers.contains(repeatID))
-        #expect(restored.repeatPlan(lastSuccess: anchor.addingTimeInterval(25 * 60)) == nil)
-        #expect(nextSpy.issuedAlerts.count == 6)
-        _ = next
-    }
-
-    @MainActor @Test("global snooze only shifts a legacy warning, never the critical escalation")
-    func loopRepeatGlobalSnooze() throws {
+    @MainActor @Test("global snooze re-arms only warning steps and leaves critical escalation intact")
+    func loopGlobalSnoozeWithoutLegacyRepeat() throws {
         let suite = "loop-snooze." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let anchor = Date(timeIntervalSinceReferenceDate: 100000), spy = SpyAlertManager()
-        let window = try legacyWindow(defaults, anchor: anchor, deadline: anchor.addingTimeInterval(80 * 60))
-        let monitor = NotLoopingMonitor(loopDates: Empty().eraseToAnyPublisher(), trioAlertManager: spy,
-            window: window, now: { anchor.addingTimeInterval(25 * 60) }, initialLoopDate: anchor.addingTimeInterval(-3600))
-        let count = spy.issuedAlerts.count
+        let anchor = Date(timeIntervalSinceReferenceDate: 100_000)
+        let window = HiroLoopReminderWindow(defaults: defaults)
+        window.beginRecovery(at: anchor)
+        let spy = SpyAlertManager()
+        let monitor = NotLoopingMonitor(
+            loopDates: Empty().eraseToAnyPublisher(),
+            trioAlertManager: spy,
+            window: window,
+            now: { anchor.addingTimeInterval(25 * 60) },
+            initialLoopDate: anchor.addingTimeInterval(-3600)
+        )
         monitor.snoozeDidChange(anchor.addingTimeInterval(30 * 60))
-        #expect(spy.issuedAlerts.count == count + 1)
-        #expect(spy.issuedAlerts.last?.identifier.alertIdentifier == "loop.notActive.repeat")
-        monitor.snoozeDidChange(anchor.addingTimeInterval(90 * 60))
-        #expect(window.repeatPlan(lastSuccess: anchor.addingTimeInterval(-3600))?.deadline == anchor.addingTimeInterval(90 * 60))
+        #expect(spy.issuedAlerts.count == 4)
+        #expect(spy.issuedAlerts.allSatisfy { $0.identifier.alertIdentifier.hasPrefix("loop.notActive.w") })
     }
 
-    @MainActor @Test("a new snooze never creates a repeat, a legacy critical cannot be delayed")
-    func onlyLegacyWarningsCanMove() throws {
-        let suite = "loop-critical." + UUID().uuidString
+    @MainActor @Test("burst-stop registry isolates superseded tasks and occurrence map consumes tracked UUID once")
+    func burstStopAndOccurrenceMap() async {
+        var registry = HiroBurstStopRegistry()
+        let alarmID = UUID()
+        let token1 = UUID()
+        let token2 = UUID()
+        let task1 = Task { try? await Task.sleep(for: .seconds(60)) }
+        let task2 = Task { try? await Task.sleep(for: .seconds(60)) }
+        registry.register(id: alarmID, token: token1, task: task1)
+        registry.register(id: alarmID, token: token2, task: task2)
+        #expect(!registry.isCurrent(id: alarmID, token: token1))
+        #expect(registry.isCurrent(id: alarmID, token: token2))
+        registry.clear(id: alarmID, token: token1)
+        #expect(registry.isCurrent(id: alarmID, token: token2))
+        registry.cancel(id: alarmID)
+        #expect(!registry.isCurrent(id: alarmID, token: token2))
+
+        var map = HiroScheduledOccurrenceMap()
+        let occurrence = UUID()
+        map.record(alarmID: alarmID, occurrence: occurrence)
+        #expect(map.take(alarmID: alarmID) == occurrence)
+        #expect(map.take(alarmID: alarmID) == nil)
+    }
+
+    @Test("bounded high-repeat dictionary migrates legacy per-UUID key and prunes old entries")
+    func highRepeatBoundedStorage() {
+        let suite = "HighRepeatMigration." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let anchor = Date(timeIntervalSinceReferenceDate: 100000)
-        let deadline = anchor.addingTimeInterval(120 * 60)
-        let fresh = HiroLoopReminderWindow(defaults: defaults)
-        fresh.beginRecovery(at: anchor)
-        fresh.extendLegacyWarning(until: deadline, lastSuccess: anchor)
-        #expect(fresh.repeatPlan(lastSuccess: anchor) == nil)
-        let legacy = try legacyWindow(defaults, anchor: anchor, deadline: deadline, critical: true)
-        legacy.extendLegacyWarning(until: deadline.addingTimeInterval(900), lastSuccess: anchor)
-        #expect(legacy.repeatPlan(lastSuccess: anchor)?.deadline == deadline)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let legacyID = UUID()
+        let oldID = UUID()
+        defaults.set(now.addingTimeInterval(-100), forKey: "hiro.highRepeat.issued." + legacyID.uuidString)
+        let restored = HiroHighRepeatPolicy.window(for: legacyID, at: now, defaults: defaults)
+        #expect(restored != nil)
+        #expect(defaults.object(forKey: "hiro.highRepeat.issued." + legacyID.uuidString) == nil)
+        HiroHighRepeatPolicy.accepted("glucose.high." + oldID.uuidString, at: now.addingTimeInterval(-10_000), defaults: defaults)
+        let freshID = UUID()
+        HiroHighRepeatPolicy.accepted("glucose.high." + freshID.uuidString, at: now, defaults: defaults)
+        let stored = defaults.dictionary(forKey: HiroHighRepeatPolicy.dictionaryKey) as? [String: Date]
+        #expect(stored?[freshID.uuidString] == now)
+        #expect(stored?[oldID.uuidString] == nil)
     }
 }
 

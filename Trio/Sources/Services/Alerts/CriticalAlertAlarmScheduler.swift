@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HiroCore
 import LoopKit
 import PrivacyKit
 
@@ -10,19 +11,100 @@ import PrivacyKit
     import struct SwiftUI.Color // Color only; `import SwiftUI` makes `Alert` ambiguous with LoopKit.Alert
 #endif
 
-/// On iOS 26+ this schedules an AlarmKit alarm as the audible critical-alert
-/// channel instead of the AVAudioSession + volume-booster + vibration hack in
-/// `CriticalAlertAudioPlayer`. AlarmKit breaks through the silent switch,
-/// Focus and Do Not Disturb with a system-rendered alarm, and — unlike the
-/// in-process player — still fires when iOS has suspended Trio.
-///
-/// Requires the user to grant AlarmKit authorization. When AlarmKit is
-/// unavailable (iOS < 26) or unauthorized, callers fall back to
-/// `CriticalAlertAudioPlayer`.
-///
-/// Ported from Loop's `CriticalAlertAlarmScheduler`.
+/// Token-guarded registry for AlarmKit burst-stop timers so an expired earlier task never cancels or clears a replacement.
+@MainActor struct HiroBurstStopRegistry {
+    private var entries: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+
+    mutating func register(id: UUID, token: UUID, task: Task<Void, Never>) {
+        entries.removeValue(forKey: id)?.task.cancel()
+        entries[id] = (token, task)
+    }
+
+    func isCurrent(id: UUID, token: UUID) -> Bool {
+        entries[id]?.token == token
+    }
+
+    mutating func clear(id: UUID, token: UUID) {
+        if entries[id]?.token == token {
+            entries.removeValue(forKey: id)
+        }
+    }
+
+    mutating func cancel(id: UUID) {
+        entries.removeValue(forKey: id)?.task.cancel()
+    }
+}
+
+/// Maps deterministic AlarmKit UUIDs back to the exact `JournalAlert` occurrence UUID that armed them.
+@MainActor struct HiroScheduledOccurrenceMap {
+    private var occurrenceByAlarmID: [UUID: UUID] = [:]
+
+    mutating func record(alarmID: UUID, occurrence: UUID?) {
+        occurrenceByAlarmID[alarmID] = occurrence
+    }
+
+    mutating func take(alarmID: UUID) -> UUID? {
+        occurrenceByAlarmID.removeValue(forKey: alarmID)
+    }
+}
+
+/// Unified iOS 26+ AlarmKit channel. A single shared instance owns system update streams,
+/// burst-stop timers, and occurrence-ID resolution across glucose, device, meal, and data alarms.
 @MainActor
 final class CriticalAlertAlarmScheduler {
+    static let shared = CriticalAlertAlarmScheduler(observeSystemUpdates: true)
+
+    private var observations: Task<Void, Never>?
+    private var authObservations: Task<Void, Never>?
+    private var systemUpdateObservers: [UUID: @MainActor () -> Void] = [:]
+    private var pendingSchedules: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+    private var burstStops = HiroBurstStopRegistry()
+    private var occurrenceMap = HiroScheduledOccurrenceMap()
+
+    init(observeSystemUpdates: Bool = false) {
+        guard observeSystemUpdates else { return }
+        #if canImport(AlarmKit)
+            if #available(iOS 26, *) {
+                observations = Task { [weak self] in
+                    for await alarms in AlarmManager.shared.alarmUpdates {
+                        guard !Task.isCancelled, let self else { return }
+                        let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
+                        HiroSystemAlarmObservation.observe(alertingIDs: ids)
+                        if let id = HiroDataAlarm.currentID, ids.contains(id) {
+                            HiroDataAlarm.observed(id)
+                        }
+                        self.notifySystemUpdateObservers()
+                    }
+                }
+                authObservations = Task { [weak self] in
+                    for await _ in AlarmManager.shared.authorizationUpdates {
+                        guard !Task.isCancelled, let self else { return }
+                        self.notifySystemUpdateObservers()
+                    }
+                }
+            }
+        #endif
+    }
+
+    deinit {
+        observations?.cancel()
+        authObservations?.cancel()
+    }
+
+    func addSystemUpdateObserver(id: UUID, handler: @escaping @MainActor () -> Void) {
+        systemUpdateObservers[id] = handler
+    }
+
+    func removeSystemUpdateObserver(id: UUID) {
+        systemUpdateObservers.removeValue(forKey: id)
+    }
+
+    private func notifySystemUpdateObservers() {
+        for handler in systemUpdateObservers.values {
+            handler()
+        }
+    }
+
     nonisolated static func isProtectedShortTemp(_ identifier: Alert.Identifier) -> Bool {
         HiroAlarmControls.isProtectedShortTemp(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
     }
@@ -37,27 +119,102 @@ final class CriticalAlertAlarmScheduler {
         #endif
     }
 
-    /// Unlike scheduleAlarm's synchronous acceptance, this returns only after the OS accepted the alarm.
+    func alertingAlarmIDs() -> Set<UUID>? {
+        guard #available(iOS 26, *) else { return nil }
+        #if canImport(AlarmKit)
+            guard let alarms = try? AlarmManager.shared.alarms else { return nil }
+            return Set(alarms.filter { $0.state == .alerting }.map(\.id))
+        #else
+            return nil
+        #endif
+    }
+
+    func alarmExists(id: UUID) throws -> Bool {
+        guard #available(iOS 26, *) else { return false }
+        #if canImport(AlarmKit)
+            return try AlarmManager.shared.alarms.contains { $0.id == id }
+        #else
+            return false
+        #endif
+    }
+
+    @discardableResult
+    func stopIfAlerting(id: UUID) throws -> Bool {
+        guard #available(iOS 26, *) else { return false }
+        #if canImport(AlarmKit)
+            guard try AlarmManager.shared.alarms.contains(where: { $0.id == id && $0.state == .alerting }) else {
+                return false
+            }
+            try AlarmManager.shared.stop(id: id)
+            return true
+        #else
+            return false
+        #endif
+    }
+
+    @discardableResult
+    func stopOrCancel(id: UUID) -> Bool {
+        guard #available(iOS 26, *) else { return true }
+        #if canImport(AlarmKit)
+            do {
+                guard let alarm = try AlarmManager.shared.alarms.first(where: { $0.id == id }) else { return true }
+                if alarm.state == .alerting {
+                    try AlarmManager.shared.stop(id: id)
+                } else {
+                    do {
+                        try AlarmManager.shared.cancel(id: id)
+                    } catch {
+                        try AlarmManager.shared.stop(id: id)
+                    }
+                }
+                return true
+            } catch {
+                return false
+            }
+        #else
+            return true
+        #endif
+    }
+
+    /// Unlike `scheduleAlarm`'s synchronous acceptance, this returns only after the OS accepted the alarm.
     func prearmShortTemp(_ alert: Alert, at deadline: Date) async -> Bool {
         guard #available(iOS 26, *), isAuthorizedAndAvailable, deadline > Date() else { return false }
         #if canImport(AlarmKit)
-            let stopButton = AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "Stop")),
-                textColor: .white, systemImageName: "stop.circle")
+            let id = Self.alarmID(for: alert.identifier)
+            let stopButton = AlarmButton(
+                text: LocalizedStringResource(stringLiteral: String(localized: "Stop")),
+                textColor: .white,
+                systemImageName: "stop.circle"
+            )
             let presentation = AlarmPresentation(alert: AlarmPresentation.Alert(
-                title: LocalizedStringResource(stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title),
-                stopButton: stopButton, secondaryButton: Self.viewButton, secondaryButtonBehavior: .custom))
+                title: LocalizedStringResource(
+                    stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title
+                ),
+                stopButton: stopButton,
+                secondaryButton: Self.viewButton,
+                secondaryButtonBehavior: .custom
+            ))
             let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: .red)
-            let config = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(schedule: .fixed(deadline),
-                attributes: attributes, stopIntent: StopCriticalAlertIntent(identifier: alert.identifier),
-                secondaryIntent: OpenAlertHistoryIntent(occurrence: Self.alarmID(for: alert.identifier).uuidString),
-                sound: .named(alert.sound?.filename ?? "honk.caf"))
+            let config = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
+                schedule: .fixed(deadline),
+                attributes: attributes,
+                stopIntent: StopCriticalAlertIntent(identifier: alert.identifier),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: id.uuidString),
+                sound: .named(alert.sound?.filename ?? "honk.caf")
+            )
             do {
-                _ = try await AlarmManager.shared.schedule(id: Self.alarmID(for: alert.identifier), configuration: config)
+                _ = try await AlarmManager.shared.schedule(id: id, configuration: config)
+                occurrenceMap.record(alarmID: id, occurrence: id)
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "scheduled")
-                let id = Self.alarmID(for: alert.identifier)
-                HiroAlertJournal.shared.issue(JournalAlert(id: id, source: alert.identifier.managerIdentifier,
-                    kind: alert.identifier.alertIdentifier, title: alert.backgroundContent.title,
-                    body: alert.backgroundContent.body, issuedAt: Date(), scheduledFor: deadline))
+                HiroAlertJournal.shared.issue(JournalAlert(
+                    id: id,
+                    source: alert.identifier.managerIdentifier,
+                    kind: alert.identifier.alertIdentifier,
+                    title: alert.backgroundContent.title,
+                    body: alert.backgroundContent.body,
+                    issuedAt: Date(),
+                    scheduledFor: deadline
+                ))
                 HiroAlertJournal.shared.systemScheduled(id: id)
                 armBurstStop(alert, fireDate: deadline)
                 return true
@@ -69,25 +226,7 @@ final class CriticalAlertAlarmScheduler {
             return false
         #endif
     }
-    private var observations: Task<Void, Never>?
-    init() {
-        #if canImport(AlarmKit)
-            if #available(iOS 26, *) {
-                observations = Task {
-                    for await alarms in AlarmManager.shared.alarmUpdates {
-                        guard !Task.isCancelled else { return }
-                        let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
-                        HiroSystemAlarmObservation.observe(alertingIDs: ids)
-                        if let id = HiroDataAlarm.currentID, ids.contains(id) { HiroDataAlarm.observed(id) }
-                    }
-                }
-            }
-        #endif
-    }
-    deinit { observations?.cancel() }
 
-    private var pendingSchedules: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
-    private var burstStops: [UUID: Task<Void, Never>] = [:]
     /// The AlarmKit alarm ID for an alert, derived from the alert identifier so
     /// a relaunched app can still stop an alarm scheduled by an earlier process.
     nonisolated static func alarmID(for identifier: Alert.Identifier) -> UUID {
@@ -100,8 +239,6 @@ final class CriticalAlertAlarmScheduler {
         ))
     }
 
-    /// True only if AlarmKit is available (iOS 26+) AND the user authorized it.
-    /// When false, callers should use the `CriticalAlertAudioPlayer` fallback.
     var isAuthorizedAndAvailable: Bool {
         guard #available(iOS 26, *) else { return false }
         #if canImport(AlarmKit)
@@ -111,8 +248,6 @@ final class CriticalAlertAlarmScheduler {
         #endif
     }
 
-    /// Request AlarmKit authorization if it hasn't been decided yet. No-op
-    /// below iOS 26 or once already granted/denied.
     static func requestAuthorization() async {
         guard #available(iOS 26, *) else { return }
         #if canImport(AlarmKit)
@@ -125,17 +260,16 @@ final class CriticalAlertAlarmScheduler {
         #endif
     }
 
-    /// AlarmKit fixed alarms ring at a future wall-clock moment; a now/past
-    /// date schedules silently and never fires, so nudge it a couple seconds ahead.
+    /// AlarmKit fixed alarms ring at a future wall-clock moment; nudge immediate fires ahead briefly.
     private static let immediateFireDelay: TimeInterval = 2
 
-    /// Schedule the alert at its fixed deadline, or immediately if none is supplied.
-    /// Returns true if AlarmKit will handle it, so the caller skips the audio
-    /// fallback. `onScheduleFailure` runs if the async schedule throws, so the
-    /// caller can still play the fallback rather than leaving the alert silent.
-    @discardableResult func scheduleAlarm(for alert: Alert, at deadline: Date? = nil,
-                                         onScheduled: @escaping () -> Void = {},
-                                         onScheduleFailure: @escaping () -> Void) -> Bool {
+    @discardableResult
+    func scheduleAlarm(
+        for alert: Alert,
+        at deadline: Date? = nil,
+        onScheduled: @escaping () -> Void = {},
+        onScheduleFailure: @escaping () -> Void
+    ) -> Bool {
         guard #available(iOS 26, *), isAuthorizedAndAvailable else { return false }
         #if canImport(AlarmKit)
             let id = Self.alarmID(for: alert.identifier)
@@ -149,33 +283,33 @@ final class CriticalAlertAlarmScheduler {
             )
             let presentation = AlarmPresentation(
                 alert: AlarmPresentation.Alert(
-                    title: LocalizedStringResource(stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title),
-                    stopButton: stopButton, secondaryButton: Self.viewButton, secondaryButtonBehavior: .custom
+                    title: LocalizedStringResource(
+                        stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title
+                    ),
+                    stopButton: stopButton,
+                    secondaryButton: Self.viewButton,
+                    secondaryButtonBehavior: .custom
                 )
             )
-            let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: TrioPrivacyAlert.kind(alert, enabled: true)?.color.swiftUIColor ?? .red)
-
-            // Alert-only (no countdownDuration) so no Widget Extension / Live
-            // Activity is required. `AlertSound.named` resolves the same way
-            // `UNNotificationSoundName` does — main bundle root or
-            // Library/Sounds — which is where Trio's tones now live.
-            let sound: AlertConfiguration.AlertSound = alert.sound?.filename
-                .map { .named($0) } ?? .default
+            let attributes = AlarmAttributes<EmptyAlarmMetadata>(
+                presentation: presentation,
+                tintColor: TrioPrivacyAlert.kind(alert, enabled: true)?.color.swiftUIColor ?? .red
+            )
+            let sound: AlertConfiguration.AlertSound = alert.sound?.filename.map { .named($0) } ?? .default
             let fireDate = deadline ?? Date().addingTimeInterval(Self.immediateFireDelay)
+            let occurrenceString = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
+            let occurrenceUUID = occurrenceString.flatMap(UUID.init(uuidString:))
             let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
                 schedule: .fixed(fireDate),
                 attributes: attributes,
-                stopIntent: StopCriticalAlertIntent(identifier: alert.identifier,
-                    occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String),
-                secondaryIntent: OpenAlertHistoryIntent(occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String),
+                stopIntent: StopCriticalAlertIntent(identifier: alert.identifier, occurrence: occurrenceString),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: occurrenceString),
                 sound: sound
             )
 
             let identifier = alert.identifier
             let token = UUID()
             let operation = Task {
-                // An earlier schedule can finish after cancellation. Wait for
-                // its cleanup before reusing this alert's stable system ID.
                 await previous?.value
                 defer { if pendingSchedules[id]?.token == token { pendingSchedules[id] = nil } }
                 guard !Task.isCancelled else { return }
@@ -186,6 +320,7 @@ final class CriticalAlertAlarmScheduler {
                         cancelSystemAlarm(for: identifier)
                         return
                     }
+                    occurrenceMap.record(alarmID: id, occurrence: occurrenceUUID)
                     DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "scheduled")
                     info(.alerts, "AlarmKit alarm scheduled for \(identifier.value)")
                     onScheduled()
@@ -210,62 +345,82 @@ final class CriticalAlertAlarmScheduler {
 
     #if canImport(AlarmKit)
         @available(iOS 26, *) static var viewButton: AlarmButton {
-            AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "Stop and view")), textColor: .white, systemImageName: "list.bullet")
+            AlarmButton(
+                text: LocalizedStringResource(stringLiteral: String(localized: "Stop and view")),
+                textColor: .white,
+                systemImageName: "list.bullet"
+            )
         }
     #endif
 
-    @available(iOS 26, *) private func armBurstStop(_ alert: Alert, fireDate: Date) {
+    @available(iOS 26, *)
+    private func armBurstStop(_ alert: Alert, fireDate: Date) {
         let identifier = alert.identifier
-        guard let duration = HiroAlarmControls.shared.ringDuration(manager: identifier.managerIdentifier,
-            identifier: identifier.alertIdentifier) else { return }
+        guard let duration = HiroAlarmControls.shared.ringDuration(
+            manager: identifier.managerIdentifier,
+            identifier: identifier.alertIdentifier
+        ) else { return }
         let id = Self.alarmID(for: identifier)
-        burstStops.removeValue(forKey: id)?.cancel()
-        burstStops[id] = Task {
+        let token = UUID()
+        let task = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + duration))) }
             catch { return }
-            stopIfAlerting(id: id, identifier: identifier)
-            burstStops[id] = nil
+            guard let self, !Task.isCancelled, self.burstStops.isCurrent(id: id, token: token) else { return }
+            self.stopIfAlerting(id: id, identifier: identifier)
+            self.burstStops.clear(id: id, token: token)
         }
+        burstStops.register(id: id, token: token, task: task)
     }
 
-    @available(iOS 26, *) private func stopIfAlerting(id: UUID, identifier: Alert.Identifier) {
+    @available(iOS 26, *)
+    private func stopIfAlerting(id: UUID, identifier: Alert.Identifier) {
         #if canImport(AlarmKit)
-            guard let alarm = try? AlarmManager.shared.alarms.first(where: { $0.id == id }),
-                  alarm.state == .alerting
-            else { return }
             do {
-                try AlarmManager.shared.stop(id: id)
-                HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier, now: Date())
+                guard try stopIfAlerting(id: id) else { return }
+                HiroAlarmControls.shared.pause(
+                    manager: identifier.managerIdentifier,
+                    identifier: identifier.alertIdentifier,
+                    now: Date()
+                )
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "stopped")
+                debug(.alerts, "AlarmKit alarm for \(identifier.value) stopped after its burst")
             } catch {
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "failed")
             }
-            debug(.alerts, "AlarmKit alarm for \(identifier.value) stopped after its burst")
         #endif
     }
 
-    /// Cancel/stop the AlarmKit alarm scheduled for the given alert, if any.
-    @discardableResult func cancelAlarm(for identifier: Alert.Identifier) -> Bool {
+    @discardableResult
+    func cancelAlarm(for identifier: Alert.Identifier) -> Bool {
         let id = Self.alarmID(for: identifier)
         pendingSchedules[id]?.task.cancel()
-        burstStops.removeValue(forKey: id)?.cancel()
+        burstStops.cancel(id: id)
         return cancelSystemAlarm(for: identifier)
     }
 
-    @discardableResult private func cancelSystemAlarm(for identifier: Alert.Identifier) -> Bool {
+    @discardableResult
+    private func cancelSystemAlarm(for identifier: Alert.Identifier) -> Bool {
         guard #available(iOS 26, *) else { return true }
         #if canImport(AlarmKit)
             let id = Self.alarmID(for: identifier)
             do {
-                guard let alarm = try AlarmManager.shared.alarms.first(where: { $0.id == id }) else { return true }
-                // stop() ends a ringing alarm; cancel() removes a scheduled one
-                if alarm.state == .alerting {
-                    try AlarmManager.shared.stop(id: id)
-                } else {
-                    try AlarmManager.shared.cancel(id: id)
+                guard try alarmExists(id: id) else {
+                    _ = occurrenceMap.take(alarmID: id)
+                    return true
                 }
-                HiroAlertJournal.shared.resolve(id: id)
-            debug(.alerts, "AlarmKit alarm cancelled for \(identifier.value)")
+                guard stopOrCancel(id: id) else {
+                    DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "failed")
+                    return false
+                }
+                let trackedOccurrence = occurrenceMap.take(alarmID: id)
+                if let trackedOccurrence {
+                    HiroAlertJournal.shared.resolve(id: trackedOccurrence)
+                } else if Self.isProtectedShortTemp(identifier) {
+                    HiroAlertJournal.shared.resolve(id: id)
+                } else {
+                    HiroAlertJournal.shared.resolve(source: identifier.managerIdentifier, kind: identifier.alertIdentifier)
+                }
+                debug(.alerts, "AlarmKit alarm cancelled for \(identifier.value)")
                 DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "cancelled")
                 return true
             } catch let cancelError {
@@ -279,12 +434,6 @@ final class CriticalAlertAlarmScheduler {
     }
 }
 
-/// Hands the AlarmKit Stop button's tap back to the alert manager so the
-/// corresponding Trio alert is acknowledged, not just silenced. The intent is
-/// reconstructed by the system and has no reference to the live manager, so it
-/// routes through this shared bridge. Taps that arrive before the manager
-/// registers (e.g. the app was relaunched to run the intent) are queued and
-/// flushed once it does.
 @MainActor final class CriticalAlertAcknowledgementBridge {
     static let shared = CriticalAlertAcknowledgementBridge()
     private init() {}
@@ -310,15 +459,10 @@ final class CriticalAlertAlarmScheduler {
 }
 
 #if canImport(AlarmKit)
-    /// Trio critical-alert alarms are alert-only (no countdown / custom Live
-    /// Activity), so this carries nothing.
     @available(iOS 26, *) struct EmptyAlarmMetadata: AlarmMetadata {
         init() {}
     }
 
-    /// Runs in the app process when the user taps Stop on an AlarmKit critical
-    /// alarm. Carries the alert identifier as parameters so the system can
-    /// reconstruct it.
     @available(iOS 26, *) struct StopCriticalAlertIntent: LiveActivityIntent {
         static var title: LocalizedStringResource = "Stop Trio Alarm"
         static var isDiscoverable: Bool = false
@@ -357,7 +501,8 @@ final class CriticalAlertAlarmScheduler {
 /// belongs in history. Persist the current token for a cold-launch Stop.
 @MainActor enum HiroDataAlarm {
     private static let key = "hiro.dataAlarm.plan"
-    private static var burst: Task<Void, Never>?
+    private static var burst: (token: UUID, task: Task<Void, Never>)?
+
     static var currentID: UUID? {
         (UserDefaults.standard.dictionary(forKey: key)?["id"] as? String).flatMap(UUID.init(uuidString:))
     }
@@ -376,37 +521,42 @@ final class CriticalAlertAlarmScheduler {
     }
 
     private static func clear() {
-        burst?.cancel()
+        burst?.task.cancel()
         burst = nil
         UserDefaults.standard.removeObject(forKey: key)
     }
 
-    // Called serially by BackgroundKeepAlive's reminder writer, including recovery,
-    // warmup, privacy changes, snooze and disabling monitoring.
     static func replace(_ deadline: Date?, _ fire: Date?, _ title: String) async -> Bool {
         #if canImport(AlarmKit)
         guard #available(iOS 26, *) else { return false }
         let manager = AlarmManager.shared
         do {
             if let id = currentID {
-                if let old = try manager.alarms.first(where: { $0.id == id }) {
-                    if old.state == .alerting { try manager.stop(id: id) }
-                    else { try manager.cancel(id: id) }
-                }
+                guard CriticalAlertAlarmScheduler.shared.stopOrCancel(id: id) else { return false }
                 clear()
             }
             guard let deadline, let fire, manager.authorizationState == .authorized else { return false }
             let date = max(fire, Date().addingTimeInterval(2))
             let id = UUID()
-            let stop = AlarmButton(text: LocalizedStringResource(stringLiteral: String(localized: "Stop")),
-                                   textColor: .white, systemImageName: "stop.circle")
+            let stop = AlarmButton(
+                text: LocalizedStringResource(stringLiteral: String(localized: "Stop")),
+                textColor: .white,
+                systemImageName: "stop.circle"
+            )
             let presentation = AlarmPresentation(alert: AlarmPresentation.Alert(
-                title: LocalizedStringResource(stringLiteral: title), stopButton: stop,
-                secondaryButton: CriticalAlertAlarmScheduler.viewButton, secondaryButtonBehavior: .custom))
+                title: LocalizedStringResource(stringLiteral: title),
+                stopButton: stop,
+                secondaryButton: CriticalAlertAlarmScheduler.viewButton,
+                secondaryButtonBehavior: .custom
+            ))
             let attributes = AlarmAttributes<EmptyAlarmMetadata>(presentation: presentation, tintColor: .red)
             let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
-                schedule: .fixed(date), attributes: attributes, stopIntent: StopDataAlarmIntent(id: id),
-                secondaryIntent: OpenAlertHistoryIntent(occurrence: id.uuidString), sound: .default)
+                schedule: .fixed(date),
+                attributes: attributes,
+                stopIntent: StopDataAlarmIntent(id: id),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: id.uuidString),
+                sound: .default
+            )
             UserDefaults.standard.set(["id": id.uuidString, "deadline": deadline], forKey: key)
             do {
                 _ = try await manager.schedule(id: id, configuration: configuration)
@@ -415,14 +565,16 @@ final class CriticalAlertAlarmScheduler {
                 throw error
             }
             if let duration = HiroAlarmControls.shared.ringDuration(manager: "hiro", identifier: "background-keep-alive-stall") {
-                burst = Task {
+                let token = UUID()
+                let task = Task {
                     do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow + duration))) }
                     catch { return }
-                    guard currentID == id,
-                          (try? manager.alarms.contains { $0.id == id && $0.state == .alerting }) == true else { return }
+                    guard burst?.token == token, currentID == id,
+                          (try? CriticalAlertAlarmScheduler.shared.stopIfAlerting(id: id)) == true else { return }
                     observed(id)
-                    try? manager.stop(id: id)
+                    burst = nil
                 }
+                burst = (token, task)
             }
             return true
         } catch {

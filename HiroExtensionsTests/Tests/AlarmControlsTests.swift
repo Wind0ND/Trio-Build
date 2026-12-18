@@ -49,6 +49,9 @@ import Testing
         #expect(HiroAlarmControls.family(manager: "trio.aps",identifier: "notLooping") == .loop)
         #expect(HiroAlarmControls.family(manager: "AiDEX",identifier: "sensorFailure") == .cgm)
         #expect(HiroAlarmControls.family(manager: "hiro",identifier: "background-keep-alive-stall") == .data)
+        #expect(HiroAlarmControls.family(manager: "CustomPlugin", identifier: "log.g6.note") == .other)
+        #expect(HiroAlarmControls.family(manager: "trio.aps", identifier: "deliveryUncertain") == .pumpDelivery)
+        #expect(HiroAlarmControls.family(manager: "trio.aps", identifier: "reservoirEmpty") == .pumpState)
     }
     @Test("timed and sustained overrides are isolated from another alarm family") func overrides() {
         fixture { controls,defaults in

@@ -1,5 +1,6 @@
 import CoreData
 import Foundation
+import HiroCore
 import LoopKit
 import PrivacyKit
 
@@ -78,28 +79,26 @@ enum HiroMealAlarmActions {
     }
 
     static func openRingingAlarm() async {
-        #if canImport(AlarmKit)
-        guard #available(iOS 26, *), let alarms = try? AlarmManager.shared.alarms else { return }
-        let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
-        guard ids.count == 1, let id = ids.first else { return }
+        guard let ids = CriticalAlertAlarmScheduler.shared.alertingAlarmIDs(),
+              ids.count == 1, let id = ids.first else { return }
         if id == HiroDataAlarm.currentID {
             await open(occurrence: id)
         } else if let occurrence = ringingOccurrence(ids: ids, records: HiroAlertJournal.shared.recent()) {
             await open(occurrence: occurrence)
         }
-        #endif
     }
 
     static func open(occurrence: UUID?, presentedIdentifier: Alert.Identifier? = nil) async {
-        #if canImport(AlarmKit)
-        if #available(iOS 26, *), let id = occurrence, id == HiroDataAlarm.currentID {
-            guard (try? AlarmManager.shared.alarms.contains { $0.id == id && $0.state == .alerting }) == true else { return }
-            do { try AlarmManager.shared.stop(id: id) }
-            catch { warning(.alerts, "Stopping the data alarm failed", error: error); return }
+        if let id = occurrence, id == HiroDataAlarm.currentID {
+            do {
+                guard try CriticalAlertAlarmScheduler.shared.stopIfAlerting(id: id) else { return }
+            } catch {
+                warning(.alerts, "Stopping the data alarm failed", error: error)
+                return
+            }
             HiroAlertHistoryNavigation.shared.request(occurrence: HiroDataAlarm.observed(id, stopped: true))
             return
         }
-        #endif
         await open(occurrence: occurrence, navigation: .shared) { await stop($0, presentedIdentifier: presentedIdentifier) }
     }
 
@@ -122,13 +121,11 @@ enum HiroMealAlarmActions {
         let record = activeRecord(occurrence, in: HiroAlertJournal.shared.recent())
         let recordedIdentifier = record.map { Alert.Identifier(managerIdentifier: $0.source, alertIdentifier: $0.kind) }
         guard let identifier = recordedIdentifier ?? presentedIdentifier else { return }
-        #if canImport(AlarmKit)
-        if #available(iOS 26, *), record?.systemScheduledAt != nil {
+        if record?.systemScheduledAt != nil {
             let directMeal = identifier == .mealTimeReminderEat
             let id = directMeal ? occurrence : CriticalAlertAlarmScheduler.alarmID(for: identifier)
             do {
-                guard try AlarmManager.shared.alarms.contains(where: { $0.id == id && $0.state == .alerting }) else { return }
-                try AlarmManager.shared.stop(id: id)
+                guard try CriticalAlertAlarmScheduler.shared.stopIfAlerting(id: id) else { return }
             } catch {
                 warning(.alerts, "Stopping the alarm opened from its banner failed", error: error)
                 return
@@ -145,7 +142,6 @@ enum HiroMealAlarmActions {
                 return
             }
         }
-        #endif
         let manager = TrioApp.resolver.resolve(TrioAlertManager.self) as? BaseTrioAlertManager
         manager?.stopFromHiroBanner(identifier: identifier, occurrence: occurrence, issuedAt: record?.issuedAt)
     }

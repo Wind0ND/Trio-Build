@@ -18,9 +18,9 @@
 | 低血糖与紧急低血糖停止按钮的共享暂停 | HiroExtensions/LowGlucoseAlarmPolicy.swift | 血糖闹钟 / 闹钟设置 | GlucoseAlertCoordinator、TrioAlertManager、AlarmKit/音频、通知动作；高血糖沿用已有设置 |
 | 隐私展示、查看锁、波形/参考线/配色 | PrivacyKit/Sources/PrivacyAppKit、PrivacyKit/Sources/PrivacyKit | 隐私保护 | 主页面、通知、实时活动和Widget读取独立偏好/渲染组件 |
 | 后台保护、按已确认的预热窗口推迟数据中断提醒、音频保活 | BackgroundKeepAliveKit | 后台保护 | CGMWarmup 共用首页的设备时钟。只推迟中断通知与记录，保留后台恢复和真实采样时间。 |
-| 24小时警报记录、occurrence与通知导航 | PrivacyKit/Sources/PrivacyKit/AlertJournal*、HiroExtensions/AlertJournal*、AlertHistoryNavigation.swift、NotificationResponseHandoff.swift | 警报记录 | 发出/触发/停止/撤销/确认时保留原始证据 |
+| 24小时警报记录、occurrence与通知导航 | HiroCore/Sources/HiroCore/HiroAlertJournal*、HiroExtensions/AlertJournal*、AlertHistoryNavigation.swift、NotificationResponseHandoff.swift | 警报记录 | WAL SQLite异步存储与内存快照读，发出/触发/停止/撤销/确认时保留原始证据 |
 | 闭环超时提醒与手动状态恢复窗口 | HiroExtensions/LoopTimeoutReminderPreferences.swift | 闭环超时提醒 | APS结果、手动状态和恢复流程 |
-| 仅基础率闭环、模拟脉冲执行与配套段 | MedtrumLifecycleKit、MedtrumKit、HiroExtensions/BasalOnlyDosingMode.swift、BasalPulseAlarms.swift | 输注扩展 / 胰岛素泵 | DosingMode、APS及泵设置；沿用上游SMB决策 |
+| 仅基础率闭环、模拟脉冲执行与配套段 | MedtrumLifecycleKit、MedtrumKit、HiroExtensions/BasalOnlyDosingMode.swift、BasalPulseAlarms.swift（纯事件驱动） | 输注扩展 / 胰岛素泵 | DosingMode、APS及泵设置；沿用上游SMB决策；统一走CriticalAlertAlarmScheduler.shared |
 | 泵120小时切换、128小时上限、防时间回退 | MedtrumLifecycleKit/MedtrumExtendedLifePolicy.swift、MedtrumKit | 输注扩展 / 胰岛素泵 | 有效模式解析及显示；保留硬件限制 |
 | 脉冲历史来源及颜色 | MedtrumLifecycleKit/MedtrumBasalPulseHistory.swift | 输注扩展；历史为结果显示 | 泵事件存储、历史视图；不推测旧数据来源 |
 | 欧态接入、连接恢复、激活及历史 | OttaiKit | CGM扩展 | CGM目录及原生PluginSource/FetchGlucoseManager |

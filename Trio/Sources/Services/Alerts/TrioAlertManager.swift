@@ -1,8 +1,9 @@
 import BackgroundKeepAliveKit
 import Combine
 import Foundation
-import PrivacyKit
+import HiroCore
 import LoopKit
+import PrivacyKit
 import Swinject
 import UIKit
 import UserNotifications
@@ -75,7 +76,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     @MainActor private var criticalAudioState = HiroLowGlucoseAudioRecovery()
     /// Preferred audible channel on iOS 26+. Falls back to `criticalAudioPlayer`
     /// when AlarmKit is unavailable or the user hasn't authorized it.
-    @MainActor private var alarmScheduler: CriticalAlertAlarmScheduler?
+    @MainActor private var alarmScheduler: CriticalAlertAlarmScheduler { .shared }
     @MainActor private var delayedAlarmOccurrences: [Alert.Identifier: String] = [:]
 
     let modalScheduler: TrioModalAlertScheduler
@@ -84,7 +85,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     private let queue = DispatchQueue(label: "BaseTrioAlertManager.queue")
     // Retraction and replacement use the same identifier. Keep occurrence
     // validation and its acknowledgement together across producer queues.
-    private let occurrenceLock = NSRecursiveLock()
+    private let stateLock = NSLock()
     private var responders: [String: WeakRef] = [:]
     private var soundVendors: [String: WeakRef] = [:]
     private var liveAlerts: [Alert.Identifier: Alert] = [:]
@@ -116,7 +117,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         // bridge. Register here; taps queued before this point are flushed.
         Task { @MainActor [weak self] in
             // Start observing system alarms, including ones scheduled before launch.
-            if let self, self.alarmScheduler == nil { self.alarmScheduler = CriticalAlertAlarmScheduler() }
+            _ = CriticalAlertAlarmScheduler.shared
             CriticalAlertAcknowledgementBridge.shared.setHandler { identifier, occurrence in
                 self?.handleAlarmStop(identifier: identifier, occurrence: occurrence)
             }
@@ -187,75 +188,70 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
             guard self.isCurrentOccurrence(alert) else { return }
             // Provider-owned repeating plans retain their OS repeat/timer contract.
             if case .repeating = alert.trigger {
-                if self.alarmScheduler == nil { self.alarmScheduler = CriticalAlertAlarmScheduler() }
-                let accepted = self.alarmScheduler?.scheduleAlarm(for: alert, onScheduleFailure: { [weak self] in
+                let accepted = self.alarmScheduler.scheduleAlarm(for: alert, onScheduleFailure: { [weak self] in
                     guard let self, self.isCurrentOccurrence(alert) else { return }
                     self.playAudioFallback(soundNamed: soundName, for: alert)
-                }) ?? false
+                })
                 if !accepted { self.playAudioFallback(soundNamed: soundName, for: alert) }
                 return
             }
             if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
                self.delayedAlarmOccurrences[alert.identifier] == occurrence { return }
-            if self.alarmScheduler == nil { self.alarmScheduler = CriticalAlertAlarmScheduler() }
             HiroAlarmHandoff.start(schedule: { success, failure in
-                let accepted = self.alarmScheduler?.scheduleAlarm(for: alert, onScheduled: success,
-                    onScheduleFailure: failure) ?? false
+                let accepted = self.alarmScheduler.scheduleAlarm(for: alert, onScheduled: success,
+                    onScheduleFailure: failure)
                 if accepted, let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String {
                     self.delayedAlarmOccurrences[alert.identifier] = occurrence
                 }
                 return accepted
             }, isCurrent: { self.isCurrentOccurrence(alert) }, confirmed: {
-                self.occurrenceLock.perform {
-                    guard self.isCurrentOccurrence(alert) else { return }
-                    if let raw = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
-                       let id = UUID(uuidString: raw) { HiroAlertJournal.shared.systemScheduled(id: id) }
-                    self.modalScheduler.unschedule(identifier: alert.identifier)
-                    self.userNotificationScheduler.unschedule(identifier: alert.identifier)
-                }
+                let shouldClear = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
+                guard shouldClear else { return }
+                if let raw = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
+                   let id = UUID(uuidString: raw) { HiroAlertJournal.shared.systemScheduled(id: id) }
+                self.modalScheduler.unschedule(identifier: alert.identifier)
+                self.userNotificationScheduler.unschedule(identifier: alert.identifier)
             }, fallback: {
-                self.occurrenceLock.perform {
-                    guard self.isCurrentOccurrence(alert) else { return }
-                    self.delayedAlarmOccurrences.removeValue(forKey: alert.identifier)
-                    if !presentationAlreadyScheduled {
-                        self.modalScheduler.schedule(alert)
-                        self.userNotificationScheduler.schedule(alert, soundURL: self.soundLoader.url(for: alert))
-                    }
-                    self.playAudioFallback(soundNamed: soundName, for: alert)
+                let shouldFallback = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
+                guard shouldFallback else { return }
+                self.delayedAlarmOccurrences.removeValue(forKey: alert.identifier)
+                if !presentationAlreadyScheduled {
+                    self.modalScheduler.schedule(alert)
+                    self.userNotificationScheduler.schedule(alert, soundURL: self.soundLoader.url(for: alert))
                 }
+                self.playAudioFallback(soundNamed: soundName, for: alert)
             })
         }
     }
 
     private func isCurrentOccurrence(_ alert: Alert) -> Bool {
+        stateLock.withLock { isCurrentOccurrenceLocked(alert) }
+    }
+
+    private func isCurrentOccurrenceLocked(_ alert: Alert) -> Bool {
         guard let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String else { return false }
-        return occurrenceLock.perform {
-            liveAlerts[alert.identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String == occurrence
-        }
+        return liveAlerts[alert.identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String == occurrence
     }
 
     @MainActor private func armDelayedAlarm(_ alert: Alert, fireDate: Date, occurrence: String, revision: UInt64) {
         guard isCurrentOccurrence(alert), fireDate > Date() else { return }
-        if alarmScheduler == nil { alarmScheduler = CriticalAlertAlarmScheduler() }
         HiroAlarmHandoff.start(schedule: { success, failure in
-            let accepted = self.alarmScheduler?.scheduleAlarm(for: alert, at: fireDate,
-                onScheduled: success, onScheduleFailure: failure) ?? false
+            let accepted = self.alarmScheduler.scheduleAlarm(for: alert, at: fireDate,
+                onScheduled: success, onScheduleFailure: failure)
             if accepted { self.delayedAlarmOccurrences[alert.identifier] = occurrence }
             return accepted
         }, isCurrent: { self.isCurrentOccurrence(alert) }, confirmed: {
-            self.occurrenceLock.perform {
-                guard self.isCurrentOccurrence(alert) else { return }
-                if let id = UUID(uuidString: occurrence) { HiroAlertJournal.shared.systemScheduled(id: id) }
-                self.modalScheduler.unschedule(identifier: alert.identifier)
-                PrivacyNotificationLifecycle.removeBackup(identifier: alert.identifier.value,
-                    revision: revision, center: .current())
-            }
+            let shouldClear = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
+            guard shouldClear else { return }
+            if let id = UUID(uuidString: occurrence) { HiroAlertJournal.shared.systemScheduled(id: id) }
+            self.modalScheduler.unschedule(identifier: alert.identifier)
+            PrivacyNotificationLifecycle.removeBackup(identifier: alert.identifier.value,
+                revision: revision, center: .current())
         }, fallback: {
-            self.occurrenceLock.perform {
-                guard self.isCurrentOccurrence(alert) else { return }
-                self.delayedAlarmOccurrences.removeValue(forKey: alert.identifier)
-                // The audible OS backup and its original deadline remain armed.
-            }
+            let shouldFallback = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
+            guard shouldFallback else { return }
+            self.delayedAlarmOccurrences.removeValue(forKey: alert.identifier)
+            // The audible OS backup and its original deadline remain armed.
         })
     }
 
@@ -288,7 +284,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         guard let interrupted = criticalAudioState.finished(),
               !HiroLowGlucoseAlarmPolicy.shared.isPaused(at: Date()) else { return }
         let identifier = Alert.Identifier(managerIdentifier: interrupted.managerIdentifier, alertIdentifier: interrupted.alertIdentifier)
-        guard let alert = occurrenceLock.perform({ liveAlerts[identifier] }),
+        guard let alert = stateLock.withLock({ liveAlerts[identifier] }),
               HiroLowGlucoseAlarmPolicy.acceptsStop(
                 occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String, current: interrupted.token
               ) else { return }
@@ -298,8 +294,8 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     // MARK: - Issue / Retract
 
     func issueAlert(_ original: Alert) {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
+        stateLock.lock()
+        defer { stateLock.unlock() }
         let now = Date()
         if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: original.identifier.managerIdentifier,
                                                  alertIdentifier: original.identifier.alertIdentifier),
@@ -452,51 +448,62 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     private func confirmationSchedulingFailed(_ original: Alert) {
-        occurrenceLock.lock(); defer { occurrenceLock.unlock() }
-        guard original.identifier == HiroPumpDeliveryConfirmation.identifier, isCurrentOccurrence(original),
-              let pump = original.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String else { return }
-        do { try HiroDeliveryConfirmationWindow.shared.endWaiting(pump: pump, now: Date()) }
-        catch { warning(.alerts, "Could not persist immediate delivery alert deadline", error: error) }
-        let immediate = HiroPumpDeliveryConfirmation.replacingTrigger(original, deadline: Date(), now: Date())
-        liveAlerts[immediate.identifier] = immediate
-        modalScheduler.unschedule(identifier: immediate.identifier)
-        if !immediate.hiroUsesAlarm {
-            modalScheduler.schedule(immediate)
-            userNotificationScheduler.schedule(immediate, soundURL: soundLoader.url(for: immediate))
+        let immediate: Alert? = stateLock.withLock {
+            guard original.identifier == HiroPumpDeliveryConfirmation.identifier,
+                  isCurrentOccurrenceLocked(original),
+                  let pump = original.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String else { return nil }
+            do { try HiroDeliveryConfirmationWindow.shared.endWaiting(pump: pump, now: Date()) }
+            catch { warning(.alerts, "Could not persist immediate delivery alert deadline", error: error) }
+            let alert = HiroPumpDeliveryConfirmation.replacingTrigger(original, deadline: Date(), now: Date())
+            liveAlerts[alert.identifier] = alert
+            modalScheduler.unschedule(identifier: alert.identifier)
+            if !alert.hiroUsesAlarm {
+                modalScheduler.schedule(alert)
+                userNotificationScheduler.schedule(alert, soundURL: soundLoader.url(for: alert))
+            }
+            return alert
         }
+        guard let immediate else { return }
         warning(.alerts, "OS confirmation notification failed; delivery uncertainty alerting immediately")
         playCriticalAudioFallbackIfNeeded(immediate)
     }
 
     func resolveDeliveryConfirmation(pump: String, confirmedAt: Date, deliveryIsUncertain: Bool) {
-        occurrenceLock.lock(); defer { occurrenceLock.unlock() }
-        do {
-            guard try HiroDeliveryConfirmationWindow.shared.resolve(pump: pump, confirmedAt: confirmedAt,
-                deliveryIsUncertain: deliveryIsUncertain) else { return }
-            info(.alerts, "Fresh pump delivery confirmation received; retracting uncertainty alert")
-            retractAlert(identifier: HiroPumpDeliveryConfirmation.identifier)
+        let resolved: Bool = stateLock.withLock {
+            do {
+                guard try HiroDeliveryConfirmationWindow.shared.resolve(pump: pump, confirmedAt: confirmedAt,
+                    deliveryIsUncertain: deliveryIsUncertain) else { return false }
+                info(.alerts, "Fresh pump delivery confirmation received; retracting uncertainty alert")
+                retractAlertLocked(identifier: HiroPumpDeliveryConfirmation.identifier)
+                return true
+            } catch {
+                warning(.alerts, "Could not resolve persisted delivery confirmation window", error: error)
+                return false
+            }
+        }
+        if resolved {
             Foundation.NotificationCenter.default.post(name: HiroPumpDeliveryConfirmation.resolvedNotification, object: nil)
-        } catch {
-            warning(.alerts, "Could not resolve persisted delivery confirmation window", error: error)
         }
     }
 
     func retractAlert(identifier: Alert.Identifier) {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
+        stateLock.withLock {
+            retractAlertLocked(identifier: identifier)
+        }
+    }
+
+    private func retractAlertLocked(identifier: Alert.Identifier) {
         HiroAlertJournal.shared.resolve(source: identifier.managerIdentifier, kind: identifier.alertIdentifier)
         liveAlerts.removeValue(forKey: identifier)
         modalScheduler.unschedule(identifier: identifier)
         userNotificationScheduler.unschedule(identifier: identifier)
         throttler.reset(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
         Task { @MainActor in
-            self.occurrenceLock.perform {
-                // A late retraction must not stop a replacement occurrence.
-                guard self.liveAlerts[identifier] == nil else { return }
-                self.stopCriticalAudio(for: identifier)
-                self.delayedAlarmOccurrences.removeValue(forKey: identifier)
-                self.alarmScheduler?.cancelAlarm(for: identifier)
-            }
+            let cleared = self.stateLock.withLock { self.liveAlerts[identifier] == nil }
+            guard cleared else { return }
+            self.stopCriticalAudio(for: identifier)
+            self.delayedAlarmOccurrences.removeValue(forKey: identifier)
+            self.alarmScheduler.cancelAlarm(for: identifier)
         }
         alertHistoryStorage.removeAlert(managerIdentifier: identifier.managerIdentifier, identifier: identifier.alertIdentifier)
     }
@@ -506,8 +513,8 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     /// termination at OS level), the throttler (a genuine producer re-issue
     /// must still deliver fully), and critical audio.
     func replayUnacknowledgedAlerts() {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
+        stateLock.lock()
+        defer { stateLock.unlock() }
         let now = Date()
         let entries = AlertColdStartReplay.newestPerIdentifier(
             alertHistoryStorage.unacknowledgedAlertsWithinLast24Hours()
@@ -515,10 +522,6 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         let muted = muter.shouldMute(at: now)
         for entry in entries {
             let identifier = Alert.Identifier(managerIdentifier: entry.managerIdentifier, alertIdentifier: entry.alertIdentifier)
-            if identifier.managerIdentifier == "hiro.mealRise", identifier.alertIdentifier == "glucose.mealRise.primary" {
-                retractAlert(identifier: identifier)
-                continue
-            }
             guard HiroLoopReminderPreferences.shared.allows(identifier) else {
                 alertHistoryStorage.acknowledgeAlert(entry.issuedDate, nil)
                 continue
@@ -560,8 +563,12 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     private func acknowledge(identifier: Alert.Identifier, pauseUntil: Date?, bannerOccurrence: UUID? = nil) {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
+        stateLock.withLock {
+            acknowledgeLocked(identifier: identifier, pauseUntil: pauseUntil, bannerOccurrence: bannerOccurrence)
+        }
+    }
+
+    private func acknowledgeLocked(identifier: Alert.Identifier, pauseUntil: Date?, bannerOccurrence: UUID?) {
         if bannerOccurrence == nil, HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
                                                  alertIdentifier: identifier.alertIdentifier),
            let type = GlucoseAlertType(slug: identifier.alertIdentifier) {
@@ -592,9 +599,9 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         userNotificationScheduler.unschedule(identifier: identifier)
         if bannerOccurrence == nil {
             Task { @MainActor in
-                stopCriticalAudio(for: identifier)
-                delayedAlarmOccurrences.removeValue(forKey: identifier)
-                alarmScheduler?.cancelAlarm(for: identifier)
+                self.stopCriticalAudio(for: identifier)
+                self.delayedAlarmOccurrences.removeValue(forKey: identifier)
+                self.alarmScheduler.cancelAlarm(for: identifier)
             }
         }
         // All matching entries — replay + a genuine re-issue can coexist.
@@ -607,35 +614,42 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     @MainActor func stopFromHiroBanner(identifier: Alert.Identifier, occurrence: UUID, issuedAt: Date?) {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
-        let live = liveAlerts[identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
-        let current = live.flatMap(UUID.init(uuidString:)) ??
-            Self.latestOpenOccurrence(for: identifier, in: HiroAlertJournal.shared.recent())
-        guard current == occurrence else { return }
+        let shouldStop: Bool = stateLock.withLock {
+            let live = liveAlerts[identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
+            let current = live.flatMap(UUID.init(uuidString:)) ??
+                Self.latestOpenOccurrence(for: identifier, in: HiroAlertJournal.shared.recent())
+            guard current == occurrence else { return false }
 
-        let now = Date()
-        HiroAlarmControls.shared.pause(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier,
-            now: now, preservingStopAfter: issuedAt)
+            HiroAlarmControls.shared.pause(
+                manager: identifier.managerIdentifier,
+                identifier: identifier.alertIdentifier,
+                now: Date(),
+                preservingStopAfter: issuedAt
+            )
+            acknowledgeLocked(identifier: identifier, pauseUntil: nil, bannerOccurrence: occurrence)
+            return true
+        }
+        guard shouldStop else { return }
         stopCriticalAudio(for: identifier)
         delayedAlarmOccurrences.removeValue(forKey: identifier)
-        alarmScheduler?.cancelAlarm(for: identifier)
-        acknowledge(identifier: identifier, pauseUntil: nil, bannerOccurrence: occurrence)
+        alarmScheduler.cancelAlarm(for: identifier)
     }
 
     @MainActor private func handleAlarmStop(identifier: Alert.Identifier, occurrence: String?) {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
-        if occurrence != nil || HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
-                                                 alertIdentifier: identifier.alertIdentifier) {
-            let live = (liveAlerts[identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String)
-                .flatMap(UUID.init(uuidString:))
-            let current = live ?? Self.latestOpenOccurrence(for: identifier, in: HiroAlertJournal.shared.recent())
-            guard HiroLowGlucoseAlarmPolicy.acceptsStop(occurrence: occurrence, current: current) else {
-                debug(.alerts, "Ignoring a Stop action for an obsolete low-glucose occurrence")
-                return
+        let accepted: Bool = stateLock.withLock {
+            if occurrence != nil || HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+                                                     alertIdentifier: identifier.alertIdentifier) {
+                let live = (liveAlerts[identifier]?.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String)
+                    .flatMap(UUID.init(uuidString:))
+                let current = live ?? Self.latestOpenOccurrence(for: identifier, in: HiroAlertJournal.shared.recent())
+                guard HiroLowGlucoseAlarmPolicy.acceptsStop(occurrence: occurrence, current: current) else {
+                    debug(.alerts, "Ignoring a Stop action for an obsolete low-glucose occurrence")
+                    return false
+                }
             }
+            return true
         }
+        guard accepted else { return }
         requestSnooze(identifier: identifier, duration: Self.quickSnooze)
     }
 
@@ -720,25 +734,26 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     @MainActor private func applyNotificationSnooze(_ request: AlertNotificationSnooze) {
-        occurrenceLock.lock()
-        defer { occurrenceLock.unlock() }
         let id = Alert.Identifier(managerIdentifier: request.managerIdentifier, alertIdentifier: request.alertIdentifier)
-        let occurrence: UUID?
-        let critical: Bool
-        if let live = liveAlerts[id] {
-            occurrence = (live.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:))
-            critical = live.interruptionLevel == .critical
-        } else {
-            // The system notification survives process death. Inspect the
-            // newest occurrence including closed ones; an older pending row
-            // must not become eligible just because its replacement was closed.
-            guard let newest = Self.latestOpenOccurrence(for: id, in: HiroAlertJournal.shared.recent()) else { return }
-            occurrence = newest
-            let entry = alertHistoryStorage.unacknowledgedAlertsWithinLast24Hours().first { $0.journalOccurrenceID == newest }
-            let level = entry?.primitiveInterruptionLevel.flatMap { Alert.InterruptionLevel(storedValue: NSDecimalNumber(decimal: $0)) }
-            critical = (level ?? .critical) == .critical
+        let until: Date? = stateLock.withLock {
+            let occurrence: UUID?
+            let critical: Bool
+            if let live = liveAlerts[id] {
+                occurrence = (live.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String).flatMap(UUID.init(uuidString:))
+                critical = live.interruptionLevel == .critical
+            } else {
+                // The system notification survives process death. Inspect the
+                // newest occurrence including closed ones; an older pending row
+                // must not become eligible just because its replacement was closed.
+                guard let newest = Self.latestOpenOccurrence(for: id, in: HiroAlertJournal.shared.recent()) else { return nil }
+                occurrence = newest
+                let entry = alertHistoryStorage.unacknowledgedAlertsWithinLast24Hours().first { $0.journalOccurrenceID == newest }
+                let level = entry?.primitiveInterruptionLevel.flatMap { Alert.InterruptionLevel(storedValue: NSDecimalNumber(decimal: $0)) }
+                critical = (level ?? .critical) == .critical
+            }
+            return request.until(currentOccurrence: occurrence, isCritical: critical, now: Date())
         }
-        guard let until = request.until(currentOccurrence: occurrence, isCritical: critical, now: Date()) else { return }
+        guard let until else { return }
         requestSnooze(identifier: id, until: until)
     }
 
@@ -973,7 +988,7 @@ extension BaseTrioAlertManager: TrioModalAlertResponder {
     /// same treatment — acknowledged (history + device), not silently
     /// retracted with their history entries deleted.
     private func dismissAlertsInTier(_ tier: DeviceAlertSeverity, excluding: Alert.Identifier) {
-        let toDismiss: [Alert.Identifier] = occurrenceLock.perform {
+        let toDismiss: [Alert.Identifier] = stateLock.withLock {
             liveAlerts.compactMap { id, _ in
                 guard id != excluding,
                       let entry = AlertCatalogRegistry.lookup(id),
@@ -995,7 +1010,7 @@ extension BaseTrioAlertManager: TrioModalAlertResponder {
     }
 
     func isAlertActive(identifier: Alert.Identifier) -> Bool {
-        occurrenceLock.perform { liveAlerts[identifier] != nil }
+        stateLock.withLock { liveAlerts[identifier] != nil }
     }
 
     func isSnoozeActive(at date: Date) -> Bool {
