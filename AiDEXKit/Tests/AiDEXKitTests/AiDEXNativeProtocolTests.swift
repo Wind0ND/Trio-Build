@@ -136,4 +136,39 @@ final class AiDEXNativeProtocolTests: XCTestCase {
         var corrupt = reply([0x11,1] + payload); corrupt[7] ^= 1
         XCTAssertNil(AiDEXNativeProtocol.connectedBroadcast(corrupt))
     }
+
+    func testNegativeClockDriftToleranceAndExtendedLifetimeMinutes() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var timeline = AiDEXDirectTimeline(
+            startedAt: start,
+            maximumActiveMinutes: AiDEXProtocol.activeMinutes(forReportedDays: 20)
+        )
+        XCTAssertEqual(timeline.maximumActiveMinutes, 28_800)
+        XCTAssertEqual(AiDEXProtocol.activeMinutes(forReportedDays: nil), 21_600)
+        XCTAssertEqual(AiDEXProtocol.activeMinutes(forReportedDays: 30), 43_200)
+
+        // Clock 90s ahead of phone receives reading clamped to receivedAt.
+        let slightlyAhead = start.addingTimeInterval(90 * 60 - 90)
+        XCTAssertEqual(
+            timeline.accept(.init(elapsedMinutes: 90, glucoseMgdL: 120), receivedAt: slightlyAhead),
+            slightlyAhead
+        )
+        // Clock 180s ahead exceeds the 120s negative drift allowance.
+        let tooFarAhead = start.addingTimeInterval(91 * 60 - 180)
+        XCTAssertNil(timeline.accept(.init(elapsedMinutes: 91, glucoseMgdL: 120), receivedAt: tooFarAhead))
+
+        // Extended hardware lifetime accepts minute 22_000 (> 15d default) when configured for 20d.
+        let day16Time = start.addingTimeInterval(TimeInterval(22_000 * 60 + 10))
+        XCTAssertEqual(
+            timeline.accept(.init(elapsedMinutes: 22_000, glucoseMgdL: 130), receivedAt: day16Time),
+            start.addingTimeInterval(TimeInterval(22_000 * 60))
+        )
+
+        // Backward-compatible Codable defaults missing maximumActiveMinutes to 21_600.
+        let legacyJSON = Data(#"{"startedAt":1800000000,"lastAcceptedMinute":5}"#.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let decoded = try decoder.decode(AiDEXDirectTimeline.self, from: legacyJSON)
+        XCTAssertEqual(decoded.maximumActiveMinutes, 21_600)
+    }
 }

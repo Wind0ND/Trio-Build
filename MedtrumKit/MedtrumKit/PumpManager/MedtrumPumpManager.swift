@@ -22,7 +22,6 @@ public class MedtrumPumpManager: DeviceManager {
     public var persistPendingDelivery: (() throws -> Void)?
     public typealias BasalRecoveryTransaction = (_ save: (PumpManager.RawStateValue) throws -> Void) throws -> Void
     public var persistBasalRecovery: ((BasalRecoveryTransaction) throws -> Void)?
-    public var legacyBasalEvidenceProvider: ((DateInterval, @escaping ([MedtrumBasalRecoveryLogEntry]) -> Void) -> Void)?
     func checkpointDelivery() throws {
         guard let persistPendingDelivery else { throw CocoaError(.fileWriteUnknown) }
         try persistPendingDelivery()
@@ -453,14 +452,12 @@ public extension MedtrumPumpManager {
                     self.log.warning("State update: Failed to encode JSON")
                 }
 
-                self.withLegacyBasalEvidence(for: query) { evidence in
-                    self.withBasalHistory(for: query, response: syncResponse, evidence: evidence) { finalStatus, history in
-                        StateSyncer.sync(syncResponse: finalStatus, state: self.state, pumpManager: self,
-                            duringReconnect: false, fullSync: true, recoveryQuery: query, legacyEvidence: evidence,
-                            historyResolution: history)
-                        // History acceptance can finish asynchronously. A protected result must stay nil.
-                        completion?(self.verifiedPumpDataDate(at: Date()))
-                    }
+                self.withBasalHistory(for: query, response: syncResponse) { finalStatus, history in
+                    StateSyncer.sync(syncResponse: finalStatus, state: self.state, pumpManager: self,
+                        duringReconnect: false, fullSync: true, recoveryQuery: query,
+                        historyResolution: history)
+                    // History acceptance can finish asynchronously. A protected result must stay nil.
+                    completion?(self.verifiedPumpDataDate(at: Date()))
                 }
             }
         }
@@ -1026,7 +1023,7 @@ public extension MedtrumPumpManager {
             }
             state.pendingTempBasal = requested
             state.basalRecoveryCheckpoint = checkpoint
-            state.legacyBasalRecoveryAllowed = false
+            if checkpoint != nil { state.lastConfirmedBasalSegment = nil }
             basalRecoveryBlockReported = false
             state.awaitingBasalReply = true
             deliveryGeneration = UUID()
@@ -1479,7 +1476,7 @@ public extension MedtrumPumpManager {
         state.basalDeliveryUncertain = false
         state.pendingTempBasal = nil
         state.basalRecoveryCheckpoint = nil
-        state.legacyBasalRecoveryAllowed = false
+        state.lastConfirmedBasalSegment = nil
         verifiedBasalBaseline = nil
         verifiedPumpObservation = nil
         deliveryGeneration = UUID()

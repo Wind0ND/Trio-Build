@@ -21,6 +21,7 @@ public extension OttaiCGMManager {
     func removeStateObserver(_ observer: OttaiStateObserver) { stateObservers.remove(observer) }
 
     internal func notifyStateObservers() {
+        notifyStatusObservers()
         Task { @MainActor in self.evaluateAlerts() }
         stateObservers.notify { [weak self] observer in
             guard let self else { return }

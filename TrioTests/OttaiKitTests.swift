@@ -1,4 +1,5 @@
 import Foundation
+import LoopKit
 @testable import OttaiKit
 import Testing
 
@@ -285,4 +286,99 @@ import Testing
         #expect(!redacted.contains("654321"))
         #expect(redacted.contains("OK"))
     }
+}
+
+@Suite("Ottai ingest batching and status observers") struct OttaiIngestBatchingTests {
+    @MainActor @Test("Ingest batches state updates once per sample and notifies status observers")
+    func ingestBatchesSetStateAndNotifiesStatusObserver() async throws {
+        let now = Date()
+        let activatedAt = now.addingTimeInterval(-3_600)
+        var initialState = OttaiCGMManagerState()
+        let device = DeviceInfo(
+            mac: "AA:BB:CC:DD:EE:01",
+            serialNo: "SER1",
+            batchNo: "BATCH1",
+            deviceType: "M8",
+            deviceVersion: "1.8",
+            coefficients: [1, 0, 0, 0, 1, 1, 1],
+            k: 1,
+            b: 1,
+            produceTime: activatedAt.addingTimeInterval(-86_400),
+            expireTime: activatedAt.addingTimeInterval(365 * 86_400),
+            activeDuration: 10 * 86_400,
+            preheatDuration: 1_800
+        )
+        initialState.sensors.adopt(
+            device,
+            keyGroup: OttaiKeyGroup(raw: Data(repeating: 0x42, count: 6)),
+            peripheralID: nil,
+            activatedAt: activatedAt
+        )
+        let manager = try #require(OttaiCGMManager(rawState: initialState.rawValue))
+        manager.cancelReconnect()
+        defer {
+            manager.cancelReconnect()
+            manager.cgmManagerDelegate = nil
+        }
+        let spy = OttaiBatchSpyDelegate()
+        let statusSpy = OttaiStatusSpyObserver()
+        let queue = DispatchQueue(label: "OttaiIngestBatchingTests")
+        manager.delegateQueue = queue
+        manager.cgmManagerDelegate = spy
+        manager.addStatusObserver(statusSpy, queue: queue)
+
+        let sample = GlucoseSample(
+            date: now,
+            valueMgDL: 120,
+            trend: .stable,
+            rateOfChangeMgDLPerMinute: 0,
+            sequence: 60,
+            rawBaseMgDL: 120,
+            rawCurrent: 12,
+            elapsedSeconds: 3_600,
+            condition: nil,
+            hasBlockingIssue: false,
+            source: .realtime
+        )
+        manager.ingest(sample)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { continuation.resume() }
+        }
+        #expect(spy.didUpdateStateCount == 1)
+        #expect(statusSpy.statuses.count == 1)
+        #expect(statusSpy.statuses.last?.lastCommunicationDate != nil)
+    }
+}
+
+private final class OttaiStatusSpyObserver: CGMManagerStatusObserver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [CGMManagerStatus] = []
+    var statuses: [CGMManagerStatus] { lock.lock(); defer { lock.unlock() }; return recorded }
+    func cgmManager(_: CGMManager, didUpdate status: CGMManagerStatus) {
+        lock.lock()
+        recorded.append(status)
+        lock.unlock()
+    }
+}
+
+private final class OttaiBatchSpyDelegate: CGMManagerDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stateCount = 0
+    var didUpdateStateCount: Int { lock.lock(); defer { lock.unlock() }; return stateCount }
+    func startDateToFilterNewData(for _: CGMManager) -> Date? { nil }
+    func cgmManager(_: CGMManager, hasNew _: CGMReadingResult) {}
+    func cgmManager(_: CGMManager, hasNew _: [PersistedCgmEvent]) {}
+    func cgmManagerWantsDeletion(_: CGMManager) async {}
+    func cgmManagerDidUpdateState(_: CGMManager) { lock.lock(); stateCount += 1; lock.unlock() }
+    func cgmManager(_: CGMManager, didUpdate _: CGMManagerStatus) {}
+    func credentialStoragePrefix(for _: CGMManager) -> String { "test.ottai" }
+    func deviceManager(_: LoopKit.DeviceManager, logEventForDeviceIdentifier _: String?, type _: DeviceLogEntryType,
+                       message _: String, completion: ((Error?) -> Void)?) { completion?(nil) }
+    @MainActor func issueAlert(_: LoopKit.Alert) async {}
+    @MainActor func retractAlert(identifier _: LoopKit.Alert.Identifier) async {}
+    @MainActor func doesIssuedAlertExist(identifier _: LoopKit.Alert.Identifier) async throws -> Bool { false }
+    @MainActor func lookupAllUnretracted(managerIdentifier _: String) async throws -> [LoopKit.PersistedAlert] { [] }
+    @MainActor func lookupAllUnacknowledgedUnretracted(managerIdentifier _: String) async throws -> [LoopKit.PersistedAlert] { [] }
+    @MainActor func recordRetractedAlert(_: LoopKit.Alert, at _: Date) async throws {}
 }

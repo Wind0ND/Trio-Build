@@ -216,11 +216,23 @@ final class DeliveryRecoveryTests: XCTestCase {
         state.pendingTempBasal = UnfinalizedDose(decisionId: UUID(), tempRate: 1.1, duration: 1800,
             insulinType: nil, automatic: true, startDate: start.addingTimeInterval(0.4))
         state.basalDeliveryUncertain = true
-        state.legacyBasalRecoveryAllowed = true
+        state.lastConfirmedBasalSegment = predecessor(for: state)
         let manager = MedtrumPumpManager(state: state, bluetooth: nil)
         installStorage(manager)
         return (manager, BasalData(type: .STANDARD, sequence: 907, patchId: 256,
             startTime: start.addingTimeInterval(4), rate: 0.8, delivery: 0.5))
+    }
+
+    private func predecessor(for state: MedtrumPumpState, observedAt: Date? = nil, sessionID: Data? = nil) -> MedtrumBasalRecoveryBaseline {
+        let request = state.pendingTempBasal!
+        let prior = BasalData(type: .ABSOLUTE_TEMP, sequence: 906, patchId: 256,
+            startTime: request.startDate.addingTimeInterval(-300), rate: 1.9, delivery: 0.1)
+        return MedtrumBasalRecoveryBaseline(
+            segment: prior,
+            sessionID: sessionID ?? state.patchId,
+            sessionStartedAt: state.patchActivatedAt!,
+            observedAt: observedAt ?? request.startDate.addingTimeInterval(-140)
+        )
     }
 
     private func installStorage(_ manager: MedtrumPumpManager) {
@@ -237,27 +249,10 @@ final class DeliveryRecoveryTests: XCTestCase {
         return result
     }
 
-    private func evidence(_ manager: MedtrumPumpManager) -> [MedtrumBasalRecoveryLogEntry] {
-        let request = manager.state.pendingTempBasal!
-        let prior = BasalData(type: .ABSOLUTE_TEMP, sequence: 906, patchId: 256,
-            startTime: request.startDate.addingTimeInterval(-300), rate: 1.9, delivery: 0.1)
-        let packet = response(manager, prior)
-        return [entry(manager, packet, at: request.startDate.addingTimeInterval(-140))]
-    }
-
-    private func entry(_ manager: MedtrumPumpManager, _ packet: SynchronizePacketResponse,
-                       at date: Date) -> MedtrumBasalRecoveryLogEntry {
-        let json = String(data: try! JSONEncoder().encode(packet), encoding: .utf8)!
-        return MedtrumBasalRecoveryLogEntry(timestamp: date, deviceIdentifier: manager.logDeviceIdentifier,
-            message: "[INFO] PeripheralManager.swift - parseStateUpdate(_:duringReconnect:fullSync:)#256: State update: " + json)
-    }
-
     private func sync(_ manager: MedtrumPumpManager, _ packet: SynchronizePacketResponse,
-                      logs: [MedtrumBasalRecoveryLogEntry]? = nil,
                       query: MedtrumBasalSyncContext? = nil, full: Bool = true) {
         StateSyncer.sync(syncResponse: packet, state: manager.state, pumpManager: manager,
-            duringReconnect: true, fullSync: full, recoveryQuery: query ?? manager.captureBasalSyncContext(),
-            legacyEvidence: logs ?? evidence(manager))
+            duringReconnect: true, fullSync: full, recoveryQuery: query ?? manager.captureBasalSyncContext())
     }
 
     private func observation(_ manager: MedtrumPumpManager, at date: Date) {
@@ -301,13 +296,10 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertNil(manager.cachedPumpDataDate(at: now))
     }
 
-    func testBuild35ExpiredPendingUsesIndependentPredecessorAndKeepsHistory() {
+    func testStructuredConfirmedPredecessorResolvesAndPersistsSafely() {
         let (manager, basal) = fixture()
         let start = manager.state.basalDose.startDate
-        var oldRaw = manager.rawState
-        oldRaw.removeValue(forKey: "basalRecoveryVersion")
-        oldRaw.removeValue(forKey: "legacyBasalRecoveryAllowed")
-        let restored = MedtrumPumpManager(state: MedtrumPumpState(rawValue: oldRaw), bluetooth: nil)
+        let restored = MedtrumPumpManager(state: MedtrumPumpState(rawValue: manager.rawState), bluetooth: nil)
         installStorage(restored)
         sync(restored, response(restored, basal))
         XCTAssertFalse(restored.status.deliveryIsUncertain)
@@ -315,52 +307,37 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertEqual(restored.state.basalDose.startDate, start)
         XCTAssertEqual(restored.state.basalDose.value, 0.8)
         XCTAssertFalse(MedtrumPumpState(rawValue: restored.rawState).basalDeliveryUncertain)
+        XCTAssertNil(MedtrumPumpState(rawValue: restored.rawState).lastConfirmedBasalSegment)
     }
 
-    func testTimestampApproximationAloneCannotUnlockBuild35() {
+    func testTimestampApproximationAloneCannotUnlockRecovery() {
         let (manager, basal) = fixture()
-        sync(manager, response(manager, basal), logs: [])
+        manager.state.lastConfirmedBasalSegment = nil
+        sync(manager, response(manager, basal))
         XCTAssertTrue(manager.status.deliveryIsUncertain)
         XCTAssertNotNil(manager.state.pendingTempBasal)
     }
 
-    func testPostRequestOrForeignDeviceEvidenceCannotUnlock() {
+    func testPostRequestStaleOrForeignSessionPredecessorCannotUnlock() {
         for condition in 0..<3 {
             let (manager, basal) = fixture()
-            let original = evidence(manager)[0]
-            let log = MedtrumBasalRecoveryLogEntry(
-                timestamp: condition == 0 ? manager.state.pendingTempBasal!.startDate : original.timestamp,
-                deviceIdentifier: condition == 1 ? "different-pump" : original.deviceIdentifier,
-                message: condition == 2 ? "[INFO] unknown: " + original.message : original.message)
-            sync(manager, response(manager, basal), logs: [log])
+            let request = manager.state.pendingTempBasal!
+            let badPredecessor: MedtrumBasalRecoveryBaseline
+            switch condition {
+            case 0:
+                badPredecessor = predecessor(for: manager.state, observedAt: request.startDate)
+            case 1:
+                badPredecessor = predecessor(for: manager.state, sessionID: UInt64(999).toData(length: 4))
+            default:
+                badPredecessor = predecessor(for: manager.state, observedAt: request.startDate.addingTimeInterval(-601))
+            }
+            manager.state.lastConfirmedBasalSegment = badPredecessor
+            sync(manager, response(manager, basal))
             XCTAssertTrue(manager.status.deliveryIsUncertain)
         }
     }
 
-    func testNewerConflictingPartialPacketInvalidatesLegacyPredecessor() {
-        let (manager, basal) = fixture()
-        var logs = evidence(manager)
-        var newer = response(manager, basal)
-        newer.startTime = nil
-        newer.storage = nil
-        logs.append(entry(manager, newer, at: manager.state.pendingTempBasal!.startDate.addingTimeInterval(-10)))
-        sync(manager, response(manager, basal), logs: logs)
-        XCTAssertTrue(manager.status.deliveryIsUncertain)
-    }
-
-    func testMatchingPartialPacketPreservesIndependentFullPredecessor() {
-        let (manager, basal) = fixture()
-        var logs = evidence(manager)
-        var prior = try! JSONDecoder().decode(SynchronizePacketResponse.self,
-            from: Data(logs[0].message.components(separatedBy: "State update: ")[1].utf8))
-        prior.startTime = nil
-        prior.storage = nil
-        logs.append(entry(manager, prior, at: manager.state.pendingTempBasal!.startDate.addingTimeInterval(-10)))
-        sync(manager, response(manager, basal), logs: logs)
-        XCTAssertFalse(manager.state.basalDeliveryUncertain)
-    }
-
-    func testLegacyCannotUnlockBeforeExpiryOrAfterAdditionalNativeSegments() {
+    func testPredecessorCannotUnlockBeforeExpiryOrAfterAdditionalNativeSegments() {
         for condition in 0..<2 {
             let (manager, basal) = fixture(expired: condition != 0)
             let actual = condition == 1 ? BasalData(type: .STANDARD, sequence: 908, patchId: 256,
@@ -577,7 +554,7 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertFalse(manager.basalRecoveryInProgress)
     }
 
-    func testCorruptCheckpointCannotDowngradeToLegacyRecovery() {
+    func testCorruptCheckpointCannotDowngradeToPredecessorRecovery() {
         let (manager, basal) = fixture()
         var raw = manager.rawState
         raw["basalRecoveryCheckpoint"] = Data("invalid".utf8)
@@ -585,7 +562,7 @@ final class DeliveryRecoveryTests: XCTestCase {
         installStorage(restored)
         sync(restored, response(restored, basal))
         XCTAssertTrue(restored.status.deliveryIsUncertain)
-        XCTAssertFalse(MedtrumPumpState(rawValue: restored.rawState).legacyBasalRecoveryAllowed)
+        XCTAssertNil(MedtrumPumpState(rawValue: restored.rawState).lastConfirmedBasalSegment)
     }
 
     func testIndependentBolusUncertaintyIsNeverClearedByBasalRecovery() {
@@ -596,14 +573,6 @@ final class DeliveryRecoveryTests: XCTestCase {
         XCTAssertFalse(manager.state.basalDeliveryUncertain)
         XCTAssertTrue(manager.state.bolusDeliveryUncertain)
         XCTAssertTrue(manager.status.deliveryIsUncertain)
-    }
-
-    func testEvidenceProviderCompletesOnlyOnceWhenHostCallsTwice() {
-        let (manager, _) = fixture()
-        var count = 0
-        manager.legacyBasalEvidenceProvider = { _, complete in complete([]); complete([]) }
-        manager.withLegacyBasalEvidence(for: manager.captureBasalSyncContext()) { _ in count += 1 }
-        XCTAssertEqual(count, 1)
     }
 
     func testConfirmedNativeTempCommitsHistoryOnlyAfterDurableSave() throws {

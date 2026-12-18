@@ -209,6 +209,39 @@ struct AiDEXCGMIntegrationTests {
             #expect(!manager.canCompleteSetup)
         }
     }
+
+    @MainActor @Test("Hardware 0x10 lifetime extends active window past 15d and negative clock drift stays bounded")
+    func extendedHardwareLifetimeAndDrift() async throws {
+        var meta = Data([0x10, 1, 0, 0x80, 1, 7, 1, 3, 20, 0] + Array("GX-01S".utf8) + [0, 0])
+        let crc = AiDEXNativeProtocol.crc16(meta)
+        meta.append(UInt8(crc & 255)); meta.append(UInt8(crc >> 8))
+        let info = try #require(AiDEXLifetimeDeviceInfo(response: meta))
+
+        let now = Date()
+        let start = now.addingTimeInterval(-TimeInterval(22_000 * 60 + 20))
+        let delegate = AiDEXTestDelegate()
+        let queue = DispatchQueue(label: "AiDEXIntegrationTest.extended")
+        let manager = try #require(HiroAiDEXCGMManager(serial: "TEST000010"))
+        manager.delegateQueue = queue
+        manager.cgmManagerDelegate = delegate
+        manager.ingestNativeEvent(.state(.waitingForData))
+        manager.ingestNativeEvent(.deviceInfo(info))
+        manager.ingestNativeEvent(.sessionStart(start))
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 22_000, glucoseMgdL: 132), receivedAt: now))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in queue.async { continuation.resume() } }
+        #expect(!manager.isInoperable)
+        #expect(delegate.samples.count == 1)
+        #expect(manager.rawState["reportedLifetimeDays"] as? Int == 20)
+
+        let restored = try #require(HiroAiDEXCGMManager(rawState: manager.rawState))
+        #expect(restored.sensorExpirationDate == start.addingTimeInterval(TimeInterval(20 * 1_440 * 60)))
+
+        // Slightly ahead sensor clock (-90s) is clamped and accepted.
+        let slightlyAhead = start.addingTimeInterval(TimeInterval(22_001 * 60) - 90)
+        manager.ingestNativeEvent(.reading(.init(elapsedMinutes: 22_001, glucoseMgdL: 134), receivedAt: slightlyAhead))
+        #expect(manager.latestSampleDate == slightlyAhead)
+        manager.cgmManagerDelegate = nil
+    }
 }
 
 private final class AiDEXTestDelegate: CGMManagerDelegate, @unchecked Sendable {

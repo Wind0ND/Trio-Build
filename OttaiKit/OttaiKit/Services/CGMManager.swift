@@ -124,8 +124,14 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
 
     public internal(set) var statusDetail: String? { didSet { notifyStateObservers() } }
     public func updateStatusDetail(_ text: String?) {
-        if Thread.isMainThread { statusDetail = text }
-        else { DispatchQueue.main.async { [weak self] in self?.statusDetail = text } }
+        if Thread.isMainThread {
+            if statusDetail != text { statusDetail = text }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.statusDetail != text else { return }
+                self.statusDetail = text
+            }
+        }
     }
 
     var isReconnecting: Bool = false { didSet { notifyStateObservers() } }
@@ -281,6 +287,12 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
     }
 
     @MainActor func recordSample(_ sample: GlucoseSample) {
+        var next = state
+        recordSample(sample, into: &next)
+        setState(next)
+    }
+
+    @MainActor func recordSample(_ sample: GlucoseSample, into draft: inout OttaiCGMManagerState) {
         recentSamplesLock.lock()
         // Newest-first by the reading's own timestamp, not by arrival: a
         // backfilled record is always ingested after the newer live sample that
@@ -293,24 +305,37 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
         }
         let persistedPrefix = Array(_recentSamples.prefix(OttaiCGMManagerState.recentSamplesPersistenceCap))
         recentSamplesLock.unlock()
-        var updated = state
-        updated.recentSamples = persistedPrefix
-        setState(updated)
+        draft.recentSamples = persistedPrefix
     }
 
     @MainActor func recordForwardingOutcome(forSequence sequence: UInt16, wasForwarded: Bool, skipReason: String?) {
+        var next = state
+        guard recordForwardingOutcome(
+            forSequence: sequence,
+            wasForwarded: wasForwarded,
+            skipReason: skipReason,
+            into: &next
+        ) else { return }
+        setState(next)
+    }
+
+    @MainActor @discardableResult func recordForwardingOutcome(
+        forSequence sequence: UInt16,
+        wasForwarded: Bool,
+        skipReason: String?,
+        into draft: inout OttaiCGMManagerState
+    ) -> Bool {
         recentSamplesLock.lock()
         guard let idx = _recentSamples.firstIndex(where: { $0.sequence == sequence }) else {
             recentSamplesLock.unlock()
-            return
+            return false
         }
         let updated = _recentSamples[idx].withForwardingOutcome(wasForwarded: wasForwarded, skipReason: skipReason)
         _recentSamples[idx] = updated
         let persistedPrefix = Array(_recentSamples.prefix(OttaiCGMManagerState.recentSamplesPersistenceCap))
         recentSamplesLock.unlock()
-        var s = state
-        s.recentSamples = persistedPrefix
-        setState(s)
+        draft.recentSamples = persistedPrefix
+        return true
     }
 
     @MainActor public func applyCalibration(_ calibration: Calibration) {
@@ -389,7 +414,22 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
     public func getSoundBaseURL() -> URL? { nil }
     public func getSounds() -> [Alert.Sound] { [] }
 
+    private struct NotifiedStatusSnapshot: Equatable {
+        let hasValidSensorSession: Bool
+        let inSensorWarmup: Bool
+        let isInoperable: Bool
+        let lastCommunicationDate: Date?
+
+        init(_ status: CGMManagerStatus) {
+            hasValidSensorSession = status.hasValidSensorSession
+            inSensorWarmup = status.inSensorWarmup
+            isInoperable = status.isInoperable
+            lastCommunicationDate = status.lastCommunicationDate
+        }
+    }
+
     private let statusObservers = WeakSynchronizedSet<CGMManagerStatusObserver>()
+    private var lastNotifiedStatus: NotifiedStatusSnapshot?
     public func addStatusObserver(_ observer: CGMManagerStatusObserver, queue: DispatchQueue) {
         statusObservers.insert(observer, queue: queue)
     }
@@ -398,8 +438,11 @@ open class OttaiCGMManager: CGMManager, @unchecked Sendable {
         statusObservers.removeElement(observer)
     }
 
-    private func notifyStatusObservers() {
+    func notifyStatusObservers() {
         let status = cgmManagerStatus
+        let snapshot = NotifiedStatusSnapshot(status)
+        guard snapshot != lastNotifiedStatus else { return }
+        lastNotifiedStatus = snapshot
         statusObservers.forEach { $0.cgmManager(self, didUpdate: status) }
     }
 

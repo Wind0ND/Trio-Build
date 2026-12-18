@@ -47,13 +47,15 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
 
     public static let shared = OttaiBLECentral()
 
-    private var powerOnWaiters: [CheckedContinuation<Void, Error>] = []
+    private var powerOnWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
+    private var cancelledOperationIDs = Set<UUID>()
     private var pending: PendingConnect?
     private var pendingDiscovery: PendingDiscovery?
     private weak var live: OttaiBLEPeripheral?
     private var restoredPeripherals: [CBPeripheral] = []
 
     private struct PendingConnect {
+        let id: UUID
         let targetMAC: String
         let expectedPeripheralID: UUID?
         let continuation: CheckedContinuation<OttaiBLEPeripheral, Error>
@@ -64,6 +66,7 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
     }
 
     private struct PendingDiscovery {
+        let id: UUID
         let continuation: CheckedContinuation<[DiscoveredSensor], Error>
         var found: [UUID: DiscoveredSensor] = [:]
         let settleWindow: TimeInterval
@@ -84,9 +87,15 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
         scanTimeout: TimeInterval = 20
     ) async throws -> OttaiBLEPeripheral {
         try await ensurePoweredOn()
+        try Task.checkCancellation()
+        let requestID = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 queue.async {
+                    if self.cancelledOperationIDs.remove(requestID) != nil {
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
                     // A second caller must not overwrite `pending`: the replaced
                     // entry's timeout would stay scheduled and later fire
                     // `failPending`, killing the NEW connection.
@@ -95,9 +104,10 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
                         return
                     }
                     let timeoutItem = DispatchWorkItem { [weak self] in
-                        self?.failPending(OttaiPairingService.Failure.sensorDormantNeedsNFC)
+                        self?.failPending(id: requestID, error: OttaiPairingService.Failure.sensorDormantNeedsNFC)
                     }
                     self.pending = PendingConnect(
+                        id: requestID,
                         targetMAC: mac.uppercased(),
                         expectedPeripheralID: expectedPeripheralID,
                         continuation: cont,
@@ -130,7 +140,13 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
             // Task cancellation (e.g. cancelReconnect on delete) must reach the
             // central, otherwise the pending entry and its timeout outlive the
             // caller and later abort an unrelated connect.
-            self.queue.async { self.failPending(CancellationError()) }
+            self.queue.async {
+                if self.pending?.id == requestID {
+                    self.failPending(id: requestID, error: CancellationError())
+                } else {
+                    self.cancelledOperationIDs.insert(requestID)
+                }
+            }
         }
     }
 
@@ -139,27 +155,12 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
         settleWindow: TimeInterval = 1.5
     ) async throws -> [DiscoveredSensor] {
         try await ensurePoweredOn()
-        return try await withCheckedThrowingContinuation { cont in
-            queue.async {
-                guard self.pending == nil, self.pendingDiscovery == nil else {
-                    cont.resume(throwing: BLEError.busy)
-                    return
-                }
-                let timeoutItem = DispatchWorkItem { [weak self] in
-                    self?.finishDiscovery()
-                }
-                self.pendingDiscovery = PendingDiscovery(
-                    continuation: cont, settleWindow: settleWindow, targetMAC: nil, timeout: timeoutItem
-                )
-                self.queue.asyncAfter(deadline: .now() + scanTimeout, execute: timeoutItem)
-                // Duplicates refresh RSSI so `found` keeps the strongest sighting.
-                self.manager.scanForPeripherals(
-                    withServices: [OttaiGATT.cgmService],
-                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
-                )
-                self.logger.debug("discovering sensors (up to \(Int(scanTimeout)) s)")
-            }
-        }
+        return try await runDiscovery(
+            scanTimeout: scanTimeout,
+            settleWindow: settleWindow,
+            targetMAC: nil,
+            logMessage: "discovering sensors (up to \(Int(scanTimeout)) s)"
+        )
     }
 
     /// Wait for one exact advertised MAC. Unlike `discoverSensors`, this does
@@ -168,30 +169,61 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
     /// expires. No wire/protocol behavior changes.
     public func discoverSensor(mac: String, scanTimeout: TimeInterval = 20) async throws -> DiscoveredSensor? {
         try await ensurePoweredOn()
-        let found = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[DiscoveredSensor], Error>) in
-            queue.async {
-                guard self.pending == nil, self.pendingDiscovery == nil else {
-                    cont.resume(throwing: BLEError.busy)
-                    return
+        let found = try await runDiscovery(
+            scanTimeout: scanTimeout,
+            settleWindow: 0,
+            targetMAC: mac.uppercased(),
+            logMessage: "discovering target sensor \(OttaiRedact.mac(mac)) (up to \(Int(scanTimeout)) s)"
+        )
+        return found.first
+    }
+
+    private func runDiscovery(
+        scanTimeout: TimeInterval,
+        settleWindow: TimeInterval,
+        targetMAC: String?,
+        logMessage: String
+    ) async throws -> [DiscoveredSensor] {
+        try Task.checkCancellation()
+        let discoveryID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                queue.async {
+                    if self.cancelledOperationIDs.remove(discoveryID) != nil {
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
+                    guard self.pending == nil, self.pendingDiscovery == nil else {
+                        cont.resume(throwing: BLEError.busy)
+                        return
+                    }
+                    let timeoutItem = DispatchWorkItem { [weak self] in
+                        self?.finishDiscovery(id: discoveryID)
+                    }
+                    self.pendingDiscovery = PendingDiscovery(
+                        id: discoveryID,
+                        continuation: cont,
+                        settleWindow: settleWindow,
+                        targetMAC: targetMAC,
+                        timeout: timeoutItem
+                    )
+                    self.queue.asyncAfter(deadline: .now() + scanTimeout, execute: timeoutItem)
+                    self.manager.scanForPeripherals(
+                        withServices: [OttaiGATT.cgmService],
+                        options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+                    )
+                    self.logger.debug("\(logMessage)")
                 }
-                let timeoutItem = DispatchWorkItem { [weak self] in
-                    self?.finishDiscovery()
+            }
+        } onCancel: {
+            self.queue.async {
+                if self.pendingDiscovery?.id == discoveryID {
+                    self.failDiscovery(id: discoveryID, error: CancellationError())
+                } else {
+                    self.cancelledOperationIDs.insert(discoveryID)
                 }
-                self.pendingDiscovery = PendingDiscovery(
-                    continuation: cont,
-                    settleWindow: 0,
-                    targetMAC: mac.uppercased(),
-                    timeout: timeoutItem
-                )
-                self.queue.asyncAfter(deadline: .now() + scanTimeout, execute: timeoutItem)
-                self.manager.scanForPeripherals(
-                    withServices: [OttaiGATT.cgmService],
-                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
-                )
-                self.logger.debug("discovering target sensor \(OttaiRedact.mac(mac)) (up to \(Int(scanTimeout)) s)")
             }
         }
-        return found.first
     }
 
     public static func advertisedMAC(fromManufacturerData data: Data?) -> String? {
@@ -201,28 +233,50 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
     }
 
     private func ensurePoweredOn() async throws {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            queue.async {
-                switch self.manager.state {
-                case .poweredOn: cont.resume()
-                case .resetting,
-                     .unknown: self.powerOnWaiters.append(cont)
-                default: cont.resume(throwing: BLEError.bluetoothUnavailable(self.manager.state))
+        try Task.checkCancellation()
+        let waiterID = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                queue.async {
+                    if self.cancelledOperationIDs.remove(waiterID) != nil {
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
+                    switch self.manager.state {
+                    case .poweredOn:
+                        self.cancelledOperationIDs.remove(waiterID)
+                        cont.resume()
+                    case .resetting,
+                         .unknown: self.powerOnWaiters.append((waiterID, cont))
+                    default:
+                        self.cancelledOperationIDs.remove(waiterID)
+                        cont.resume(throwing: BLEError.bluetoothUnavailable(self.manager.state))
+                    }
+                }
+            }
+        } onCancel: {
+            self.queue.async {
+                if let idx = self.powerOnWaiters.firstIndex(where: { $0.id == waiterID }) {
+                    let waiter = self.powerOnWaiters.remove(at: idx)
+                    waiter.continuation.resume(throwing: CancellationError())
+                } else {
+                    self.cancelledOperationIDs.insert(waiterID)
                 }
             }
         }
     }
 
     private func attachRestored(_ peripheral: CBPeripheral) {
-        guard pending?.finished == false else { return }
+        guard let p = pending, !p.finished else { return }
+        let requestID = p.id
         logger.info("using state-restored peripheral \(peripheral.identifier.uuidString) (state \(peripheral.state.rawValue))")
         let wrapper = OttaiBLEPeripheral(peripheral: peripheral, manager: manager, queue: queue)
         pending?.wrapper = wrapper
         if peripheral.state == .connected {
             wrapper.beginDiscovery { [weak self] result in
                 switch result {
-                case .success: self?.finishPending(wrapper)
-                case let .failure(e): self?.failPending(e)
+                case .success: self?.finishPending(id: requestID, wrapper)
+                case let .failure(e): self?.failPending(id: requestID, error: e)
                 }
             }
         } else {
@@ -231,7 +285,8 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
     }
 
     private func attachStanding(_ peripheral: CBPeripheral) {
-        guard pending?.finished == false else { return }
+        guard let p = pending, !p.finished else { return }
+        let requestID = p.id
         logger.info("standing connect to \(peripheral.identifier.uuidString) (state \(peripheral.state.rawValue))")
         pending?.standing = peripheral
         if peripheral.state == .connected {
@@ -239,8 +294,8 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
             pending?.wrapper = wrapper
             wrapper.beginDiscovery { [weak self] result in
                 switch result {
-                case .success: self?.finishPending(wrapper)
-                case let .failure(e): self?.failPending(e)
+                case .success: self?.finishPending(id: requestID, wrapper)
+                case let .failure(e): self?.failPending(id: requestID, error: e)
                 }
             }
         } else {
@@ -248,8 +303,9 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
         }
     }
 
-    private func finishDiscovery() {
-        guard var d = pendingDiscovery, !d.finished else { return }
+    private func finishDiscovery(id: UUID) {
+        cancelledOperationIDs.remove(id)
+        guard var d = pendingDiscovery, !d.finished, d.id == id else { return }
         d.finished = true
         pendingDiscovery = nil
         manager.stopScan()
@@ -263,7 +319,20 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
         d.continuation.resume(returning: sorted)
     }
 
-    private func failPending(_ error: Error) { guard var p = pending, !p.finished else { return }
+    private func failDiscovery(id: UUID, error: Error) {
+        cancelledOperationIDs.remove(id)
+        guard var d = pendingDiscovery, !d.finished, d.id == id else { return }
+        d.finished = true
+        pendingDiscovery = nil
+        manager.stopScan()
+        d.timeout.cancel()
+        d.settle?.cancel()
+        d.continuation.resume(throwing: error)
+    }
+
+    private func failPending(id: UUID, error: Error) {
+        cancelledOperationIDs.remove(id)
+        guard var p = pending, !p.finished, p.id == id else { return }
         p.finished = true
         pending = p
         manager.stopScan()
@@ -278,8 +347,9 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
         p.continuation.resume(throwing: error)
     }
 
-    private func finishPending(_ peripheral: OttaiBLEPeripheral) {
-        guard var p = pending, !p.finished else { return }
+    private func finishPending(id: UUID, _ peripheral: OttaiBLEPeripheral) {
+        cancelledOperationIDs.remove(id)
+        guard var p = pending, !p.finished, p.id == id else { return }
         p.finished = true
         p.timeout.cancel()
         manager.stopScan()
@@ -298,17 +368,19 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
         powerOnWaiters = []
         switch central.state {
         case .poweredOn:
-            waiters.forEach { $0.resume() }
+            waiters.forEach { $0.continuation.resume() }
         default:
-            waiters.forEach { $0.resume(throwing: BLEError.bluetoothUnavailable(central.state)) }
+            waiters.forEach { $0.continuation.resume(throwing: BLEError.bluetoothUnavailable(central.state)) }
             // The radio going away (toggled off, reset, unauthorized...) silently
             // drops any live/pending connection at the OS level without a matching
             // didDisconnectPeripheral callback, so nothing downstream would otherwise
             // learn the link is gone. Tear it down here so the normal disconnect path
-            // (monitor's frame stream ends -> handleMonitorDisconnect -> scheduleReconnect)
             // runs instead of the sensor being stranded until Bluetooth comes back.
+            if let d = pendingDiscovery, !d.finished {
+                failDiscovery(id: d.id, error: BLEError.bluetoothUnavailable(central.state))
+            }
             if let p = pending, !p.finished {
-                failPending(BLEError.bluetoothUnavailable(central.state))
+                failPending(id: p.id, error: BLEError.bluetoothUnavailable(central.state))
             }
             if live != nil {
                 live?.handleDisconnect()
@@ -353,11 +425,12 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
                     mac: advMAC, rssi: rssi, peripheralID: peripheral.identifier
                 )
                 pendingDiscovery = d
-                finishDiscovery()
+                finishDiscovery(id: d.id)
                 return
             }
             if d.settle == nil {
-                let settleItem = DispatchWorkItem { [weak self] in self?.finishDiscovery() }
+                let discoveryID = d.id
+                let settleItem = DispatchWorkItem { [weak self] in self?.finishDiscovery(id: discoveryID) }
                 d.settle = settleItem
                 queue.asyncAfter(deadline: .now() + d.settleWindow, execute: settleItem)
             }
@@ -385,12 +458,13 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         logger.info("ble conected \(peripheral.identifier.uuidString)")
         guard let p = pending, !p.finished else { return }
+        let requestID = p.id
         if let wrapper = p.wrapper {
             guard wrapper.peripheral === peripheral else { return }
             wrapper.beginDiscovery { [weak self] result in
                 switch result {
-                case .success: self?.finishPending(wrapper)
-                case let .failure(e): self?.failPending(e)
+                case .success: self?.finishPending(id: requestID, wrapper)
+                case let .failure(e): self?.failPending(id: requestID, error: e)
                 }
             }
         } else if p.standing === peripheral {
@@ -401,8 +475,8 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
             pending?.wrapper = wrapper
             wrapper.beginDiscovery { [weak self] result in
                 switch result {
-                case .success: self?.finishPending(wrapper)
-                case let .failure(e): self?.failPending(e)
+                case .success: self?.finishPending(id: requestID, wrapper)
+                case let .failure(e): self?.failPending(id: requestID, error: e)
                 }
             }
         }
@@ -415,7 +489,7 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
     ) {
         guard let p = pending, !p.finished,
               p.wrapper?.peripheral === peripheral || p.standing === peripheral else { return }
-        failPending(BLEError.connectFailed(error?.localizedDescription ?? "unknown"))
+        failPending(id: p.id, error: BLEError.connectFailed(error?.localizedDescription ?? "unknown"))
     }
 
     public func centralManager(
@@ -432,7 +506,7 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
         if let p = pending, !p.finished,
            p.wrapper?.peripheral === peripheral || p.standing === peripheral
         {
-            failPending(BLEError.disconnected(error?.localizedDescription ?? "peer closed"))
+            failPending(id: p.id, error: BLEError.disconnected(error?.localizedDescription ?? "peer closed"))
         } else if live?.peripheral === peripheral {
             live?.handleDisconnect()
             live = nil

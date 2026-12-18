@@ -80,11 +80,15 @@ extension OttaiCGMManager {
         return true
     }
 
-    @MainActor func submitPriorityGridIfReady(_ sample: GlucoseSample, newSample: NewGlucoseSample) -> Bool {
+    @MainActor func submitPriorityGridIfReady(
+        _ sample: GlucoseSample,
+        newSample: NewGlucoseSample,
+        into draft: inout OttaiCGMManagerState
+    ) -> Bool {
         guard sample.source == .historicalBackfill, sample.sequence == priorityGridSequence else { return false }
-        guard sample.elapsedSeconds != nil, state.activatedAt != nil,
-              OttaiReconnectGridRecovery.isFresh(sampleDate: sample.date, newerThan: state.latestForwardedToLoopAt, now: Date()),
-              submitGridSamples([newSample])
+        guard sample.elapsedSeconds != nil, draft.activatedAt != nil,
+              OttaiReconnectGridRecovery.isFresh(sampleDate: sample.date, newerThan: draft.latestForwardedToLoopAt, now: Date()),
+              submitGridSamples([newSample], into: &draft)
         else {
             finishPriorityGridRequest(.failed)
             return false

@@ -2,15 +2,6 @@ import Foundation
 import LoopKit
 import MedtrumLifecycleKit
 
-public struct MedtrumBasalRecoveryLogEntry: Sendable {
-    public let timestamp: Date
-    public let deviceIdentifier: String?
-    public let message: String
-    public init(timestamp: Date, deviceIdentifier: String?, message: String) {
-        self.timestamp = timestamp; self.deviceIdentifier = deviceIdentifier; self.message = message
-    }
-}
-
 struct MedtrumPendingBasalSignature: Equatable {
     let id: UUID?
     let start: Date
@@ -45,16 +36,6 @@ struct MedtrumVerifiedPumpObservation {
     let date: Date
 }
 
-private final class BasalEvidenceCompletion {
-    private let lock = NSLock()
-    private var completion: (([MedtrumBasalRecoveryLogEntry]) -> Void)?
-    init(_ completion: @escaping ([MedtrumBasalRecoveryLogEntry]) -> Void) { self.completion = completion }
-    func finish(_ entries: [MedtrumBasalRecoveryLogEntry]) {
-        let callback = lock.withLock { let callback = completion; completion = nil; return callback }
-        callback?(entries)
-    }
-}
-
 /// The actual native segment seen before a replacement command, not an estimated dose.
 struct MedtrumBasalRecoveryBaseline: Codable {
     let segment: BasalData
@@ -84,18 +65,6 @@ struct MedtrumBasalRecoveryCheckpoint: Codable {
 }
 
 extension MedtrumPumpManager {
-    func withLegacyBasalEvidence(for query: MedtrumBasalSyncContext,
-                                completion: @escaping ([MedtrumBasalRecoveryLogEntry]) -> Void) {
-        let window: DateInterval? = deliveryLock.withLock {
-            guard query.matches(self), query.canRecover, state.legacyBasalRecoveryAllowed,
-                  state.basalRecoveryCheckpoint == nil, let pending = query.pending else { return nil }
-            return DateInterval(start: pending.start.addingTimeInterval(-600), end: pending.start)
-        }
-        guard let window, let provider = legacyBasalEvidenceProvider else { completion([]); return }
-        let gate = BasalEvidenceCompletion(completion)
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { gate.finish([]) }
-        provider(window) { gate.finish($0) }
-    }
     func ensureAutomaticBasalBaseline() -> Bool {
         func hasBaseline() -> Bool {
             deliveryLock.withLock {
@@ -133,6 +102,7 @@ extension MedtrumPumpManager {
             deliveryGeneration = UUID()
             verifiedBasalBaseline = nil
             verifiedPumpObservation = nil
+            state.lastConfirmedBasalSegment = nil
         }
     }
 
@@ -186,9 +156,9 @@ extension MedtrumPumpManager {
                     var candidate = self.state.rawValue
                     candidate.removeValue(forKey: "pendingTempBasal")
                     candidate.removeValue(forKey: "basalRecoveryCheckpoint")
+                    candidate.removeValue(forKey: "lastConfirmedBasalSegment")
                     candidate["basalDeliveryUncertain"] = false
                     candidate["awaitingBasalReply"] = false
-                    candidate["legacyBasalRecoveryAllowed"] = false
                     if let confirmedDose { candidate["basalDose"] = confirmedDose.rawValue }
                     let pulseCandidate = MedtrumPumpState(rawValue: candidate)
                     completedShort = StateSyncer.resolveAutomaticShortCandidate(state: pulseCandidate,
@@ -204,7 +174,7 @@ extension MedtrumPumpManager {
                     self.state.pendingTempBasal = nil
                     self.state.basalRecoveryCheckpoint = nil
                     self.state.basalDeliveryUncertain = false
-                    self.state.legacyBasalRecoveryAllowed = false
+                    self.state.lastConfirmedBasalSegment = nil
                     self.state.shortTempBasal = pulseCandidate.shortTempBasal
                     self.state.basalPulseContinuation = pulseCandidate.basalPulseContinuation
                     self.state.lastBasalPulseAt = pulseCandidate.lastBasalPulseAt
@@ -248,8 +218,20 @@ extension StateSyncer {
         return true
     }
 
-    static func unstartedAutomaticBasalReason(state: MedtrumPumpState, response: SynchronizePacketResponse,
-                                              now: Date, evidence: [MedtrumBasalRecoveryLogEntry], deviceIdentifier: String) -> String? {
+    static func verifiedPredecessorSegment(state: MedtrumPumpState, request: UnfinalizedDose) -> BasalData? {
+        guard let predecessor = state.lastConfirmedBasalSegment,
+              predecessor.sessionID == state.patchId,
+              predecessor.sessionStartedAt == state.patchActivatedAt,
+              predecessor.observedAt < request.startDate,
+              request.startDate.timeIntervalSince(predecessor.observedAt) <= 600 else { return nil }
+        return predecessor.segment
+    }
+
+    static func unstartedAutomaticBasalReason(
+        state: MedtrumPumpState,
+        response: SynchronizePacketResponse,
+        now: Date
+    ) -> String? {
         guard state.basalDeliveryUncertain, !state.awaitingBasalReply,
               state.shortTempBasal == nil || (state.shortTempBasal?.automaticPulse == true && state.shortTempBasal?.commandID == state.pendingTempBasal?.decisionId),
               let request = state.pendingTempBasal,
@@ -267,47 +249,14 @@ extension StateSyncer {
             return "unchanged_native_segment"
         }
 
-        // A pre-request native predecessor, not a host timestamp approximation, is required.
-        guard state.legacyBasalRecoveryAllowed, request.estimatedEndDate <= now,
+        // A pre-request confirmed native predecessor, not a host timestamp approximation, is required.
+        guard request.estimatedEndDate <= now,
               request.estimatedEndDate.timeIntervalSince(request.startDate) == 1800,
-              let prior = legacyBasalPredecessor(evidence, state: state, request: request,
-                deviceIdentifier: deviceIdentifier), prior.type == .ABSOLUTE_TEMP,
+              let prior = verifiedPredecessorSegment(state: state, request: request),
+              prior.type == .ABSOLUTE_TEMP,
               prior.rate != request.value, prior.sequence >= 1, prior.sequence < 65535,
               prior.sequence.rounded() == prior.sequence, basal.sequence == prior.sequence + 1,
               basal.startTime > prior.startTime else { return nil }
-        return "legacy_verified_adjacent_native_segment"
-    }
-
-    static func legacyBasalPredecessor(_ entries: [MedtrumBasalRecoveryLogEntry], state: MedtrumPumpState,
-                                      request: UnfinalizedDose, deviceIdentifier: String) -> BasalData? {
-        guard !deviceIdentifier.isEmpty else { return nil }
-        var packets: [(Date, SynchronizePacketResponse)] = []
-        for entry in entries.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard entry.deviceIdentifier == deviceIdentifier, entry.timestamp < request.startDate,
-                  request.startDate.timeIntervalSince(entry.timestamp) <= 600 else { continue }
-            let marker: String
-            if entry.message.hasPrefix("[INFO] PeripheralManager.swift - parseStateUpdate(") { marker = "State update: " }
-            else if entry.message.hasPrefix("[INFO] MedtrumPumpManager.swift - syncPumpData(") { marker = "Manual sync: " }
-            else { continue }
-            guard let range = entry.message.range(of: marker),
-                  let data = String(entry.message[range.upperBound...]).data(using: .utf8),
-                  let response = try? JSONDecoder().decode(SynchronizePacketResponse.self, from: data),
-                  !response.invalidPayload, !response.truncated, response.state.isDelivering else { return nil }
-            let expected = Double(state.patchId.toUInt64())
-            if let start = response.startTime, start != state.patchActivatedAt { return nil }
-            if let storage = response.storage, storage.patchId != expected { return nil }
-            if let basal = response.basal {
-                guard basal.patchId == expected else { return nil }
-                if let previous = packets.last?.1.basal,
-                   (basal.sequence != previous.sequence || basal.type != previous.type ||
-                    basal.startTime != previous.startTime || basal.rate != previous.rate) {
-                    // A newer segment cannot be attributed using an older full packet's identity.
-                    packets.removeAll()
-                }
-            }
-            if response.startTime == state.patchActivatedAt, response.storage?.patchId == expected,
-               response.basal?.patchId == expected { packets.append((entry.timestamp, response)) }
-        }
-        return packets.max(by: { $0.0 < $1.0 })?.1.basal
+        return "verified_adjacent_native_segment"
     }
 }

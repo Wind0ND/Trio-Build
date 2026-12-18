@@ -114,9 +114,9 @@ extension MedtrumPumpManager {
                 candidate["userBasalRecoveryAudit"] = audit
                 candidate.removeValue(forKey: "pendingTempBasal")
                 candidate.removeValue(forKey: "basalRecoveryCheckpoint")
+                candidate.removeValue(forKey: "lastConfirmedBasalSegment")
                 candidate["basalDeliveryUncertain"] = false
                 candidate["awaitingBasalReply"] = false
-                candidate["legacyBasalRecoveryAllowed"] = false
                 candidate["basalDose"] = dose.rawValue
                 candidate["basalState"] = BasalState.active.rawValue
                 candidate["pumpState"] = status.state.rawValue
@@ -127,7 +127,7 @@ extension MedtrumPumpManager {
                 self.state.basalRecoveryCheckpoint = nil
                 self.state.basalDeliveryUncertain = false
                 self.state.awaitingBasalReply = false
-                self.state.legacyBasalRecoveryAllowed = false
+                self.state.lastConfirmedBasalSegment = nil
                 self.state.basalDose = dose
                 self.state.basalState = .active
                 self.state.pumpState = status.state

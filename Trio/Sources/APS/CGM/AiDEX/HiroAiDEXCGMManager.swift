@@ -32,7 +32,11 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private var standardLifetimeActivation = false
     private var activationAttemptedAt: Date?
     private var clockVerified = false
+    private var reportedLifetimeDays: Int?
     private var lifetimeSnapshot = AiDEXLifetimeExperimentStatus()
+    private var cachedActivationAttempt: Date?
+    private var didLoadActivationAttempt = false
+    private var cachedLifetimePreparationAttempt: Bool?
     @MainActor private var connection: AiDEXNativeConnection?
     private let statusObservers = WeakSynchronizedSet<CGMManagerStatusObserver>()
 
@@ -73,8 +77,16 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             lifetimeSnapshot = restoredLifetime
         }
         selectedPeripheralID = (rawState["peripheralID"] as? String).flatMap(UUID.init(uuidString:))
+        if let days = rawState["reportedLifetimeDays"] as? Int, (15 ... 30).contains(days) {
+            reportedLifetimeDays = days
+        }
         if let start = rawState["startedAt"] as? Date {
-            timeline = AiDEXDirectTimeline(startedAt: start, lastAcceptedMinute: rawState["lastAcceptedMinute"] as? Int)
+            let maxMinutes = AiDEXProtocol.activeMinutes(forReportedDays: reportedLifetimeDays)
+            timeline = AiDEXDirectTimeline(
+                startedAt: start,
+                lastAcceptedMinute: rawState["lastAcceptedMinute"] as? Int,
+                maximumActiveMinutes: maxMinutes
+            )
         }
         if let value = rawState["lastGlucose"] as? Double, let date = rawState["lastSampleDate"] as? Date,
            (20...500).contains(value) { latest = (value, date) }
@@ -112,6 +124,9 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             raw["recentReadings"] = try? JSONEncoder().encode(readingHistory.samples)
             raw["activateNewSensor"] = activateNewSensor
             raw["activationAttemptedAt"] = activationAttemptedAt
+            if let reportedLifetimeDays {
+                raw["reportedLifetimeDays"] = reportedLifetimeDays
+            }
             if lifetimeSnapshot.stage != .idle {
                 raw["lifetimeStage"] = lifetimeSnapshot.stage.rawValue
                 raw["lifetimeOriginalHash"] = lifetimeSnapshot.originalHash
@@ -133,9 +148,13 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private var inoperable: Bool {
         clockMismatch || expired || [.unsupported, .authenticationFailed, .activationUnconfirmed].contains(connectionState)
     }
+    private var activeMinutes: Int {
+        timeline?.maximumActiveMinutes ?? AiDEXProtocol.activeMinutes(forReportedDays: reportedLifetimeDays)
+    }
+
     // Called only while holding the state lock.
     private var expired: Bool {
-        timeline.map { Date().timeIntervalSince($0.startedAt) >= TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60 } ?? false
+        timeline.map { Date().timeIntervalSince($0.startedAt) >= TimeInterval(activeMinutes) * 60 } ?? false
     }
     var inSignalLoss: Bool { locked { latest.map { Date().timeIntervalSince($0.date) >= 360 } ?? false } }
     var providesBLEHeartbeat: Bool { true }
@@ -146,7 +165,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     var appURL: URL? { nil }
     var sensorStartedAt: Date? { locked { timeline?.startedAt } }
     var sensorExpirationDate: Date? {
-        locked { timeline?.startedAt.addingTimeInterval(TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60) }
+        locked { timeline.map { $0.startedAt.addingTimeInterval(TimeInterval($0.maximumActiveMinutes) * 60) } }
     }
     // The protocol reference expects about seven minutes. A validated hardware
     // glucose frame ends the displayed warmup sooner; no synthetic sample is made.
@@ -167,7 +186,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                   [.waitingForData, .receiving].contains(connectionState) else { return false }
             if let latest {
                 let age = Date().timeIntervalSince(latest.date)
-                return age >= 0 && age < 360
+                return age >= -AiDEXDirectTimeline.clockDriftTolerance && age < 360
             }
             return Date() < timeline.startedAt.addingTimeInterval(Self.warmupDuration)
         }
@@ -202,7 +221,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         locked {
             let age = latest.map { Date().timeIntervalSince($0.date) }
             let usable = !deleted && !clockMismatch && !expired && timeline != nil &&
-                (age.map { $0 >= 0 && $0 < 360 } ?? false) &&
+                (age.map { $0 >= -AiDEXDirectTimeline.clockDriftTolerance && $0 < 360 } ?? false) &&
                 [.waitingForData, .receiving, .disconnected, .connecting, .authenticating].contains(connectionState)
             return CGMManagerStatus(hasValidSensorSession: usable,
                 inSensorWarmup: warmupEnd.map { $0 > Date() } ?? false,
@@ -278,6 +297,19 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
             }
         case let .activationAttempted(date):
             locked { activationAttemptedAt = date }
+        case let .deviceInfo(info):
+            locked {
+                guard (15 ... 30).contains(info.reportedDays) else { return }
+                reportedLifetimeDays = info.reportedDays
+                let limit = AiDEXProtocol.activeMinutes(forReportedDays: info.reportedDays)
+                if let existing = timeline, existing.maximumActiveMinutes != limit {
+                    timeline = AiDEXDirectTimeline(
+                        startedAt: existing.startedAt,
+                        lastAcceptedMinute: existing.lastAcceptedMinute,
+                        maximumActiveMinutes: limit
+                    )
+                }
+            }
         case let .lifetime(status):
             locked { lifetimeSnapshot = status }
         case let .sessionStart(start):
@@ -286,7 +318,12 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
                 if let timeline, abs(timeline.startedAt.timeIntervalSince(start)) > 1 {
                     clockMismatch = true
                     pendingSample = nil
-                } else if timeline == nil { timeline = AiDEXDirectTimeline(startedAt: start) }
+                } else if timeline == nil {
+                    timeline = AiDEXDirectTimeline(
+                        startedAt: start,
+                        maximumActiveMinutes: AiDEXProtocol.activeMinutes(forReportedDays: reportedLifetimeDays)
+                    )
+                }
                 clockVerified = !clockMismatch
                 if !clockMismatch { activateNewSensor = false }
             }
@@ -321,8 +358,12 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     private func flushPendingSample() {
         guard cgmManagerDelegate != nil else { return }
         let sample: NewGlucoseSample? = locked {
-            guard !deleted, !clockMismatch, !expired, let sample = pendingSample,
-                  Date().timeIntervalSince(sample.date) >= 0, Date().timeIntervalSince(sample.date) < 360 else {
+            guard !deleted, !clockMismatch, !expired, let sample = pendingSample else {
+                pendingSample = nil
+                return nil
+            }
+            let age = Date().timeIntervalSince(sample.date)
+            guard age >= -AiDEXDirectTimeline.clockDriftTolerance, age < 360 else {
                 pendingSample = nil
                 return nil
             }
@@ -387,14 +428,30 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
          kSecAttrAccount as String: serial]
     }
     private func readActivationAttempt() -> Date? {
+        if let cached = locked({ didLoadActivationAttempt ? cachedActivationAttempt : nil }) {
+            return cached
+        }
+        if locked({ didLoadActivationAttempt }) { return nil }
         var query = activationQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let text = String(data: data, encoding: .utf8),
-              let timestamp = Double(text), timestamp.isFinite else { return nil }
-        return Date(timeIntervalSince1970: timestamp)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let loaded: Date?
+        if status == errSecSuccess,
+           let data = result as? Data, let text = String(data: data, encoding: .utf8),
+           let timestamp = Double(text), timestamp.isFinite {
+            loaded = Date(timeIntervalSince1970: timestamp)
+        } else {
+            loaded = nil
+        }
+        if status == errSecSuccess || status == errSecItemNotFound {
+            locked {
+                didLoadActivationAttempt = true
+                cachedActivationAttempt = loaded
+            }
+        }
+        return loaded
     }
     private func saveActivationAttempt(_ date: Date) -> Bool {
         if let saved = readActivationAttempt() { return saved == date }
@@ -402,7 +459,12 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         query[kSecValueData as String] = Data(String(date.timeIntervalSince1970).utf8)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         // Add only. An existing attempt is never overwritten to authorize a replay.
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { return false }
+        locked {
+            didLoadActivationAttempt = true
+            cachedActivationAttempt = date
+        }
+        return true
     }
 
     private var lifetimePreparationQuery: [String: Any] {
@@ -411,14 +473,23 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         return query
     }
     private func hasLifetimePreparationAttempt() -> Bool {
+        if let cached = locked({ cachedLifetimePreparationAttempt }) { return cached }
         // An unavailable keychain is not permission to replay a preparation.
-        SecItemCopyMatching(lifetimePreparationQuery as CFDictionary, nil) != errSecItemNotFound
+        var ignored: CFTypeRef?
+        let status = SecItemCopyMatching(lifetimePreparationQuery as CFDictionary, &ignored)
+        let exists = status != errSecItemNotFound
+        if status == errSecSuccess || status == errSecItemNotFound {
+            locked { cachedLifetimePreparationAttempt = exists }
+        }
+        return exists
     }
     private func saveLifetimePreparationAttempt() -> Bool {
         var query = lifetimePreparationQuery
         query[kSecValueData as String] = Data([1])
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { return false }
+        locked { cachedLifetimePreparationAttempt = true }
+        return true
     }
 
     private func preserveLifetimeOriginal(_ table: Data) -> Bool {

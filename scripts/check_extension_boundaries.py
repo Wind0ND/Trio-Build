@@ -132,6 +132,19 @@ for banned_keep_alive in ("ReminderDeliveryArchive", "limited", "stallMinutes", 
 privacy_cred = (root / "PrivacyKit/Sources/PrivacyAppKit/PrivacyCredential.swift").read_text(encoding="utf-8")
 assert "CCKeyDerivationPBKDF" in privacy_cred, "PrivacyCredential.swift must use CommonCrypto CCKeyDerivationPBKDF"
 
+# Phase 3B architectural guardrails: AiDEX polling/drift/lifetime & Medtrum structured basal recovery.
+aidex_conn = (root / "AiDEXKit/Sources/AiDEXKit/AiDEXNativeConnection.swift").read_text(encoding="utf-8")
+assert "45_000_000_000" not in aidex_conn and "pollTask" not in aidex_conn, (
+    "AiDEXNativeConnection.swift must remain event-driven without 45s pollTask loop"
+)
+medtrum_recovery = (root / "MedtrumKit/MedtrumKit/PumpManager/MedtrumBasalRecovery.swift").read_text(encoding="utf-8")
+for banned_medtrum in ("legacyBasalPredecessor", "MedtrumBasalRecoveryLogEntry", "parseStateUpdate("):
+    assert banned_medtrum not in medtrum_recovery, (
+        f"MedtrumBasalRecovery.swift must not reintroduce {banned_medtrum}"
+    )
+ddm = (root / "Trio/Sources/APS/DeviceDataManager.swift").read_text(encoding="utf-8")
+assert "legacyBasalEvidenceProvider" not in ddm, "DeviceDataManager.swift must not wire legacyBasalEvidenceProvider"
+
 try:
     import yaml
     for wf in (root / ".github/workflows").glob("*.yml"):

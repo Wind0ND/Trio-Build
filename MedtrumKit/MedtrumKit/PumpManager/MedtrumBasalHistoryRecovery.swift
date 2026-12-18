@@ -97,7 +97,6 @@ struct MedtrumBasalHistoryCache {
 extension MedtrumPumpManager {
     /// Only reads native history. The caller subsequently applies one attributable full status.
     func withBasalHistory(for query: MedtrumBasalSyncContext, response: SynchronizePacketResponse,
-                          evidence: [MedtrumBasalRecoveryLogEntry],
                           completion: @escaping (SynchronizePacketResponse, MedtrumBasalHistoryResolution?) -> Void) {
         let anchor: BasalData? = deliveryLock.withLock {
             guard query.matches(self), query.canRecover, !basalHistoryReadInFlight,
@@ -105,16 +104,13 @@ extension MedtrumPumpManager {
                   let request = state.pendingTempBasal, request.automatic,
                   StateSyncer.basalRecoverySessionIsCurrent(response, state: state),
                   response.basal?.type == .STANDARD,
-                  StateSyncer.unstartedAutomaticBasalReason(state: state, response: response, now: Date(),
-                    evidence: evidence, deviceIdentifier: logDeviceIdentifier) == nil else { return nil }
+                  StateSyncer.unstartedAutomaticBasalReason(state: state, response: response, now: Date()) == nil else { return nil }
             if let c = state.basalRecoveryCheckpoint {
                 guard c.matches(request), c.baseline.sessionID == state.patchId,
                       c.baseline.sessionStartedAt == state.patchActivatedAt else { return nil }
                 return c.baseline.segment
             }
-            guard state.legacyBasalRecoveryAllowed else { return nil }
-            return StateSyncer.legacyBasalPredecessor(evidence, state: state, request: request,
-                deviceIdentifier: logDeviceIdentifier)
+            return StateSyncer.verifiedPredecessorSegment(state: state, request: request)
         }
         guard let anchor else { completion(response, nil); return }
         DispatchQueue.global(qos: .userInitiated).async {

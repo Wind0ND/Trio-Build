@@ -12,7 +12,6 @@ enum StateSyncer {
         fullSync: Bool,
         bolusAtQuery: UnfinalizedDose? = nil,
         recoveryQuery: MedtrumBasalSyncContext? = nil,
-        legacyEvidence: [MedtrumBasalRecoveryLogEntry] = [],
         historyResolution: MedtrumBasalHistoryResolution? = nil
     ) {
         pumpManager.deliveryLock.lock()
@@ -150,10 +149,14 @@ enum StateSyncer {
 
         var events: [NewPumpEvent] = []
         if verifiedQuery, let basal = syncResponse.basal, let query = recoveryQuery {
-            pumpManager.verifiedBasalBaseline = MedtrumBasalRecoveryBaseline(segment: basal,
+            let baseline = MedtrumBasalRecoveryBaseline(segment: basal,
                 sessionID: state.patchId, sessionStartedAt: state.patchActivatedAt!, observedAt: query.startedAt)
+            pumpManager.verifiedBasalBaseline = baseline
             pumpManager.verifiedPumpObservation = MedtrumVerifiedPumpObservation(sessionID: state.patchId,
                 sessionStart: state.patchActivatedAt!, date: query.startedAt)
+            if state.pendingTempBasal == nil, !state.basalDeliveryUncertain {
+                state.lastConfirmedBasalSegment = baseline
+            }
         }
         var allowBasalUpdate = state.shortTempBasal == nil
         let pendingShortCommand = state.pendingTempBasal?.decisionId
@@ -192,8 +195,7 @@ enum StateSyncer {
                     historyCommitRequired = state.shortTempBasal?.automaticPulse == true
                     recovered = (query, "confirmed_native_temp_segment")
                     pumpManager.basalRecoveryInProgress = true
-                } else if let reason = unstartedAutomaticBasalReason(state: state, response: syncResponse, now: syncDate,
-                    evidence: legacyEvidence, deviceIdentifier: pumpManager.logDeviceIdentifier) {
+                } else if let reason = unstartedAutomaticBasalReason(state: state, response: syncResponse, now: syncDate) {
                     recovered = (query, reason)
                     pumpManager.basalRecoveryInProgress = true
                 } else if !pumpManager.basalRecoveryBlockReported {

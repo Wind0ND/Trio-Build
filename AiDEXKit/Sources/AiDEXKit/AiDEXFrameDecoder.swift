@@ -23,6 +23,12 @@ public enum AiDEXProtocol {
     public static let payloadLength = 20
     public static let crcCoveredLength = 16
     public static let maximumActiveMinutes = 21_600
+    public static let maximumExtendedMinutes = 43_200
+
+    public static func activeMinutes(forReportedDays days: Int?) -> Int {
+        guard let days, (15 ... 30).contains(days) else { return maximumActiveMinutes }
+        return days * 1_440
+    }
     public static let minimumGlucoseMgdL = 18
     public static let maximumGlucoseMgdL = 800
     public static let currentWordFlag: UInt16 = 0x8000
@@ -83,7 +89,10 @@ public enum AiDEXFrameDecoder {
     /// Decodes only an exact 2-byte company ID plus 20-byte measurement
     /// payload, checks the proprietary CRC, and rejects every unsupported
     /// field before exposing a value.
-    public static func decode(manufacturerData: Data) -> AiDEXFrameDecodeResult {
+    public static func decode(
+        manufacturerData: Data,
+        maximumActiveMinutes: Int = AiDEXProtocol.maximumActiveMinutes
+    ) -> AiDEXFrameDecodeResult {
         guard manufacturerData.count == AiDEXProtocol.manufacturerDataLength ||
             manufacturerData.count == AiDEXProtocol.scanResponseDataLength
         else {
@@ -113,7 +122,7 @@ public enum AiDEXFrameDecoder {
         guard status == 0 else {
             return .rejected(.statusNotReady(status))
         }
-        guard activeMinutes < AiDEXProtocol.maximumActiveMinutes else {
+        guard activeMinutes < maximumActiveMinutes else {
             return .rejected(.expired(activeMinutes))
         }
 

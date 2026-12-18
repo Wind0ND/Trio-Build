@@ -11,7 +11,10 @@ public struct AiDEXNativeReading: Equatable, Sendable {
 }
 
 public enum AiDEXNativeProtocol {
-    public static func decodeGlucose(_ plaintext: Data) -> AiDEXNativeReading? {
+    public static func decodeGlucose(
+        _ plaintext: Data,
+        maximumActiveMinutes: Int = AiDEXProtocol.maximumActiveMinutes
+    ) -> AiDEXNativeReading? {
         let bytes = [UInt8](plaintext)
         guard bytes.count == 17,
               crc16(Data(bytes.prefix(15))) == UInt16(bytes[15]) | UInt16(bytes[16]) << 8 else { return nil }
@@ -30,7 +33,7 @@ public enum AiDEXNativeProtocol {
         }
         let raw = packed & 0x03FF
         let value = Double(raw) * scale
-        guard minute > 0, minute < AiDEXProtocol.maximumActiveMinutes,
+        guard minute > 0, minute < maximumActiveMinutes,
               packed != 0xFFFF, packed & 0x8000 != 0, raw != 0x03FF,
               (20...500).contains(value) else { return nil }
         return AiDEXNativeReading(elapsedMinutes: minute, glucoseMgdL: value)
@@ -97,21 +100,27 @@ public enum AiDEXNativeProtocol {
 
     /// Connected 0x11 replies carry the same measurement fields as advertisements.
     /// Call only after verifying the complete encrypted response's CRC16.
-    public static func connectedBroadcast(_ response: Data) -> AiDEXNativeReading? {
+    public static func connectedBroadcast(
+        _ response: Data,
+        maximumActiveMinutes: Int = AiDEXProtocol.maximumActiveMinutes
+    ) -> AiDEXNativeReading? {
         guard validResponse(response) else { return nil }
         let bytes = [UInt8](response)
         guard bytes[0] == 0x11, bytes[1] == 1 else { return nil }
         let payload = Data(bytes.dropFirst(2).dropLast(2))
         guard [10, 16, 20].contains(payload.count) else { return nil }
         if payload.count == 20 {
-            guard case let .success(reading) = AiDEXFrameDecoder.decode(manufacturerData: Data([0x59,0]) + payload) else { return nil }
+            guard case let .success(reading) = AiDEXFrameDecoder.decode(
+                manufacturerData: Data([0x59, 0]) + payload,
+                maximumActiveMinutes: maximumActiveMinutes
+            ) else { return nil }
             return AiDEXNativeReading(elapsedMinutes: reading.activeMinutes, glucoseMgdL: Double(reading.glucoseMgdL))
         }
         let p = [UInt8](payload)
         let minute = Int(p[0]) | Int(p[1]) << 8
         let word = UInt16(p[5]) | UInt16(p[6]) << 8
         let glucose = Double(word & 0x03FF)
-        guard p[2] == 0, minute > 0, minute < 21_600, word != 0xFFFF,
+        guard p[2] == 0, minute > 0, minute < maximumActiveMinutes, word != 0xFFFF,
               word & 0x8000 != 0, (20...500).contains(glucose) else { return nil }
         return AiDEXNativeReading(elapsedMinutes: minute, glucoseMgdL: glucose)
     }
@@ -146,23 +155,43 @@ public enum AiDEXNativeProtocol {
 }
 
 public struct AiDEXDirectTimeline: Equatable, Codable, Sendable {
+    public static let clockDriftTolerance: TimeInterval = 120
+
     public let startedAt: Date
     public private(set) var lastAcceptedMinute: Int?
+    public let maximumActiveMinutes: Int
 
-    public init(startedAt: Date, lastAcceptedMinute: Int? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case startedAt, lastAcceptedMinute, maximumActiveMinutes
+    }
+
+    public init(
+        startedAt: Date,
+        lastAcceptedMinute: Int? = nil,
+        maximumActiveMinutes: Int = AiDEXProtocol.maximumActiveMinutes
+    ) {
         self.startedAt = startedAt
         self.lastAcceptedMinute = lastAcceptedMinute
+        self.maximumActiveMinutes = maximumActiveMinutes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        lastAcceptedMinute = try container.decodeIfPresent(Int.self, forKey: .lastAcceptedMinute)
+        maximumActiveMinutes = try container.decodeIfPresent(Int.self, forKey: .maximumActiveMinutes)
+            ?? AiDEXProtocol.maximumActiveMinutes
     }
 
     public mutating func accept(_ reading: AiDEXNativeReading, receivedAt: Date) -> Date? {
-        guard reading.elapsedMinutes > 0, reading.elapsedMinutes < AiDEXProtocol.maximumActiveMinutes,
+        guard reading.elapsedMinutes > 0, reading.elapsedMinutes < maximumActiveMinutes,
               (20...500).contains(reading.glucoseMgdL),
-              receivedAt.timeIntervalSince(startedAt) < TimeInterval(AiDEXProtocol.maximumActiveMinutes) * 60,
+              receivedAt.timeIntervalSince(startedAt) < TimeInterval(maximumActiveMinutes) * 60,
               lastAcceptedMinute.map({ reading.elapsedMinutes > $0 }) ?? true else { return nil }
         let sampleDate = startedAt.addingTimeInterval(TimeInterval(reading.elapsedMinutes) * 60)
         let age = receivedAt.timeIntervalSince(sampleDate)
-        guard age >= 0, age < 360 else { return nil }
+        guard age >= -Self.clockDriftTolerance, age < 360 else { return nil }
         lastAcceptedMinute = reading.elapsedMinutes
-        return sampleDate
+        return min(sampleDate, receivedAt)
     }
 }

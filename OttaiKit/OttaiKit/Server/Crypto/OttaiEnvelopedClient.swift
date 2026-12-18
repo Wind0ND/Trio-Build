@@ -238,16 +238,7 @@ public actor OttaiEnvelopedClient {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         backend.applyBaseHeaders(&request)
 
-        wireLogRequest("POST", "security/exchangeKey", request, plaintext: bodyJSON)
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await urlSession.data(for: request)
-            try Self.checkStatus(response, data)
-        } catch {
-            wireLogError("security/exchangeKey", error)
-            throw error
-        }
-        wireLogResponse("security/exchangeKey", response, body: data)
+        let data = try await performRequest(request, logPath: "security/exchangeKey", plaintextForLog: bodyJSON)
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw TransportError.badResponse("handshake body not JSON")
         }
@@ -385,20 +376,9 @@ public actor OttaiEnvelopedClient {
         var request = URLRequest(url: comps.url!)
         request.httpMethod = "GET"
         applyCipherHeaders(&request, env)
-        applyAuthHeaders(&request, extraHeaders, includeProductModel: includeProductModel, authed: authed)
+        applyHeaders(&request, plain: false, extraHeaders: extraHeaders, includeProductModel: includeProductModel, authed: authed)
 
-        wireLogRequest("GET", path, request, plaintext: bodyJSON)
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await urlSession.data(for: request)
-            try Self.checkStatus(response, data)
-        } catch {
-            wireLogError(path, error)
-            throw error
-        }
-        let plaintext = try decryptEnvelopeOrPassthrough(data, session: session)
-        wireLogResponse(path, response, body: plaintext)
-        return plaintext
+        return try await performRequest(request, logPath: path, plaintextForLog: bodyJSON, decryptWith: session)
     }
 
     /// Enveloped POST: `cipherBody*` ride in the JSON body. The real body is encrypted;
@@ -461,20 +441,9 @@ public actor OttaiEnvelopedClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: cipherBody)
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         applyCipherHeaders(&request, env)
-        applyAuthHeaders(&request, extraHeaders, includeProductModel: includeProductModel, authed: authed)
+        applyHeaders(&request, plain: false, extraHeaders: extraHeaders, includeProductModel: includeProductModel, authed: authed)
 
-        wireLogRequest(method, url.path, request, plaintext: bodyJSON)
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await urlSession.data(for: request)
-            try Self.checkStatus(response, data)
-        } catch {
-            wireLogError(url.path, error)
-            throw error
-        }
-        let plaintext = try decryptEnvelopeOrPassthrough(data, session: session)
-        wireLogResponse(url.path, response, body: plaintext)
-        return plaintext
+        return try await performRequest(request, logPath: url.path, plaintextForLog: bodyJSON, decryptWith: session)
     }
 
     private func applyCipherHeaders(_ request: inout URLRequest, _ env: OttaiSecureChannel.Envelope) {
@@ -488,18 +457,43 @@ public actor OttaiEnvelopedClient {
     /// When `authed` is false, withhold `Authorization`/`customerId` even if we hold an access
     /// token. `user/apiToken`, `user/mail/login`, and `jwt/refreshToken` must not carry it;
     /// `jwt/refreshToken` passes its own `customerId`/`refreshToken`/`accessToken` headers instead.
-    private func applyAuthHeaders(
+    private func applyHeaders(
         _ request: inout URLRequest,
-        _ extraHeaders: [String: String],
+        plain: Bool,
+        extraHeaders: [String: String],
         includeProductModel: Bool = false,
         authed: Bool = true
     ) {
-        backend.applyBaseHeaders(&request, includeProductModel: includeProductModel)
+        if plain {
+            backend.applyPlainHeaders(&request, includeProductModel: includeProductModel)
+        } else {
+            backend.applyBaseHeaders(&request, includeProductModel: includeProductModel)
+        }
         if authed, let access = backend.credentials.accessToken {
             request.setValue(access, forHTTPHeaderField: "Authorization") // raw JWT, no "Bearer"
             request.setValue(backend.userId ?? "", forHTTPHeaderField: "customerId")
         }
         for (k, v) in extraHeaders { request.setValue(v, forHTTPHeaderField: k) }
+    }
+
+    private func performRequest(
+        _ request: URLRequest,
+        logPath: String,
+        plaintextForLog: Data,
+        decryptWith session: OttaiSecureChannel.Session? = nil
+    ) async throws -> Data {
+        wireLogRequest(request.httpMethod ?? "GET", logPath, request, plaintext: plaintextForLog)
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await urlSession.data(for: request)
+            try Self.checkStatus(response, data)
+        } catch {
+            wireLogError(logPath, error)
+            throw error
+        }
+        let bodyData = try session.map { try decryptEnvelopeOrPassthrough(data, session: $0) } ?? data
+        wireLogResponse(logPath, response, body: bodyData)
+        return bodyData
     }
 
     /// Decrypt a response envelope, or pass the body through if it isn't enveloped.
@@ -527,23 +521,8 @@ public actor OttaiEnvelopedClient {
     ) async throws -> Data {
         var request = URLRequest(url: backend.plainEndpoint(path))
         request.httpMethod = "GET"
-        backend.applyPlainHeaders(&request)
-        if authed, let access = backend.credentials.accessToken {
-            request.setValue(access, forHTTPHeaderField: "Authorization")
-            request.setValue(backend.userId ?? "", forHTTPHeaderField: "customerId")
-        }
-        for (k, v) in extraHeaders { request.setValue(v, forHTTPHeaderField: k) }
-        wireLogRequest("GET", path, request, plaintext: Data())
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await urlSession.data(for: request)
-            try Self.checkStatus(response, data)
-        } catch {
-            wireLogError(path, error)
-            throw error
-        }
-        wireLogResponse(path, response, body: data)
-        return data
+        applyHeaders(&request, plain: true, extraHeaders: extraHeaders, authed: authed)
+        return try await performRequest(request, logPath: path, plaintextForLog: Data())
     }
 
     /// Plaintext POST on the CN transport (`user/smsCode`, `user/smsLogin`).
@@ -581,39 +560,14 @@ public actor OttaiEnvelopedClient {
         request.httpMethod = method
         request.httpBody = bodyJSON
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        applyPlainAuthHeaders(
+        applyHeaders(
             &request,
-            extraHeaders,
+            plain: true,
+            extraHeaders: extraHeaders,
             includeProductModel: includeProductModel,
             authed: authed
         )
-        wireLogRequest(method, url.path, request, plaintext: bodyJSON)
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await urlSession.data(for: request)
-            try Self.checkStatus(response, data)
-        } catch {
-            wireLogError(url.path, error)
-            throw error
-        }
-        // No envelope to peel: the body is already plaintext JSON.
-        wireLogResponse(url.path, response, body: data)
-        return data
-    }
-
-    /// `applyAuthHeaders` counterpart for the plaintext transport.
-    private func applyPlainAuthHeaders(
-        _ request: inout URLRequest,
-        _ extraHeaders: [String: String],
-        includeProductModel: Bool = false,
-        authed: Bool = true
-    ) {
-        backend.applyPlainHeaders(&request, includeProductModel: includeProductModel)
-        if authed, let access = backend.credentials.accessToken {
-            request.setValue(access, forHTTPHeaderField: "Authorization")
-            request.setValue(backend.userId ?? "", forHTTPHeaderField: "customerId")
-        }
-        for (k, v) in extraHeaders { request.setValue(v, forHTTPHeaderField: k) }
+        return try await performRequest(request, logPath: url.path, plaintextForLog: bodyJSON)
     }
 
     private static func checkStatus(_ response: URLResponse, _ data: Data) throws {

@@ -134,15 +134,6 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
                             }
                         }
                     }
-                    medtrum.legacyBasalEvidenceProvider = { [weak self] window, completion in
-                        guard let self else { completion([]); return }
-                        Task {
-                            let entries = await self.deviceLogStore.entries(in: window, managerIdentifier: "Medtrum")
-                            completion(entries.map {
-                                MedtrumBasalRecoveryLogEntry(timestamp: $0.timestamp, deviceIdentifier: $0.deviceIdentifier, message: $0.message)
-                            })
-                        }
-                    }
                 }
 
                 // Re-apply the latest CGM-aligned heartbeat request to a freshly set pump

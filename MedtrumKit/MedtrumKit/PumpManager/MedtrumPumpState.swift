@@ -131,11 +131,12 @@ public class MedtrumPumpState: RawRepresentable {
         awaitingBolusReply = false
         pendingTempBasal = (rawValue["pendingTempBasal"] as? UnfinalizedDose.RawValue).flatMap(UnfinalizedDose.init(rawValue:))
         userBasalRecoveryAudit = rawValue["userBasalRecoveryAudit"] as? [[String: Any]] ?? []
-        legacyBasalRecoveryAllowed = rawValue["legacyBasalRecoveryAllowed"] as? Bool ??
-            (rawValue["basalRecoveryVersion"] == nil && pendingTempBasal != nil)
+        if let data = rawValue["lastConfirmedBasalSegment"] as? Data {
+            lastConfirmedBasalSegment = try? JSONDecoder().decode(MedtrumBasalRecoveryBaseline.self, from: data)
+        }
         if let data = rawValue["basalRecoveryCheckpoint"] as? Data {
             basalRecoveryCheckpoint = try? JSONDecoder().decode(MedtrumBasalRecoveryCheckpoint.self, from: data)
-            if basalRecoveryCheckpoint == nil { legacyBasalRecoveryAllowed = false }
+            if basalRecoveryCheckpoint == nil { lastConfirmedBasalSegment = nil }
         }
         if let data = rawValue["shortTempBasal"] as? Data,
            let intent = try? JSONDecoder().decode(MedtrumShortTempBasal.self, from: data), intent.isValid {
@@ -242,7 +243,7 @@ public class MedtrumPumpState: RawRepresentable {
         value["userBasalRecoveryAudit"] = userBasalRecoveryAudit
         value["basalRecoveryCheckpoint"] = basalRecoveryCheckpoint.flatMap { try? JSONEncoder().encode($0) }
         value["basalRecoveryVersion"] = 1
-        value["legacyBasalRecoveryAllowed"] = legacyBasalRecoveryAllowed
+        value["lastConfirmedBasalSegment"] = lastConfirmedBasalSegment.flatMap { try? JSONEncoder().encode($0) }
         value["shortTempBasal"] = shortTempBasal.flatMap { try? JSONEncoder().encode($0) }
         value["manualBasalMaximum"] = manualBasalMaximum
         value["lastBasalPulseAt"] = lastBasalPulseAt
@@ -360,7 +361,7 @@ public class MedtrumPumpState: RawRepresentable {
     var pendingTempBasal: UnfinalizedDose?
     var userBasalRecoveryAudit: [[String: Any]] = []
     var basalRecoveryCheckpoint: MedtrumBasalRecoveryCheckpoint?
-    var legacyBasalRecoveryAllowed = false
+    var lastConfirmedBasalSegment: MedtrumBasalRecoveryBaseline?
     var shortTempBasal: MedtrumShortTempBasal?
     var lastBasalPulseAt: Date?
     var lastBasalPulseSessionID: Data?

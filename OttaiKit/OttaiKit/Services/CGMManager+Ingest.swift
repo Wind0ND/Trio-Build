@@ -12,20 +12,22 @@ import Foundation
 extension OttaiCGMManager {
     @MainActor func ingest(_ sample: GlucoseSample) {
         if sample.source == .realtime { OttaiDiagnosticEvent.recordPipeline(.transport, .received) }
+        var draft = state
+        defer {
+            if draft != state { setState(draft) }
+        }
         // A live reading is proof the sensor is running. A fault latched from a
         // pre-stream cmd-state readout must not outlive it, or the sensor stays
         // "uninitialized" forever and every later reading is dropped on the
         // doorstep.
-        if state.sensorNeedsReplacement, sample.source == .realtime,
-           case .deviceStateUnactivated? = state.sensorFault, state.activatedAt != nil
+        if draft.sensorNeedsReplacement, sample.source == .realtime,
+           case .deviceStateUnactivated? = draft.sensorFault, draft.activatedAt != nil
         {
             logger.info("clearing a stale unactivated fault: the sensor is streaming")
-            var healed = state
-            healed.sensorFault = nil
-            setState(healed)
+            draft.sensorFault = nil
         }
 
-        if state.sensorNeedsReplacement {
+        if draft.sensorNeedsReplacement {
             logger.debug("sensor marked for replacement; dropping seq=\(sample.sequence) (\(Int(sample.valueMgDL)) mg/dL)")
             return
         }
@@ -44,7 +46,7 @@ extension OttaiCGMManager {
         // receipt time and elapsed-seconds field; backfilled frames' receipt
         // time is "when we requested history", not "when the reading was
         // taken", so it must never feed this.
-        var activatedAt = state.activatedAt
+        var activatedAt = draft.activatedAt
         if activatedAt == nil, sample.source == .realtime, let elapsedSeconds = sample.elapsedSeconds {
             activatedAt = sample.date.addingTimeInterval(-elapsedSeconds)
         }
@@ -93,50 +95,34 @@ extension OttaiCGMManager {
 
         let isWarmupReading = Self.isWarmup(
             elapsedSeconds: sample.elapsedSeconds,
-            preheatDuration: state.preheatDuration
+            preheatDuration: draft.preheatDuration
         )
-        // Two clocks must agree before a reading is thrown away as past wear.
-        // The sensor's own elapsed counter dates a reading, but a reconnect can
-        // hand back a counter from a different base, and a counter that is months
-        // ahead would silently drop every live reading while painting the sensor
-        // as expired. Wall-clock age against the activation record is the second
-        // opinion.
         let wallPastWear: Bool
-        if let activatedAt = state.activatedAt,
-           let wear = state.lifecycleDuration
+        if let activatedAt = draft.activatedAt,
+           let wear = draft.lifecycleDuration
         {
             wallPastWear = Date().timeIntervalSince(activatedAt) >= wear
         } else {
             wallPastWear = false
         }
-        let sensorPastWear = sample.elapsedSeconds.flatMap { elapsed in state.lifecycleDuration.map { elapsed >= $0 } } ?? false
+        let sensorPastWear = sample.elapsedSeconds.flatMap { elapsed in draft.lifecycleDuration.map { elapsed >= $0 } } ?? false
         let isExpiredReading = wallPastWear && sensorPastWear
-        if !isWarmupReading, !isExpiredReading { recordSample(sample) }
+        if !isWarmupReading, !isExpiredReading { recordSample(sample, into: &draft) }
 
-        let previousGridSequence = state.lastGridSequence
-        var updated = state
+        let previousGridSequence = draft.lastGridSequence
 
-        // Never move the freshness marker backwards for an old backfilled
-        // record. Ordered by the sensor's elapsed field rather than by the
-        // dates themselves, so nothing here depends on the phone's clock or on
-        // `activatedAt` being right.
-        // Only a live record can be the newest one, and it updates both halves
-        // of the pair together: an elapsed value paired with a receipt instant
-        // from a different frame would misstate the age by the difference.
         if sample.source == .realtime,
            let elapsedSeconds = sample.elapsedSeconds,
-           elapsedSeconds >= (updated.latestElapsedSeconds ?? -1)
+           elapsedSeconds >= (draft.latestElapsedSeconds ?? -1)
         {
-            updated.latestReadingTimestamp = sample.date
-            updated.latestElapsedSeconds = elapsedSeconds
-            updated.latestElapsedReceivedAt = receivedAt
+            draft.latestReadingTimestamp = sample.date
+            draft.latestElapsedSeconds = elapsedSeconds
+            draft.latestElapsedReceivedAt = receivedAt
         }
 
-        if state.activatedAt == nil, let activatedAt {
-            updated.sensors.setActivatedAt(activatedAt)
+        if draft.activatedAt == nil, let activatedAt {
+            draft.sensors.setActivatedAt(activatedAt)
         }
-        setState(updated)
-        notifyStateObservers()
 
         updateStatusDetail(nil)
 
@@ -145,11 +131,6 @@ extension OttaiCGMManager {
             return
         }
 
-        // The sensor keeps streaming past the end of its wear window; those
-        // records are beyond what the calibration covers, so like warmup they
-        // are dropped here rather than shown or dosed on. The freshness
-        // markers above still advance, so a chatty dead sensor doesn't read
-        // as signal loss.
         if isExpiredReading {
             logger.debug("past wear: \(Int(sample.valueMgDL)) mg/dL seq=\(sample.sequence); not forwarding")
             return
@@ -158,10 +139,10 @@ extension OttaiCGMManager {
         // Treatment availability is bounded by the manufacturer's timing on both clocks.
         // A display extension, a stale counter, or missing metadata cannot extend it.
         guard Self.acceptsForHost(
-            elapsed: sensorElapsed, wallAge: state.activatedAt.map { receivedAt.timeIntervalSince($0) },
-            warmup: state.preheatDuration, ratedWear: state.activeDuration
+            elapsed: sensorElapsed, wallAge: draft.activatedAt.map { receivedAt.timeIntervalSince($0) },
+            warmup: draft.preheatDuration, ratedWear: draft.activeDuration
         ) else {
-            recordForwardingOutcome(forSequence: sample.sequence, wasForwarded: false, skipReason: "Outside verified sensor wear")
+            recordForwardingOutcome(forSequence: sample.sequence, wasForwarded: false, skipReason: "Outside verified sensor wear", into: &draft)
             return
         }
 
@@ -170,7 +151,8 @@ extension OttaiCGMManager {
             recordForwardingOutcome(
                 forSequence: sample.sequence,
                 wasForwarded: false,
-                skipReason: "Sensor reported fault"
+                skipReason: "Sensor reported fault",
+                into: &draft
             )
             return
         }
@@ -195,15 +177,18 @@ extension OttaiCGMManager {
                         .error(
                             "implausible data broken tier (\(event.reason.rawValue)) at seq=\(sample.sequence); declaring sensor failed"
                         )
+                    if draft != state { setState(draft) }
                     markSensorFailed(OttaiSensorFault(kind: .signalImplausible, raw: Data(), receivedAt: sample.date))
+                    draft = state
                 }
             }
         }
-        if state.sensorFault != nil {
+        if draft.sensorFault != nil {
             recordForwardingOutcome(
                 forSequence: sample.sequence,
                 wasForwarded: false,
-                skipReason: "Sensor declared failed (implausible data)"
+                skipReason: "Sensor declared failed (implausible data)",
+                into: &draft
             )
             return
         }
@@ -215,36 +200,28 @@ extension OttaiCGMManager {
             recordForwardingOutcome(
                 forSequence: sample.sequence,
                 wasForwarded: false,
-                skipReason: "Implausible data streak"
+                skipReason: "Implausible data streak",
+                into: &draft
             )
             return
         }
 
         if sample.source == .realtime {
-            if Self.isOnForwardGrid(sequence: sample.sequence), let preheat = state.preheatDuration {
-                var received = state
-                received.observeGrid(sample.sequence, firstUsable: Self.firstBackfillableSequence(preheatDuration: preheat))
-                if received != state { setState(received) }
+            if Self.isOnForwardGrid(sequence: sample.sequence), let preheat = draft.preheatDuration {
+                draft.observeGrid(sample.sequence, firstUsable: Self.firstBackfillableSequence(preheatDuration: preheat))
             }
             // A still-connected link can miss a grid point too. Each valid live wake may repair it.
             Foundation.NotificationCenter.default.post(name: .init("com.trio.cgm.sourceActivity"), object: nil)
             firePendingBackfill(newest: sample.sequence, previousGridSequence: previousGridSequence)
         }
 
-        // The sensor pushes every minute; Loop doses on a 5-minute cadence.
-        // Which readings get forwarded is decided entirely by the sensor's own
-        // counter — every 5th record, live or backfilled, no wall-clock
-        // comparison anywhere — for the same reason `date` comes from the
-        // sensor's elapsed-seconds field: receipt times drift with BLE latency
-        // and reconnect churn, the sequence doesn't. One grid shared by both
-        // sources is what stops them landing a minute apart or out of order,
-        // and every point on it clears stock Trio's 3.5-min backfill dedupe.
         guard Self.isOnForwardGrid(sequence: sample.sequence) else {
             logger.debug("not forwarding \(Int(sample.valueMgDL)) mg/dL seq=\(sample.sequence): off the 5-min grid")
             recordForwardingOutcome(
                 forSequence: sample.sequence,
                 wasForwarded: false,
-                skipReason: "不在 5 分钟网格上"
+                skipReason: "不在 5 分钟网格上",
+                into: &draft
             )
             return
         }
@@ -253,10 +230,10 @@ extension OttaiCGMManager {
         // the priority request. Leave the older cursor intact, but submit that
         // exact sample only once.
         if sample.source == .historicalBackfill,
-           !state.pendingHistoryGrid.contains(sample.sequence),
+           !draft.pendingHistoryGrid.contains(sample.sequence),
            let lastPriorityGrid, lastPriorityGrid.sequence == sample.sequence, lastPriorityGrid.date == sample.date
         {
-            recordForwardingOutcome(forSequence: sample.sequence, wasForwarded: true, skipReason: nil)
+            recordForwardingOutcome(forSequence: sample.sequence, wasForwarded: true, skipReason: nil, into: &draft)
             return
         }
 
@@ -288,26 +265,23 @@ extension OttaiCGMManager {
         // passes every forwarding gate. `latestSample` is cleared on attach and
         // set only by forwarded live samples, so this is once per new sensor;
         // warmup/backfill/off-grid frames cannot trigger or repeat it.
-        let isFirstForwardedLiveSample = sample.source != .historicalBackfill && state.latestSample == nil
-
-        var stamped = state
+        let isFirstForwardedLiveSample = sample.source != .historicalBackfill && draft.latestSample == nil
 
         if sample.source != .historicalBackfill {
-            stamped.latestSample = sample.withForwardingOutcome(wasForwarded: true, skipReason: nil)
+            draft.latestSample = sample.withForwardingOutcome(wasForwarded: true, skipReason: nil)
         }
-        setState(stamped)
-        recordForwardingOutcome(forSequence: sample.sequence, wasForwarded: true, skipReason: nil)
+        recordForwardingOutcome(forSequence: sample.sequence, wasForwarded: true, skipReason: nil, into: &draft)
         if isFirstForwardedLiveSample {
             OttaiDiagnosticEvent.record(.firstReading, .present)
         }
 
         if sample.source == .historicalBackfill {
-            if !submitPriorityGridIfReady(sample, newSample: newSample) {
+            if !submitPriorityGridIfReady(sample, newSample: newSample, into: &draft) {
                 pendingBackfillSamples.append(newSample)
             }
         } else {
-            flushPendingBackfill()
-            submitGridSamples([newSample])
+            flushPendingBackfill(into: &draft)
+            submitGridSamples([newSample], into: &draft)
         }
     }
 
@@ -388,20 +362,34 @@ extension OttaiCGMManager {
     }
 
     @MainActor func flushPendingBackfill() {
+        var next = state
+        flushPendingBackfill(into: &next)
+        if next != state { setState(next) }
+    }
+
+    @MainActor private func flushPendingBackfill(into draft: inout OttaiCGMManagerState) {
         guard !pendingBackfillSamples.isEmpty else { return }
         let batch = pendingBackfillSamples
         pendingBackfillSamples.removeAll()
         logger.debug("backfill: flushing \(batch.count) sample(s) to Loop in one batch")
-        submitGridSamples(batch)
+        submitGridSamples(batch, into: &draft)
     }
 
     @MainActor @discardableResult func submitGridSamples(_ samples: [NewGlucoseSample]) -> Bool {
+        var next = state
+        let sent = submitGridSamples(samples, into: &next)
+        if next != state { setState(next) }
+        return sent
+    }
+
+    @MainActor @discardableResult func submitGridSamples(
+        _ samples: [NewGlucoseSample],
+        into draft: inout OttaiCGMManagerState
+    ) -> Bool {
         guard let delegateQueue, cgmManagerDelegate != nil, let newest = samples.map(\.date).max() else { return false }
-        if newest > (state.latestForwardedToLoopAt ?? .distantPast) {
-            var submitted = state
-            submitted.latestForwardedToLoopAt = newest
-            submitted.lastGridSubmissionAt = Date()
-            setState(submitted)
+        if newest > (draft.latestForwardedToLoopAt ?? .distantPast) {
+            draft.latestForwardedToLoopAt = newest
+            draft.lastGridSubmissionAt = Date()
         }
         delegateQueue.async { [weak self] in
             guard let self else { return }
