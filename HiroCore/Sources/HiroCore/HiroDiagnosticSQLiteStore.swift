@@ -40,6 +40,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     private let maxEvents: Int
     private let now: @Sendable () -> Date
     private var insertsSincePrune = 0
+    private var cachedRowCount = 0
     private static let pruneInterval = 64
 
     public init(
@@ -73,8 +74,9 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     public func enqueue(_ record: HiroDiagnosticRecord) {
         queue.async { [self] in
             insertLocked(record)
+            cachedRowCount += 1
             insertsSincePrune += 1
-            if insertsSincePrune >= Self.pruneInterval {
+            if cachedRowCount > maxEvents || insertsSincePrune >= Self.pruneInterval {
                 insertsSincePrune = 0
                 pruneLocked(at: now())
             }
@@ -89,8 +91,8 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
                 for record in records {
                     insertLocked(record)
                 }
-                pruneLocked(at: now())
             }
+            pruneLocked(at: now())
         }
     }
 
@@ -136,6 +138,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     public func removeAllSync() {
         queue.sync {
             try? database?.execute("DELETE FROM diagnostic_events;")
+            cachedRowCount = 0
             insertsSincePrune = 0
         }
     }
@@ -171,6 +174,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
         let total: Int = (try? database.withStatement("SELECT COUNT(*) FROM diagnostic_events;") { stmt in
             sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
         }) ?? 0
+        cachedRowCount = total
         guard total > maxEvents else { return }
 
         // Preserve recent failures (up to 256) and lifecycle/alert evidence (up to 1000) independently of high-volume transport.
@@ -221,6 +225,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
                 }
             }
         }
+        cachedRowCount = max(0, total - toDelete.count)
     }
 
     private func queryIDs(database: HiroSQLiteDatabase, sql: String) throws -> [Int64] {

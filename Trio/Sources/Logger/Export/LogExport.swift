@@ -209,7 +209,7 @@ final class LogExport: Injectable {
     /// snapshot and no algorithm data; the only content is the allowlisted
     /// event stream plus schema/version/window metadata.
     private func writeDiagnosticLog(window: DateInterval, now: Date, into directory: URL) async throws -> URL {
-        let events = diagnosticEvents(window)
+        let events = diagnosticEvents(window).filter { window.contains($0.timestamp) && $0.isValid }
         let header = try Self.diagnosticHeader(window: window, eventCount: events.count, exportedAt: now,
                                                earliestEvent: events.map(\.timestamp).min(), latestEvent: events.map(\.timestamp).max())
         let redactor = Redactor(exactValues: storedValues.values)

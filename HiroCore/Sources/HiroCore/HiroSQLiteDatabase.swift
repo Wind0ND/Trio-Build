@@ -26,6 +26,7 @@ public enum HiroSQLiteError: Error, LocalizedError {
 /// Lightweight thread-safe SQLite3 wrapper with WAL mode and corruption self-healing.
 public final class HiroSQLiteDatabase: @unchecked Sendable {
     private var handle: OpaquePointer?
+    private var savepointDepth = 0
     public let url: URL?
 
     public init(url: URL?) throws {
@@ -127,13 +128,32 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
     }
 
     public func transaction<T>(_ body: () throws -> T) throws -> T {
+        if savepointDepth > 0 {
+            let depth = savepointDepth
+            let name = "hiro_sp_\(depth)"
+            savepointDepth += 1
+            try execute("SAVEPOINT \(name);")
+            do {
+                let value = try body()
+                try execute("RELEASE SAVEPOINT \(name);")
+                savepointDepth -= 1
+                return value
+            } catch {
+                try? execute("ROLLBACK TO SAVEPOINT \(name); RELEASE SAVEPOINT \(name);")
+                savepointDepth -= 1
+                throw error
+            }
+        }
+        savepointDepth = 1
         try execute("BEGIN IMMEDIATE;")
         do {
             let value = try body()
             try execute("COMMIT;")
+            savepointDepth = 0
             return value
         } catch {
             try? execute("ROLLBACK;")
+            savepointDepth = 0
             throw error
         }
     }

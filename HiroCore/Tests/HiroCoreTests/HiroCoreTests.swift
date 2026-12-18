@@ -128,4 +128,37 @@ final class HiroCoreTests: XCTestCase {
         XCTAssertEqual(flushed, HiroLogCoalescer.Summary(message: "Pump status: bolusing", suppressedCount: 1))
         XCTAssertNil(coalescer.flush(.pumpStatus))
     }
+
+    func testNestedTransactionsAndEnqueueImmediateCapPrune() throws {
+        let db = try HiroSQLiteDatabase(url: nil)
+        try db.execute("CREATE TABLE items(val INTEGER NOT NULL);")
+        try db.transaction {
+            try db.execute("INSERT INTO items(val) VALUES (1);")
+            try db.transaction {
+                try db.execute("INSERT INTO items(val) VALUES (2);")
+            }
+        }
+        let itemCount = try db.withStatement("SELECT COUNT(*) FROM items;") { stmt in
+            XCTAssertEqual(sqlite3_step(stmt), SQLITE_ROW)
+            return Int(sqlite3_column_int64(stmt, 0))
+        }
+        XCTAssertEqual(itemCount, 2)
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = HiroDiagnosticSQLiteStore(databaseURL: nil, maxEvents: 10, now: { now })
+        for idx in 0 ..< 15 {
+            store.enqueue(HiroDiagnosticRecord(
+                timestamp: now.addingTimeInterval(Double(idx)),
+                feature: "ottai",
+                stage: "nfc",
+                outcome: "started",
+                count: idx
+            ))
+        }
+        store.flush()
+        let rows = store.query(in: nil)
+        XCTAssertEqual(rows.count, 10)
+        XCTAssertEqual(rows.first?.count, 5)
+        XCTAssertEqual(rows.last?.count, 14)
+    }
 }

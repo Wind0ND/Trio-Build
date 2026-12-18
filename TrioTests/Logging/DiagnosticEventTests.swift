@@ -93,8 +93,9 @@ import PrivacyKit
     }
 
     @Test("A transport flood cannot erase the only recovery failure") func evidenceSurvivesTransportFlood() throws {
-        let defaults = Self.defaults()
-        defer { defaults.removePersistentDomain(forName: defaults.description) }
+        let suite = "DiagnosticEventTests.flood.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
         var input = [DiagnosticEvent(timestamp: Self.start.addingTimeInterval(-1600), feature: "privacy", stage: "recovery",
                                     outcome: "failed", attempt: nil, count: nil)]
         for index in 0 ..< 5000 {
@@ -255,16 +256,19 @@ import PrivacyKit
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let oldEvent = DiagnosticEvent(timestamp: Self.start.addingTimeInterval(-30), feature: "alerts",
-                                       stage: "delivery", outcome: "delivered", attempt: nil, count: 7)
+        let checkpointEvent = DiagnosticEvent(timestamp: Self.start.addingTimeInterval(-30), feature: "alerts",
+                                              stage: "delivery", outcome: "delivered", attempt: nil, count: 7)
+        let tailEvent = DiagnosticEvent(timestamp: Self.start.addingTimeInterval(-10), feature: "ottai",
+                                        stage: "nfc", outcome: "started", attempt: 1, count: 9)
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-        defaults.set(try encoder.encode([oldEvent]), forKey: DiagnosticEventStore.defaultsKey)
-        defaults.set(try encoder.encode(["events": [oldEvent]]), forKey: DiagnosticEventStore.defaultsKey + ".tail")
+        defaults.set(try encoder.encode([checkpointEvent]), forKey: DiagnosticEventStore.defaultsKey)
+        defaults.set(try encoder.encode(["events": [tailEvent]]), forKey: DiagnosticEventStore.defaultsKey + ".tail")
 
         let store = DiagnosticEventStore(databaseURL: dbURL, legacyDefaults: defaults, now: { Self.start })
         #expect(defaults.object(forKey: DiagnosticEventStore.defaultsKey) == nil)
         #expect(defaults.object(forKey: DiagnosticEventStore.defaultsKey + ".tail") == nil)
-        #expect(store.allEvents.contains(oldEvent))
+        #expect(store.allEvents.contains(checkpointEvent))
+        #expect(store.allEvents.contains(tailEvent))
     }
 
     @Test("Corrupt SQLite file recovers cleanly on startup") func corruptDatabaseSelfHeals() throws {
