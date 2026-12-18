@@ -17,7 +17,7 @@ final class HiroDeliveryConfirmationWindow {
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     func current() throws -> Episode? {
-        lock.withLock { try currentLocked() }
+        try lock.withLock { try currentLocked() }
     }
 
     func begin(pump: String, now: Date) throws -> Episode {
