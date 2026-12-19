@@ -448,8 +448,10 @@ private struct HiroAlarmDetailView: View {
                 HiroHighRepeatSection()
             }
             if family == .loop {
-                Section("When it alerts") {
+                Section {
                     Toggle("Loop timeout reminders", isOn: $loop.enabled)
+                } header: {
+                    Text("When it alerts")
                 } footer: {
                     Text("Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder.")
                 }
