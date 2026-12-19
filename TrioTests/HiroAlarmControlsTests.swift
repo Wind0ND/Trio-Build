@@ -9,6 +9,24 @@ import UserNotifications
 @testable import Trio
 
 @Suite("Hiro unified alarm controls", .serialized) struct HiroAlarmControlsTests {
+    @Test("global default ringing duration controls inherit mode while preserving short-temp nil")
+    func globalDefaultRingDuration() {
+        let suite = "global-ring." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controls = HiroAlarmControls(defaults: defaults)
+        #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.high.1") == 120)
+        defaults.set(HiroAlarmControls.RingMode.timed.rawValue, forKey: HiroAlarmControls.defaultRingModeKey)
+        defaults.set(60.0, forKey: HiroAlarmControls.defaultRingSecondsKey)
+        #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.high.1") == 60)
+        defaults.set(HiroAlarmControls.RingMode.untilStopped.rawValue, forKey: HiroAlarmControls.defaultRingModeKey)
+        #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.high.1") == nil)
+        defaults.set(HiroAlarmControls.RingMode.timed.rawValue, forKey: HiroAlarmControls.defaultRingModeKey)
+        defaults.set(30.0, forKey: HiroAlarmControls.defaultRingSecondsKey)
+        #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.high.1") == 30)
+        #expect(controls.ringDuration(manager: "Medtrum", identifier: "com.nightscout.medtrumkit.short-temp-cancel.1") == nil)
+    }
+
     @Test("Unreadable AlarmKit state never retires a protected alarm")
     func shortTempAlarmReadFailure() {
         let id = UUID()

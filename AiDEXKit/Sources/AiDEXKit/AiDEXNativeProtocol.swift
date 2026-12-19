@@ -95,6 +95,9 @@ public enum AiDEXNativeProtocol {
 
     public static func activationAccepted(_ data: Data) -> Bool {
         let bytes = [UInt8](data)
+        if bytes.count == 2 {
+            return bytes[0] == 0x20 && bytes[1] == 1
+        }
         return bytes.count == 4 && validResponse(data) && bytes[0] == 0x20 && bytes[1] == 1
     }
 

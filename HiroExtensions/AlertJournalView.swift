@@ -5,6 +5,8 @@ import PrivacyKit
 import SwiftUI
 
 struct HiroAlertJournalView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) private var appState
     @ObservedObject private var viewingLock = PrivacyLockController.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [JournalAlert] = []
@@ -41,6 +43,8 @@ struct HiroAlertJournalView: View {
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(appState.trioBackgroundColor(for: colorScheme))
                 .onAppear { scrollToFocus(proxy) }
                 .onChange(of: rows) { _, _ in scrollToFocus(proxy) }
                 .onChange(of: destination.focusedOccurrence) { _, _ in scrollToFocus(proxy) }
@@ -91,8 +95,9 @@ struct HiroAlertJournalView: View {
                     .font(.caption.monospacedDigit()).frame(width: 58, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.title).font(.subheadline)
-                    Text(row.source).font(.caption).foregroundStyle(.secondary)
-                    Text(row.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    if !row.body.isEmpty {
+                        Text(row.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text(status(row)).font(.caption).foregroundStyle(.secondary)
             }
@@ -103,6 +108,9 @@ struct HiroAlertJournalView: View {
 }
 
 private struct HiroAlertJournalDetail: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) private var appState
+    @State private var showTechnicalDetails = false
     let row: JournalAlert
     @ObservedObject private var viewingLock = PrivacyLockController.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -111,7 +119,6 @@ private struct HiroAlertJournalDetail: View {
             if !viewingLock.isLocked && scenePhase == .active {
                 Form {
                     Section("Original alert content") { Text(row.title); Text(row.body) }
-                    Section("Source") { Text(row.source); Text(row.kind) }
                     Section("Time") {
                         LabeledContent("Issued at", value: row.issuedAt.formatted())
                         if let date = row.scheduledFor { LabeledContent("Scheduled for", value: date.formatted()) }
@@ -122,7 +129,15 @@ private struct HiroAlertJournalDetail: View {
                         if let date = row.cancelledAt { LabeledContent("Cancelled at", value: date.formatted()) }
                         else if let date = row.resolvedAt { LabeledContent("Ended at", value: date.formatted()) }
                     }
+                    Section {
+                        DisclosureGroup("Technical details", isExpanded: $showTechnicalDetails) {
+                            LabeledContent("Source", value: row.source)
+                            LabeledContent("Identifier", value: row.kind)
+                        }
+                    }
                 }
+                .scrollContentBackground(.hidden)
+                .background(appState.trioBackgroundColor(for: colorScheme))
             } else { Color.clear }
         }.navigationTitle("Alert Details")
     }

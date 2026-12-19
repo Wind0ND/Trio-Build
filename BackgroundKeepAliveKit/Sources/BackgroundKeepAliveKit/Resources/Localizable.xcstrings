@@ -286,6 +286,16 @@
           }
         }
       }
+    },
+    "Runtime details": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行详情"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

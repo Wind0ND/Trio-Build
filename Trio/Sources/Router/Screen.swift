@@ -176,7 +176,7 @@ extension Screen {
         case .hiroDosingExtensions:
             HiroDosingExtensionsView(resolver: resolver, state: Settings.StateModel())
         case .privacySettings:
-            PrivacySettingsView()
+            HiroPrivacySettingsView()
         case .backgroundProtection:
             HiroBackgroundProtectionView()
         case .alertJournal:

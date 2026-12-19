@@ -6,6 +6,7 @@ public struct KeepAliveSettingsSection: View {
     @AppStorage(BackgroundKeepAlive.SettingsKey.mode) private var mode = KeepAliveMode.smart.rawValue
     @AppStorage(BackgroundKeepAlive.SettingsKey.cycleMinutes) private var cycle = 30
     @AppStorage(BackgroundKeepAlive.SettingsKey.audioMinutes) private var duration = 5
+    @State private var showRuntimeDetails = false
 
     public init() {}
 
@@ -27,16 +28,22 @@ public struct KeepAliveSettingsSection: View {
                     }
                 }
                 LabeledContent(text("Current protection"), value: statusText)
-                LabeledContent(text("Audio session time this launch"), value: Duration.seconds(monitor.audioSessionSeconds).formatted(.time(pattern: .hourMinuteSecond)))
-                LabeledContent(text("Audio starts this launch"), value: "\(monitor.audioStarts)")
-                if mode == KeepAliveMode.periodic.rawValue {
-                    LabeledContent(text("Last audio window delay"), value: Duration.seconds(monitor.lastCycleDelaySeconds).formatted(.time(pattern: .minuteSecond)))
-                    LabeledContent(text("Missed audio windows this launch"), value: "\(monitor.missedAudioWindows)")
+                DisclosureGroup(text("Runtime details"), isExpanded: $showRuntimeDetails) {
+                    LabeledContent(text("Audio session time this launch"), value: Duration.seconds(monitor.audioSessionSeconds).formatted(.time(pattern: .hourMinuteSecond)))
+                    LabeledContent(text("Audio starts this launch"), value: "\(monitor.audioStarts)")
+                    if mode == KeepAliveMode.periodic.rawValue {
+                        LabeledContent(text("Last audio window delay"), value: Duration.seconds(monitor.lastCycleDelaySeconds).formatted(.time(pattern: .minuteSecond)))
+                        LabeledContent(text("Missed audio windows this launch"), value: "\(monitor.missedAudioWindows)")
+                    }
                 }
-                Text(text("Automatic mode keeps audio off while readings update. After six minutes without a valid update, it attempts audio until valid updates resume. Continuous mode attempts audio throughout the background session. Periodic mode follows adjustable on/off windows; iOS suspension can delay or skip them. Session time is an estimate, not a battery measurement."))
-                    .font(.footnote).foregroundStyle(.secondary)
             }
-        } header: { Text(text("Background protection")) }
+        } header: {
+            Text(text("Background protection"))
+        } footer: {
+            if mode != KeepAliveMode.off.rawValue {
+                Text(text("Automatic mode keeps audio off while readings update. After six minutes without a valid update, it attempts audio until valid updates resume. Continuous mode attempts audio throughout the background session. Periodic mode follows adjustable on/off windows; iOS suspension can delay or skip them. Session time is an estimate, not a battery measurement."))
+            }
+        }
         .onChange(of: mode) { _, _ in monitor.settingsChanged() }
         .onChange(of: cycle) { _, value in
             duration = min(max(1, duration), value - 1)

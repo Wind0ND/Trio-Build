@@ -227,9 +227,9 @@ public final class OttaiBLECentral: NSObject, @unchecked Sendable {
     }
 
     public static func advertisedMAC(fromManufacturerData data: Data?) -> String? {
-        // Two manufacturer bytes followed by exactly one six-byte address.
-        guard let data, data.count == 8 else { return nil }
-        return data.dropFirst(2).map { String(format: "%02X", $0) }.joined()
+        // Two manufacturer bytes followed by the six-byte address; allow trailing bytes on newer firmware.
+        guard let data, data.count >= 8 else { return nil }
+        return data.dropFirst(2).prefix(6).map { String(format: "%02X", $0) }.joined()
     }
 
     private func ensurePoweredOn() async throws {
@@ -410,7 +410,11 @@ extension OttaiBLECentral: CBCentralManagerDelegate {
     ) {
         if var d = pendingDiscovery, !d.finished {
             let mfg = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
-            guard let advMAC = Self.advertisedMAC(fromManufacturerData: mfg) else { return }
+            guard let advMAC = Self.advertisedMAC(fromManufacturerData: mfg) else {
+                let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString).joined(separator: ",")
+                logger.debug("discovery ignored advertisement id=\(peripheral.identifier.uuidString) mfgLen=\(mfg?.count ?? 0) services=[\(uuids)] hasName=\(peripheral.name != nil)")
+                return
+            }
             let rssi = RSSI.intValue
             if let existing = d.found[peripheral.identifier], existing.rssi >= rssi {
                 // keep existing stronger sighting

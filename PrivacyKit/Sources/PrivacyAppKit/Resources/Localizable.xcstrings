@@ -1035,6 +1035,76 @@
           }
         }
       }
+    },
+    "Live preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时预览"
+          }
+        }
+      }
+    },
+    "Band 1 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 1 档上限"
+          }
+        }
+      }
+    },
+    "Band 2 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 2 档上限"
+          }
+        }
+      }
+    },
+    "Band 3 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 3 档上限"
+          }
+        }
+      }
+    },
+    "Band 4 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 4 档上限"
+          }
+        }
+      }
+    },
+    "Band 5 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 5 档上限"
+          }
+        }
+      }
+    },
+    "Values above the final limit use this color.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高于最后一道上限的读数使用此颜色。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

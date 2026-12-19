@@ -196,14 +196,16 @@ import OttaiKit
     /// BLE discovery after an NFC field was applied. When a target was chosen
     /// (QR or picker), the target must advertise before the UI may report it
     /// awake; a no-target wake only ever presents eligible candidates.
-    private func scanForTarget(targetMAC: String?, wasScanned: Bool) {
+    private func scanForTarget(targetMAC: String?, wasScanned: Bool, dismissNFCOnMatch: Bool = false) {
         task?.cancel()
         phase = .scanning
         errorMessage = nil
         candidates = []
         selectedMAC = targetMAC
         showsOnlyEligibleCandidates = targetMAC == nil
-        statusText = OttaiLocalizedString("Looking for the sensor's Bluetooth signal…", comment: "nfc wake scanning status")
+        if !dismissNFCOnMatch {
+            statusText = OttaiLocalizedString("Looking for the sensor's Bluetooth signal…", comment: "nfc wake scanning status")
+        }
         task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -224,6 +226,7 @@ import OttaiKit
                 self.candidates = found
                 if let targetMAC {
                     if let match = OttaiWakeTargetMatcher.match(targetMAC: targetMAC, candidates: found) {
+                        if dismissNFCOnMatch { self.invalidatePendingWake() }
                         self.selectedMAC = match.mac
                         self.phase = .confirming
                         self.errorMessage = nil
@@ -236,6 +239,7 @@ import OttaiKit
                             )
                         OttaiDiagnosticEvent.record(.bleMatch, .matched, count: found.count)
                     } else {
+                        if dismissNFCOnMatch && self.isWakingWithNFC { return }
                         self.selectedMAC = targetMAC
                         self.phase = wasScanned ? .confirming : .picking
                         self.showsOnlyEligibleCandidates = !wasScanned
@@ -246,6 +250,11 @@ import OttaiKit
                         OttaiDiagnosticEvent.record(.bleNonMatch, .notMatched, count: found.count)
                     }
                 } else {
+                    if !self.eligibleCandidates.isEmpty, dismissNFCOnMatch {
+                        self.invalidatePendingWake()
+                    } else if dismissNFCOnMatch && self.isWakingWithNFC {
+                        return
+                    }
                     self.selectedMAC = nil
                     self.phase = .picking
                     if found.isEmpty {
@@ -268,6 +277,7 @@ import OttaiKit
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                if dismissNFCOnMatch && self.isWakingWithNFC { return }
                 self.selectedMAC = targetMAC
                 self.phase = targetMAC == nil || !wasScanned ? .picking : .confirming
                 self.showsOnlyEligibleCandidates = targetMAC == nil || !wasScanned
@@ -464,7 +474,7 @@ final class OttaiNFCWaker: NSObject, NFCTagReaderSessionDelegate {
                 completion(.busy)
                 return
             }
-            guard let session = NFCTagReaderSession(pollingOption: [.iso14443], delegate: self, queue: nil) else {
+            guard let session = NFCTagReaderSession(pollingOption: [.iso14443, .iso15693], delegate: self, queue: nil) else {
                 completion(.failed)
                 return
             }
@@ -559,6 +569,9 @@ extension OttaiPairingViewModel {
             comment: "nfc wake prompt"
         )
         OttaiDiagnosticEvent.record(.nfc, .started, attempt: wakeAttempts)
+        // Start BLE discovery in parallel with the NFC RF field so pure RF-wake or
+        // ISO 15693 sensors that don't reply to tag detection still advance smoothly.
+        scanForTarget(targetMAC: target, wasScanned: wasScanned, dismissNFCOnMatch: true)
         OttaiNFCWaker.shared.begin { [weak self] result in
             Task { @MainActor in
                 guard let self, self.wakeGeneration == generation else { return }
@@ -566,23 +579,34 @@ extension OttaiPairingViewModel {
                 switch result {
                 case .woke:
                     OttaiDiagnosticEvent.record(.nfc, .tagDetected, attempt: self.wakeAttempts)
-                    self.statusText = OttaiLocalizedString("NFC signal sent. Looking for the sensor's Bluetooth signal…",
-                        comment: "nfc wake searching"
-                    )
-                    self.scanForTarget(targetMAC: target, wasScanned: wasScanned)
+                    if self.phase == .scanning {
+                        self.statusText = OttaiLocalizedString("NFC signal sent. Looking for the sensor's Bluetooth signal…",
+                            comment: "nfc wake searching"
+                        )
+                    } else {
+                        self.scanForTarget(targetMAC: target, wasScanned: wasScanned)
+                    }
                 case .cancelled:
                     OttaiDiagnosticEvent.record(.nfc, .cancelled, attempt: self.wakeAttempts)
-                    self.statusText = ""
-                    self.errorMessage = OttaiLocalizedString("NFC was cancelled. You can try again.",
-                        comment: "nfc wake cancelled"
-                    )
+                    if self.phase == .scanning {
+                        self.statusText = OttaiLocalizedString("Looking for the sensor's Bluetooth signal…",
+                            comment: "nfc wake searching"
+                        )
+                    } else {
+                        self.statusText = ""
+                        self.errorMessage = OttaiLocalizedString("NFC was cancelled. You can try again.",
+                            comment: "nfc wake cancelled"
+                        )
+                    }
                 case .unavailable:
                     OttaiDiagnosticEvent.record(.nfc, .unavailable, attempt: self.wakeAttempts)
-                    self.statusText = ""
-                    self.errorMessage = OttaiLocalizedString(
-                        "This iPhone can't read NFC tags.",
-                        comment: "nfc unavailable"
-                    )
+                    if self.phase != .scanning {
+                        self.statusText = ""
+                        self.errorMessage = OttaiLocalizedString(
+                            "This iPhone can't read NFC tags.",
+                            comment: "nfc unavailable"
+                        )
+                    }
                 case .busy:
                     OttaiDiagnosticEvent.record(.nfc, .failed, attempt: self.wakeAttempts)
                     self.statusText = ""
@@ -595,10 +619,16 @@ extension OttaiPairingViewModel {
                     OttaiNFCWaker.shared.cancelActive()
                 case .failed:
                     OttaiDiagnosticEvent.record(.nfc, .failed, attempt: self.wakeAttempts)
-                    self.statusText = ""
-                    self.errorMessage = OttaiLocalizedString("NFC couldn't wake the sensor. Try again.",
-                        comment: "nfc wake failed"
-                    )
+                    if self.phase == .scanning {
+                        self.statusText = OttaiLocalizedString("Looking for the sensor's Bluetooth signal…",
+                            comment: "nfc wake searching"
+                        )
+                    } else {
+                        self.statusText = ""
+                        self.errorMessage = OttaiLocalizedString("NFC couldn't wake the sensor. Try again.",
+                            comment: "nfc wake failed"
+                        )
+                    }
                 }
             }
         }

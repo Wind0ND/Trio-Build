@@ -83,7 +83,7 @@ struct HiroAlarmControlsSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Schedule") {
+            Section("Schedule & defaults") {
                 NavigationLink {
                     AlarmWindows.RootView(resolver: resolver)
                 } label: {
@@ -94,6 +94,7 @@ struct HiroAlarmControlsSettingsView: View {
                         tint: .orange
                     )
                 }
+                HiroGlobalDefaultRingControls()
             }
 
             Section("Glucose alarms") {
@@ -190,25 +191,74 @@ private struct HiroAlarmNavLabel: View {
 }
 
 private enum HiroAlarmSummary {
+    static func formatDuration(_ duration: TimeInterval?) -> String {
+        guard let duration else { return String(localized: "Until stopped") }
+        let rounded = Int(duration.rounded())
+        if rounded.isMultiple(of: 60) {
+            return String(format: String(localized: "%d minutes"), rounded / 60)
+        }
+        return String(format: String(localized: "%d seconds"), rounded)
+    }
+
     static func ringAndFocus(family: HiroAlarmControls.Family, defaults: UserDefaults = .standard) -> String {
         let mode = HiroAlarmControls.RingMode(rawValue: defaults.integer(forKey: HiroAlarmControls.key(family, "ringMode"))) ?? .inherit
         let seconds = defaults.double(forKey: HiroAlarmControls.key(family, "seconds"))
-        let ringText: String
         if mode == .off {
-            ringText = String(localized: "Mute ringing only")
-        } else if let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds) {
-            let rounded = Int(duration.rounded())
-            if mode == .inherit {
-                ringText = String(localized: "Default (2 minutes)")
-            } else if rounded.isMultiple(of: 60) {
-                ringText = String(format: String(localized: "%d minutes"), rounded / 60)
-            } else {
-                ringText = String(format: String(localized: "%d seconds"), rounded)
-            }
-        } else {
-            ringText = String(localized: "Until stopped")
+            return String(localized: "Mute ringing only")
         }
-        return ringText
+        let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds, defaults: defaults)
+        if mode == .inherit {
+            return String(format: String(localized: "Default (%@)"), formatDuration(duration))
+        }
+        return formatDuration(duration)
+    }
+}
+
+private struct HiroGlobalDefaultRingControls: View {
+    @AppStorage(HiroAlarmControls.defaultRingModeKey) private var mode = HiroAlarmControls.RingMode.timed.rawValue
+    @AppStorage(HiroAlarmControls.defaultRingSecondsKey) private var seconds = HiroAlarmControls.defaultRingDuration
+
+    private var presetBinding: Binding<HiroRingPreset> {
+        Binding(
+            get: {
+                let effectiveMode = mode == HiroAlarmControls.RingMode.untilStopped.rawValue
+                    ? HiroAlarmControls.RingMode.untilStopped.rawValue
+                    : HiroAlarmControls.RingMode.timed.rawValue
+                return HiroRingPreset.resolve(mode: effectiveMode, seconds: seconds)
+            },
+            set: { preset in
+                switch preset {
+                case .seconds30:
+                    mode = HiroAlarmControls.RingMode.timed.rawValue; seconds = 30
+                case .minute1:
+                    mode = HiroAlarmControls.RingMode.timed.rawValue; seconds = 60
+                case .minute2, .inherit, .off:
+                    mode = HiroAlarmControls.RingMode.timed.rawValue; seconds = 120
+                case .minute5:
+                    mode = HiroAlarmControls.RingMode.timed.rawValue; seconds = 300
+                case .untilStopped:
+                    mode = HiroAlarmControls.RingMode.untilStopped.rawValue
+                case .custom:
+                    mode = HiroAlarmControls.RingMode.timed.rawValue
+                    if [30, 60, 120, 300].contains(Int(seconds.rounded())) || !(1 ... 3600).contains(seconds) {
+                        seconds = 90
+                    }
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Picker("Default ringing duration", selection: presetBinding) {
+            ForEach([HiroRingPreset.seconds30, .minute1, .minute2, .minute5, .untilStopped, .custom], id: \.self) { preset in
+                Text(preset.label).tag(preset)
+            }
+        }
+        if presetBinding.wrappedValue == .custom {
+            Stepper(value: $seconds, in: 10 ... 3600, step: 10) {
+                LabeledContent("Custom seconds", value: String(format: String(localized: "%d seconds"), Int(seconds.rounded())))
+            }
+        }
     }
 }
 
@@ -218,6 +268,8 @@ private struct HiroAlarmFamilyLink: View {
     @ObservedObject private var glucose = GlucoseAlertsStore.shared
     @AppStorage private var ringMode: Int
     @AppStorage private var seconds: Double
+    @AppStorage(HiroAlarmControls.defaultRingModeKey) private var defaultRingMode = HiroAlarmControls.RingMode.timed.rawValue
+    @AppStorage(HiroAlarmControls.defaultRingSecondsKey) private var defaultRingSeconds = HiroAlarmControls.defaultRingDuration
 
     init(family: HiroAlarmControls.Family, units: GlucoseUnits) {
         self.family = family
@@ -249,6 +301,8 @@ private struct HiroAlarmFamilyLink: View {
         }
         _ = ringMode
         _ = seconds
+        _ = defaultRingMode
+        _ = defaultRingSeconds
         return HiroAlarmSummary.ringAndFocus(family: family)
     }
 
@@ -522,6 +576,8 @@ private struct HiroRingPresetControls: View {
     let family: HiroAlarmControls.Family
     @AppStorage private var ringMode: Int
     @AppStorage private var seconds: Double
+    @AppStorage(HiroAlarmControls.defaultRingModeKey) private var defaultRingMode = HiroAlarmControls.RingMode.timed.rawValue
+    @AppStorage(HiroAlarmControls.defaultRingSecondsKey) private var defaultRingSeconds = HiroAlarmControls.defaultRingDuration
 
     init(family: HiroAlarmControls.Family) {
         self.family = family
@@ -564,10 +620,20 @@ private struct HiroRingPresetControls: View {
         )
     }
 
+    private var inheritLabel: String {
+        _ = defaultRingMode
+        _ = defaultRingSeconds
+        return String(format: String(localized: "Default (%@)"), HiroAlarmSummary.formatDuration(HiroAlarmControls.globalDefaultDuration()))
+    }
+
     var body: some View {
         Picker("Ringing duration", selection: presetBinding) {
             ForEach([HiroRingPreset.inherit, .seconds30, .minute1, .minute2, .minute5, .untilStopped, .off, .custom], id: \.self) { preset in
-                Text(preset.label).tag(preset)
+                if preset == .inherit {
+                    Text(inheritLabel).tag(preset)
+                } else {
+                    Text(preset.label).tag(preset)
+                }
             }
         }
         if HiroRingPreset.resolve(mode: ringMode, seconds: seconds) == .custom {

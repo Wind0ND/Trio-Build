@@ -58,6 +58,8 @@ final class AiDEXLifetimeTests: XCTestCase {
         for days in [0, 14, 15, 31] { XCTAssertNil(AiDEXLifetimeWritePlan(original: original, deviceInfo: info, targetDays: days, maximumWriteLength: 185)) }
         XCTAssertNil(AiDEXLifetimeWritePlan(original: original, deviceInfo: info, targetDays: 16, maximumWriteLength: 6))
         XCTAssertNil(AiDEXLifetimeWritePlan(original: Data(original.prefix(84)), deviceInfo: info, targetDays: 16, maximumWriteLength: 185))
+        var newerMinor = original; newerMinor[1] = 7; newerMinor[2] = 0
+        XCTAssertNotNil(AiDEXLifetimeWritePlan(original: newerMinor, deviceInfo: info, targetDays: 16, maximumWriteLength: 185))
         var unknown = original; unknown[0] = 99
         XCTAssertNil(AiDEXLifetimeWritePlan(original: unknown, deviceInfo: info, targetDays: 16, maximumWriteLength: 185))
         let other = try XCTUnwrap(AiDEXLifetimeDeviceInfo(response: metadata(model: "GX-02S")))
@@ -79,7 +81,7 @@ final class AiDEXLifetimeTests: XCTestCase {
         XCTAssertTrue(transfer.acknowledge(reply([0x30, 1])))
         XCTAssertFalse(transfer.acknowledge(reply([0x30, 1]))) // duplicate before next send
         XCTAssertEqual(transfer.takeNextCommand(), plan.chunks.last)
-        XCTAssertTrue(transfer.acknowledge(reply([0x30, 1])))
+        XCTAssertTrue(transfer.acknowledge(Data([0x30, 1]))) // 2-byte no-CRC ACK accepted
         XCTAssertTrue(transfer.allAcknowledged)
         XCTAssertNil(transfer.takeNextCommand())
         let start = Date(timeIntervalSince1970: 1_796_112_000)

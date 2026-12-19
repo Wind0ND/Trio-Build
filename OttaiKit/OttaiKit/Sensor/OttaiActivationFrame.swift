@@ -12,7 +12,7 @@ import Foundation
 ///
 /// Encoding rules:
 /// - Integers are little-endian.
-/// - Coefficients are `float32` big-endian.
+/// - Coefficients are `float32` little-endian (see `coefficientFrame`).
 /// - CRC16/Modbus: init `0xFFFF`, poly `0xA001` (reflected), no final xor,
 ///   appended lo, hi (little-endian).
 /// - The opcode byte is plaintext; data is AES-128 encrypted when the auth

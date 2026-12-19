@@ -136,12 +136,15 @@ import Testing
         }
     }
 
-    @Test("A long Bluetooth advertisement cannot become a sensor address")
+    @Test("Bluetooth advertisement extracts MAC with optional trailing bytes")
     func rejectsNonAddressPayloads() {
         #expect(OttaiBLECentral.advertisedMAC(fromManufacturerData: Data([0, 0, 1, 2, 3, 4, 5, 6])) == "010203040506")
-        for length in [0, 2, 7, 9, 27] {
+        #expect(OttaiBLECentral.advertisedMAC(fromManufacturerData: Data([0, 0, 1, 2, 3, 4, 5, 6, 0xAA, 0xBB])) == "010203040506")
+        for length in [0, 2, 7] {
             #expect(OttaiBLECentral.advertisedMAC(fromManufacturerData: Data(repeating: 1, count: length)) == nil)
         }
+        #expect(OttaiFrameParser.parseVersion(forDeviceVersion: "V1.9.0") == "V1.7")
+        #expect(OttaiFrameParser.parseVersion(forDeviceVersion: "V2.1.3") == "V1.7")
     }
 
     @Test("A QR-selected MAC is matched case- and separator-insensitively") func matchesNormalizedTarget() {

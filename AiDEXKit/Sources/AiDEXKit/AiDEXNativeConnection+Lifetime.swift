@@ -234,6 +234,7 @@ extension AiDEXNativeConnection {
     }
 
     private func finishLifetime(_ stage: AiDEXLifetimeExperimentStatus.Stage) {
+        let wasPreparingBeforeWrite = preparingActivationLifetime && lifetimePlan == nil && lifetimeTransfer == nil
         lifetimePhase = nil
         lifetimeOpcode = nil
         lifetimeTransfer = nil
@@ -241,6 +242,12 @@ extension AiDEXNativeConnection {
         publishLifetime()
         if preparingActivationLifetime {
             preparingActivationLifetime = false
+            if wasPreparingBeforeWrite && [.unsupported, .failed, .interrupted].contains(stage) {
+                // No 0x30 block was sent yet: fall back seamlessly to standard activation on this live link.
+                activationSession.disableLifetimePreparation()
+                enqueue(0x21)
+                return
+            }
             fail(.activationUnconfirmed, block: true)
             return
         }

@@ -220,8 +220,8 @@ public final class OttaiBLE: @unchecked Sendable {
         let versionData = (try? await peripheral.read(OttaiGATT.softVersion)) ?? Data()
         let versionStr = String(data: versionData, encoding: .utf8) ?? ""
         let parseVersion = OttaiFrameParser.parseVersion(forDeviceVersion: versionStr)
-        if versionStr.contains("V1.8.") || versionStr.contains("V2.0.") {
-            logger.info("firmware \"\(versionStr)\" is decoded as V1.7 per the vendor profile; first hardware sighting")
+        if versionStr.contains("V1.8.") || versionStr.contains("V1.9.") || versionStr.contains("V2.") {
+            logger.info("firmware \"\(versionStr)\" is decoded as V1.7 profile (verify readings on new batch)")
         }
         return (versionStr, parseVersion)
     }

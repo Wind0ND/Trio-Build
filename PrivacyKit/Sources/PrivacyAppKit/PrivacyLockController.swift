@@ -19,6 +19,7 @@ func privacyText(_ key: String) -> String {
     private var pendingAction: (() -> Void)?
     private var context: LAContext?
     private var authenticationGeneration = 0
+    private var autoBiometricsAttemptedForCurrentLock = false
 
     public var configured: Bool { PrivacyVault.configured }
     var method: PrivacyLockMethod { PrivacyVault.method }
@@ -46,6 +47,7 @@ func privacyText(_ key: String) -> String {
     public func requireAuthentication(_ action: @escaping () -> Void) {
         guard configured else { action(); return }
         pendingAction = action
+        autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         message = nil
         updateShield()
@@ -54,14 +56,15 @@ func privacyText(_ key: String) -> String {
     public func lockNow() {
         guard configured else { return }
         pendingAction = nil
+        autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         updateShield()
     }
 
     @objc private func resignActive() {
         guard configured || PrivacyPreference.alertsEnabled else { return }
-        if configured && !busy { isLocked = true }
-        // Cover system snapshots synchronously, including sheets presented above the app root.
+        // Cover system snapshots (control center, notification shade, system sheets)
+        // without locking out the user; actual lock happens in enteredBackground().
         showShield()
     }
 
@@ -73,11 +76,18 @@ func privacyText(_ key: String) -> String {
         authenticationGeneration += 1
         context?.invalidate()
         pendingAction = nil
+        autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         showShield()
     }
 
-    @objc private func becameActive() { updateShield() }
+    @objc private func becameActive() {
+        updateShield()
+        if configured && isLocked && biometricsEnabled && !busy && !autoBiometricsAttemptedForCurrentLock {
+            autoBiometricsAttemptedForCurrentLock = true
+            Task { await self.authenticateWithDevice() }
+        }
+    }
 
     private func updateShield() {
         if (configured && isLocked) || ((configured || PrivacyPreference.alertsEnabled) && UIApplication.shared.applicationState != .active) {

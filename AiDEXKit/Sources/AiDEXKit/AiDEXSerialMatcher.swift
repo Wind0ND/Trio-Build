@@ -4,7 +4,7 @@ import Foundation
 /// advertisement. Only the two observed prefixes are accepted; the remaining
 /// text must equal the serial exactly after trimming and case folding.
 public struct AiDEXSerialMatcher: Equatable, Sendable {
-    public static let allowedPrefixes = ["AiDEX X-", "X-"]
+    public static let allowedPrefixes = ["AiDEX X-", "AiDEXX-", "AiDEX-", "X-", "LinX-"]
 
     public let serial: String
 

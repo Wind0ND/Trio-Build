@@ -37,8 +37,8 @@ final class CriticalAlertAudioPlayer {
         playbackGeneration = UUID()
 
         startVibration()
-        // If audio fails, bound vibration and still allow a subsequent glucose reminder.
-        scheduleStop(after: vibrationFailureTimeout)
+        // If audio fails, stop vibration without firing onTimedStop (never treat a start failure as a completed ring).
+        scheduleFailureVibrationStop(after: vibrationFailureTimeout)
 
         guard let url = Self.soundURL(named: soundName) else {
             error(.alerts, "Critical alert sound \(soundName) and fallback sound missing, audio fallback unavailable")
@@ -88,6 +88,17 @@ final class CriticalAlertAudioPlayer {
             Task { @MainActor in
                 guard let self, self.playbackGeneration == generation else { return }
                 self.onTimedStop?()
+                self.stop()
+            }
+        }
+    }
+
+    private func scheduleFailureVibrationStop(after interval: TimeInterval) {
+        stopTimer?.invalidate()
+        let generation = playbackGeneration
+        stopTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.playbackGeneration == generation else { return }
                 self.stop()
             }
         }

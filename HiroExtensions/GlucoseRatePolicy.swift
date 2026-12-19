@@ -20,9 +20,10 @@ struct HiroGlucoseRatePolicy {
         }.min() : nil
         // A driver's nominal five-minute cadence must never throttle real minute samples.
         let cadence = min(declaredCadence, observedCadence ?? declaredCadence)
-        let maxGap = cadence * 1.5
+        let maxGap = cadence * 2.5
         guard sample.mgDL.isFinite, sample.mgDL > 0,
-              sample.date <= now, now.timeIntervalSince(sample.date) <= maxGap else { return nil }
+              sample.date <= now.addingTimeInterval(30),
+              now.timeIntervalSince(sample.date) <= maxGap else { return nil }
         if owner != source { reset(); owner = source }
         if let previous = samples.last {
             let interval = sample.date.timeIntervalSince(previous.date)

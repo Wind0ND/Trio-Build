@@ -109,6 +109,7 @@ public final class SibionicsConnectionSession {
     /// Re-seed the cursor after the caller restores persisted state.
     public func setLastIndex(_ index: Int) {
         lastIndex = max(index, 0)
+        if lastIndex > 0 { activationRequested = false }
     }
 
     /// Enter a caller-driven history restore, as the upgrade path and a
@@ -157,6 +158,7 @@ public final class SibionicsConnectionSession {
         guard !terminal else { return }
         sessionStart = start
         sessionStartVerified = true
+        activationRequested = false
     }
 
     /// Leave a terminal or failed state after the caller handled it. Keeps the
@@ -220,6 +222,7 @@ public final class SibionicsConnectionSession {
 
         clear(.noStream)
         clear(.handshakeStep)
+        activationRequested = false
         backoff.reset()
         noDataAuthAccepts = 0
 
@@ -459,7 +462,7 @@ public final class SibionicsConnectionSession {
         authAccepted = false
         awaitingAuthAccept = false
 
-        if acceptedWithoutData && !restoringHistory {
+        if acceptedWithoutData && !restoringHistory && !activationRequested {
             noDataAuthAccepts += 1
             if noDataAuthAccepts >= Self.maximumAuthAcceptsWithoutData {
                 return declareWrongVariant(disconnect: false)
@@ -609,10 +612,10 @@ public final class SibionicsConnectionSession {
             }
 
             // A reconnect to a tracked wear must not write another activation.
-            // A new pairing explicitly selected by the user retains the legacy
-            // activation handshake; established sessions proceed to clock sync.
+            // Keep `activationRequested` armed until the sensor confirms activation
+            // (`0x07`, `0x03`, `0x08`, or a valid glucose frame) so a mid-flight BLE
+            // drop doesn't silently downgrade a new sensor to timeSync forever.
             let shouldActivate = activationRequested && lastIndex == 0 && sessionStart == nil
-            activationRequested = false
             let packet = shouldActivate
                 ? SibionicsHandshake.activation(unixSeconds: unixSeconds())
                 : SibionicsHandshake.timeSync(unixSeconds: unixSeconds())
@@ -626,6 +629,7 @@ public final class SibionicsConnectionSession {
 
         case 0x07:
             guard authAccepted, status != .streaming else { return [] }
+            activationRequested = false
             arm(.handshakeStep, after: SibionicsSessionTiming.handshakeStepWindow)
             let packet = SibionicsHandshake.timeSync(unixSeconds: unixSeconds())
             return [.write(SibionicsTransportCharacteristic.writeFF32, Data(packet))]
@@ -635,6 +639,7 @@ public final class SibionicsConnectionSession {
             // history replay keeps `.restoringHistory` visible while the V120
             // handshake still runs underneath.
             guard authAccepted, status != .streaming else { return [] }
+            activationRequested = false
             // The sensor repeats DATA_REQUESTED when our write never arrived;
             // answering every repeat is the 51-requests-in-3.7 s storm.
             guard !requestedData else { return [] }
@@ -645,6 +650,7 @@ public final class SibionicsConnectionSession {
 
         case 0x08:
             guard authAccepted, status != .streaming else { return [] }
+            activationRequested = false
             clear(.handshakeStep)
             return transition(.streaming).map { [$0] } ?? []
 
@@ -673,6 +679,7 @@ public final class SibionicsConnectionSession {
 
         clear(.noStream)
         clear(.handshakeStep)
+        activationRequested = false
         backoff.reset()
         noDataAuthAccepts = 0
 

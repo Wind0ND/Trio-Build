@@ -24,6 +24,8 @@ final class HiroAlarmControls {
     // Persisted in UserDefaults. Keep raw values stable.
     enum RingMode: Int { case inherit = 0, timed = 1, untilStopped = 2, off = 3 }
     static let defaultRingDuration: TimeInterval = 120
+    static let defaultRingModeKey = "hiro.alarmControls.defaultRingMode"
+    static let defaultRingSecondsKey = "hiro.alarmControls.defaultRingSeconds"
     static let glucoseRepeatInterval = HiroLowGlucoseAlarmPolicy.pauseDuration
 
     static let originalGlucoseFamilies: [Family] = [.urgentLow, .low, .forecastLow, .high, .carbs]
@@ -35,12 +37,21 @@ final class HiroAlarmControls {
         originalGlucoseFamilies.contains(family) || rapidGlucoseFamilies.contains(family)
     }
 
-    static func duration(mode: RingMode, seconds: TimeInterval) -> TimeInterval? {
+    static func globalDefaultDuration(defaults: UserDefaults = .standard) -> TimeInterval? {
+        let rawMode = defaults.object(forKey: defaultRingModeKey) as? Int ?? RingMode.timed.rawValue
+        if rawMode == RingMode.untilStopped.rawValue {
+            return nil
+        }
+        let stored = defaults.object(forKey: defaultRingSecondsKey) as? Double ?? defaultRingDuration
+        return stored.isFinite && (1 ... 3600).contains(stored) ? stored : defaultRingDuration
+    }
+
+    static func duration(mode: RingMode, seconds: TimeInterval, defaults: UserDefaults = .standard) -> TimeInterval? {
         switch mode {
-        case .inherit: return defaultRingDuration
+        case .inherit: return globalDefaultDuration(defaults: defaults)
         case .untilStopped: return nil
         case .off: return 0
-        case .timed: return seconds.isFinite && (1 ... 3600).contains(seconds) ? seconds : defaultRingDuration
+        case .timed: return seconds.isFinite && (1 ... 3600).contains(seconds) ? seconds : globalDefaultDuration(defaults: defaults)
         }
     }
 
@@ -146,7 +157,7 @@ final class HiroAlarmControls {
         let mode = mode(for: family)
         // Medtrum checks for active system alarms before it can rely on cancellation protection.
         if (mode == .inherit || mode == .off) && Self.isProtectedShortTemp(manager: manager, identifier: identifier) { return nil }
-        return Self.duration(mode: mode, seconds: defaults.double(forKey: Self.key(family, "seconds")))
+        return Self.duration(mode: mode, seconds: defaults.double(forKey: Self.key(family, "seconds")), defaults: defaults)
     }
 
     static func isGlucose(manager: String, identifier: String) -> Bool {

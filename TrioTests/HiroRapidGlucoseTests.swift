@@ -15,6 +15,22 @@ import Testing
         let suite = "rapid-integration." + UUID().uuidString
         return (UserDefaults(suiteName: suite)!, suite)
     }
+    @Test("One missed minute and slight clock lead still trigger rapid change alerts")
+    func missedMinuteAndClockLead() {
+        let (defaults, suite) = fixtureDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var issued: [Alert.Identifier] = []
+        let alarms = HiroRapidGlucoseAlarms(defaults: defaults, issue: { issued.append($0.identifier) }, retract: { _ in })
+        // Gaps: 60s, 120s (1 missed minute), 60s; last sample 15s ahead of `now`.
+        let points: [(Int, Double)] = [(120, 0), (125, 60), (135, 180), (141, 240)]
+        for (idx, item) in points.enumerated() {
+            let point = sample(item.0, item.1)
+            let now = idx == points.count - 1 ? point.dateString.addingTimeInterval(-15) : point.dateString
+            alarms.consume([point], source: "a", units: .mmolL, expectedInterval: 60, now: now)
+        }
+        #expect(issued == [HiroRapidGlucosePreferences.identifier(.rise)])
+    }
+
     @Test("original minute callbacks alert before selected-store cadence and acknowledge pauses only that direction") func liveRate() {
         let (defaults, suite) = fixtureDefaults(); defer { defaults.removePersistentDomain(forName: suite) }
         var issued: [Alert] = []; var retracted: [Alert.Identifier] = []

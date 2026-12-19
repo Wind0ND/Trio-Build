@@ -32,24 +32,45 @@ public extension OttaiCGMManager {
         )
         do {
             let lifetimeStore = OttaiLifetimeActivationStore()
-            let pendingLifetime = try lifetimeStore.load()
+            let pendingLifetime = try? lifetimeStore.load()
             if programNewSensorLifetime || pendingLifetime?.applies(to: preselectedMAC) == true {
+                let targetMAC = preselectedMAC ?? pendingLifetime?.mac
                 let days = programNewSensorLifetime ? UserDefaults.standard.integer(forKey: OttaiWearExtension.defaultsKey) : nil
-                let outcome = try await service.activateWithLifetime(
-                    preselectedIdentity: (preselectedMAC ?? pendingLifetime?.mac).map { OttaiSensorIdentity(mac: $0) }, extraDays: days,
-                    store: lifetimeStore, onStage: onStage)
-                // Save the verified record before clearing the recoverable intent.
-                await MainActor.run { self.applyAttachOutcome(outcome) }
-                guard let verified = outcome.deviceInfo.verifiedDeviceDurationSeconds else {
-                    throw OttaiActivationSequence.LifetimeError.invalidReadback
+                do {
+                    let outcome = try await service.activateWithLifetime(
+                        preselectedIdentity: targetMAC.map { OttaiSensorIdentity(mac: $0) }, extraDays: days,
+                        store: lifetimeStore, onStage: onStage)
+                    // Save the verified record before clearing the recoverable intent.
+                    await MainActor.run { self.applyAttachOutcome(outcome) }
+                    guard let verified = outcome.deviceInfo.verifiedDeviceDurationSeconds else {
+                        throw OttaiActivationSequence.LifetimeError.invalidReadback
+                    }
+                    // setState's history mirror is nonthrowing; independently confirm
+                    // its durable result before dropping the only recoverable intent.
+                    guard OttaiSensorHistoryStore.load().contains(where: {
+                        $0.mac == outcome.mac && $0.deviceInfo.verifiedDeviceDurationSeconds == verified
+                    }) else { throw FailureToPersistLifetime() }
+                    try lifetimeStore.clear()
+                    return
+                } catch {
+                    // Never let an unstarted lifetime write block standard activation,
+                    // except permanent account/server refusals.
+                    if let failure = error as? OttaiPairingService.Failure {
+                        switch failure {
+                        case .accountLoggedOutElsewhere, .pairingRefused:
+                            throw failure
+                        default:
+                            break
+                        }
+                    }
+                    let after = try? lifetimeStore.load()
+                    if let targetMAC, after?.activationAttemptedAt == nil {
+                        logger.warning("Ottai lifetime activation failed before cmdActivate (\(error)); clearing lock and falling back to standard activation")
+                        _ = try? lifetimeStore.abandonUnstarted(mac: targetMAC)
+                    } else {
+                        throw error
+                    }
                 }
-                // setState's history mirror is nonthrowing; independently confirm
-                // its durable result before dropping the only recoverable intent.
-                guard OttaiSensorHistoryStore.load().contains(where: {
-                    $0.mac == outcome.mac && $0.deviceInfo.verifiedDeviceDurationSeconds == verified
-                }) else { throw FailureToPersistLifetime() }
-                try lifetimeStore.clear()
-                return
             }
             let pendingBind = state.sensors.pendingBind
             let outcome = try await service.activate(

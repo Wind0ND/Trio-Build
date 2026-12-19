@@ -70,15 +70,10 @@ public struct AiDEXLifetimeWritePlan: Sendable {
         return Int(seconds / 86_400)
     }
 
-    /// Known GX01S DP version headers from the research snapshot. The original
-    /// table is NEVER replaced by a catalog table. Matching this layout is not a
-    /// claim that any firmware accepts the experimental target.
+    /// Supports any GX01S DP table with major version 1 and a valid whole-day
+    /// rated lifetime (1...30 days), so newer firmware minor revisions aren't blocked.
     public static func supports(_ data: Data, deviceInfo: AiDEXLifetimeDeviceInfo) -> Bool {
-        let headers: [[UInt8]] = [
-            [1,0,5,0], [1,0,11,0], [1,1,2,0], [1,2,2,0], [1,3,0,0], [1,3,1,0],
-            [1,3,2,0], [1,3,3,0], [1,4,0,5], [1,5,0,0], [1,5,1,0], [1,6,1,0], [1,6,2,0]
-        ]
-        return deviceInfo.isGX01S && data.count == 168 && headers.contains(Array(data.prefix(4))) &&
+        deviceInfo.isGX01S && data.count == 168 && data[data.startIndex] == 1 &&
             days(in: data).map { (1...30).contains($0) } == true
     }
 
@@ -143,8 +138,14 @@ public struct AiDEXLifetimeWriteTransfer: Sendable {
 
     public mutating func acknowledge(_ response: Data) -> Bool {
         let b = [UInt8](response)
-        guard awaiting, b.count == 4, b[0] == 0x30, b[1] == 1,
-              AiDEXNativeProtocol.validResponse(response) else { return false }
+        guard awaiting else { return false }
+        let accepted: Bool
+        if b.count == 2 {
+            accepted = b[0] == 0x30 && b[1] == 1
+        } else {
+            accepted = b.count == 4 && b[0] == 0x30 && b[1] == 1 && AiDEXNativeProtocol.validResponse(response)
+        }
+        guard accepted else { return false }
         awaiting = false
         next += 1
         return true

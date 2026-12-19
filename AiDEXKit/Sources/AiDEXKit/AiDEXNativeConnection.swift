@@ -132,6 +132,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     public func retry() {
         guard running else { start(); return }
         retryPolicy.reset()
+        activationSession.allowRetryAfterUnconfirmedEmptyClock()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
         else { connectSelected() }
     }
@@ -242,7 +243,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
                 }
                 else if opcode == 0x21, self.startDate == nil {
                     AiDEXDiagnosticEvent.record(.clock, .timedOut)
-                    self.fail(.unsupported, block: true)
+                    self.fail(.disconnected, block: false)
                 }
                 else if opcode == 0x21 { self.beginStreamingCommands() }
                 else { self.sendNextCommand() } // optional metadata/control replies never refresh a reading
@@ -374,9 +375,9 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             fail(.activationRequired, block: true)
         case .awaitingConfirmation:
             // Some firmware updates 2AAA/0x21 after a short delay. Read again a
-            // bounded number of times; a stale zero clock never allows a rewrite.
+            // bounded number of times; a stale zero clock never allows a rewrite automatically.
             clockConfirmationAttempts += 1
-            guard clockConfirmationAttempts <= 3 else { fail(.activationUnconfirmed, block: true); return }
+            guard clockConfirmationAttempts <= 8 else { fail(.activationUnconfirmed, block: true); return }
             setState(.activating)
             let token = generation
             reconnectTask?.cancel()
@@ -459,7 +460,15 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
                 deliver(reading)
             }
         }
-        if opcode == 0x21, bytes[1] != 1 { fail(.unsupported, block: true); return }
+        if opcode == 0x21 {
+            if bytes[1] == 0 {
+                acceptStart(plain)
+            } else if bytes[1] != 1 {
+                AiDEXDiagnosticEvent.record(.clock, .rejected, count: bytes.count)
+                fail(.disconnected, block: false)
+                return
+            }
+        }
         if pendingCommand == opcode {
             pendingCommand = nil
             watchdog?.cancel()
@@ -485,7 +494,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
                 beginStartupCommands()
                 return
             }
-            fail(.authenticationFailed, block: true); return
+            fail(.disconnected, block: false); return
         }
         switch characteristic.uuid {
         case Self.serialNumber:
@@ -590,7 +599,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
             guard peripheral === self.peripheral, running, !blocked else { return }
-            guard error == nil, let services = peripheral.services, !services.isEmpty else { fail(.unsupported, block: true); return }
+            guard error == nil, let services = peripheral.services, !services.isEmpty else { fail(.disconnected, block: false); return }
             outstandingServices = Set(services.map(\.uuid))
             for service in services {
                 peripheral.discoverCharacteristics([Self.auth, Self.bond, Self.data, Self.startTime, Self.serialNumber], for: service)
@@ -601,7 +610,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
             guard peripheral === self.peripheral, running, !blocked else { return }
-            guard error == nil else { fail(.unsupported, block: true); return }
+            guard error == nil else { fail(.disconnected, block: false); return }
             for characteristic in service.characteristics ?? [] { characteristics[characteristic.uuid] = characteristic }
             outstandingServices.remove(service.uuid)
             if outstandingServices.isEmpty { finishDiscovery() }
@@ -612,7 +621,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         MainActor.assumeIsolated {
             guard peripheral === self.peripheral, running, !blocked,
                   characteristics[characteristic.uuid] === characteristic else { return }
-            guard error == nil, characteristic.isNotifying, notificationQueue.first === characteristic else { fail(.authenticationFailed, block: true); return }
+            guard error == nil, characteristic.isNotifying, notificationQueue.first === characteristic else { fail(.disconnected, block: false); return }
             notificationQueue.removeFirst()
             enableNextNotification()
         }
@@ -630,7 +639,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         MainActor.assumeIsolated {
             guard peripheral === self.peripheral, running, !blocked,
                   characteristics[characteristic.uuid] === characteristic else { return }
-            if error != nil { fail(.authenticationFailed, block: true) }
+            if error != nil { fail(.disconnected, block: false) }
         }
     }
 

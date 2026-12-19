@@ -83,6 +83,25 @@ extension HiroAiDEXCGMManager {
                             }
                         }
                     }
+                    if !discovery.unmatchedCGMDevices.isEmpty {
+                        DisclosureGroup("Other nearby CGM devices (\(discovery.unmatchedCGMDevices.count))") {
+                            ForEach(discovery.unmatchedCGMDevices) { device in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(device.name).font(.subheadline.monospaced())
+                                        if !device.serviceUUIDs.isEmpty {
+                                            Text(device.serviceUUIDs.joined(separator: ", "))
+                                                .font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    if let rssi = device.rssi {
+                                        Text("\(rssi) dBm").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Button("Scan again") { discovery.stop(); discovery.start() }
                 }
                 Section("Sensor serial") {

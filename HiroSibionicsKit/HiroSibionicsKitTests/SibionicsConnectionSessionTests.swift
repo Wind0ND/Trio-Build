@@ -27,17 +27,28 @@ final class SibionicsConnectionSessionTests: XCTestCase {
         XCTAssertTrue(actions.contains(.write(writeTag, sync)))
     }
 
-    func testExplicitActivationIsNotRearmedOnReconnect() {
+    func testExplicitActivationRetriesUntilConfirmedThenStops() {
         let clock = Clock()
         let session = makeSession(activateNewSensor: true, clock: clock)
         openLink(session, address: address)
-        _ = session.handle(.notification(notifyTag, v120Handshake(0x01)))
+        let firstActions = session.handle(.notification(notifyTag, v120Handshake(0x01)))
+        let activation = Data(SibionicsHandshake.activation(unixSeconds: UInt32(clock.date.timeIntervalSince1970)))
+        XCTAssertTrue(firstActions.contains(.write(writeTag, activation)))
+
+        // Disconnect before confirmation (0x07): retry should resend activation.
         _ = session.handle(.disconnected(nil))
         session.reset()
         openLink(session, address: address)
-        let actions = session.handle(.notification(notifyTag, v120Handshake(0x01)))
-        let activation = Data(SibionicsHandshake.activation(unixSeconds: UInt32(clock.date.timeIntervalSince1970)))
-        XCTAssertFalse(actions.contains(.write(writeTag, activation)))
+        let retryActions = session.handle(.notification(notifyTag, v120Handshake(0x01)))
+        XCTAssertTrue(retryActions.contains(.write(writeTag, activation)))
+
+        // Receive 0x07 confirmation: subsequent reconnect must send timeSync, not activation.
+        _ = session.handle(.notification(notifyTag, v120Handshake(0x07)))
+        _ = session.handle(.disconnected(nil))
+        session.reset()
+        openLink(session, address: address)
+        let afterConfirm = session.handle(.notification(notifyTag, v120Handshake(0x01)))
+        XCTAssertFalse(afterConfirm.contains(.write(writeTag, activation)))
     }
 
     func testEstablishedSessionReconnectDoesNotReactivate() {

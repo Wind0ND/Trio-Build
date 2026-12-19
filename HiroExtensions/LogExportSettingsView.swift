@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct HiroLogExportSettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) private var appState
     let logExport: LogExport?
     @Environment(\.scenePhase) private var scenePhase
     private let kinds: [LogExport.Kind] = [.diagnostics, .all, .pump, .cgm]
@@ -68,6 +70,8 @@ struct HiroLogExportSettingsView: View {
                 .disabled(isPreparing || selected.isEmpty || logExport == nil || (days == 0 && start >= end))
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(appState.trioBackgroundColor(for: colorScheme))
         .navigationTitle("Export Diagnostics")
         .sheet(item: $sharedFile, onDismiss: discardFile) { shared in
             ShareSheet(activityItems: [shared.url]).onAppear { isPreparing = false }

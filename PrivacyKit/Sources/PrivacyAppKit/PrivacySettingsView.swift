@@ -56,6 +56,17 @@ public struct PrivacySettingsView: View {
                 }
             }
             Section(privacyText("Display appearance")) {
+                HStack(spacing: 12) {
+                    PrivacyCoverView(data: cover, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(privacyText("Live preview")).font(.subheadline)
+                        Text(privacyText(meterStyle == PrivacyMeterStyle.referenceFive.rawValue ? "Five readings and reference" : "Six recent readings"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    PrivacyWaveformView(state: previewState, stale: false, height: 22)
+                }
+                .padding(.vertical, 4)
                 Picker(privacyText("Color palette"), selection: protected($palette)) {
                     Text(privacyText("Quiet dark")).tag(PrivacyPalettePreset.quiet.rawValue)
                     Text(privacyText("Soft balanced")).tag(PrivacyPalettePreset.balanced.rawValue)
@@ -73,25 +84,23 @@ public struct PrivacySettingsView: View {
                     Text(privacyText("Six recent readings")).tag(PrivacyMeterStyle.history.rawValue)
                     Text(privacyText("Five readings and reference")).tag(PrivacyMeterStyle.referenceFive.rawValue)
                 }
-                Text(privacyText("The reference style shows the latest five readings, followed by a fixed 5 mmol/L marker at 41.7% height. The entire group, including the marker, uses the latest reading's color."))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Section(privacyText("Color ranges")) {
-                ForEach(0 ..< 5, id: \.self) { index in
+                NavigationLink {
+                    PrivacyColorRangesView(
+                        lock: lock,
+                        selectedColors: selectedColors,
+                        boundaryText: $boundaryText,
+                        message: $message,
+                        onSave: saveBoundaries
+                    )
+                } label: {
                     HStack {
-                        Circle().fill(selectedColors[index].swiftUIColor).frame(width: 12, height: 12)
-                        Text(privacyText("Upper boundary"))
-                        TextField("mmol/L", text: $boundaryText[index]).keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                        Text(verbatim: "mmol/L").foregroundStyle(.secondary)
+                        Text(privacyText("Color ranges"))
+                        Spacer()
+                        Text(boundaryText.joined(separator: " / "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                HStack {
-                    Circle().fill(selectedColors[5].swiftUIColor).frame(width: 12, height: 12)
-                    Text(privacyText("Red represents values above the final boundary."))
-                }
-                Button(privacyText("Save color ranges"), action: saveBoundaries)
-                Text(privacyText("Display ranges are independent of alarm thresholds. Bar heights use a fixed 0–12 mmol/L scale. Missing readings leave an empty slot. After six minutes without a new reading, a ring keeps the last color."))
+                Text(privacyText("The reference style shows the latest five readings, followed by a fixed 5 mmol/L marker at 41.7% height. The entire group, including the marker, uses the latest reading's color."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section(privacyText("Viewing lock")) {
@@ -99,9 +108,11 @@ public struct PrivacySettingsView: View {
                     Text(privacyText("4-digit PIN")).tag(PrivacyLockMethod.pin)
                     Text(privacyText("Pattern")).tag(PrivacyLockMethod.pattern)
                 }
-                Toggle(privacyText("Show pattern trace"), isOn: protected($patternTrace))
-                Text(privacyText("When off, pattern input shows neither the path nor selected dots."))
-                    .font(.footnote).foregroundStyle(.secondary)
+                if method == .pattern {
+                    Toggle(privacyText("Show pattern trace"), isOn: protected($patternTrace))
+                    Text(privacyText("When off, pattern input shows neither the path nor selected dots."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if lock.configured {
                     Button(privacyText("Change PIN or pattern")) { lock.requireAuthentication { showSetup = true } }
                     Toggle(privacyText("Allow Face ID or Touch ID"), isOn: protected($biometrics))
@@ -142,6 +153,23 @@ public struct PrivacySettingsView: View {
 
     private var selectedColors: [PrivacyColor] {
         (PrivacyPalettePreset(rawValue: palette) ?? .quiet).colors
+    }
+
+    private var previewState: PrivacyActivityState {
+        let now = Date()
+        let preset = PrivacyPalettePreset(rawValue: palette) ?? .quiet
+        let style = PrivacyMeterStyle(rawValue: meterStyle) ?? .history
+        let sampleValuesMgDL: [Double] = [88, 99, 112, 121, 130, 126]
+        let readings = sampleValuesMgDL.enumerated().map { idx, mgDL in
+            PrivacyReading(mgDL: mgDL, date: now.addingTimeInterval(-Double((sampleValuesMgDL.count - 1 - idx) * 60)))
+        }
+        return PrivacyActivityState(
+            readings: readings,
+            now: now,
+            palette: PrivacyPalette(boundaries: PrivacyPalette.stored().boundaries, preset: preset),
+            cover: cover,
+            meterStyle: style
+        )
     }
 
     private func saveBoundaries() {
@@ -193,6 +221,51 @@ public struct PrivacySettingsView: View {
             message = privacyText("The photo could not be read or downloaded. Check your connection and try again.")
             PrivacyPreference.record(stage: "cover", outcome: "failed")
         }
+    }
+}
+
+private struct PrivacyColorRangesView: View {
+    @ObservedObject var lock: PrivacyLockController
+    let selectedColors: [PrivacyColor]
+    @Binding var boundaryText: [String]
+    @Binding var message: String?
+    let onSave: () -> Void
+
+    private let bandLabels = [
+        "Band 1 upper limit",
+        "Band 2 upper limit",
+        "Band 3 upper limit",
+        "Band 4 upper limit",
+        "Band 5 upper limit"
+    ]
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(0 ..< 5, id: \.self) { index in
+                    HStack {
+                        Circle().fill(selectedColors[index].swiftUIColor).frame(width: 12, height: 12)
+                        Text(privacyText(bandLabels[index]))
+                        TextField("mmol/L", text: $boundaryText[index]).keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                        Text(verbatim: "mmol/L").foregroundStyle(.secondary)
+                    }
+                }
+                HStack {
+                    Circle().fill(selectedColors[5].swiftUIColor).frame(width: 12, height: 12)
+                    Text(privacyText("Values above the final limit use this color."))
+                }
+            } footer: {
+                Text(privacyText("Display ranges are independent of alarm thresholds. Bar heights use a fixed 0–12 mmol/L scale. Missing readings leave an empty slot. After six minutes without a new reading, a ring keeps the last color."))
+            }
+            Section {
+                Button(privacyText("Save color ranges"), action: onSave)
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle(privacyText("Color ranges"))
     }
 }
 

@@ -29,10 +29,10 @@ public enum OttaiFrameParser {
         }
     }
 
-    /// V1.8 and V2.0 firmware parse as V1.7: the vendor's own version profiles
-    /// give both parse version V1.7 with 9-byte records.
+    /// V1.8, V1.9 and V2.x firmware parse as V1.7: the vendor's version profiles
+    /// use 9-byte V1.7 records; newer minor/major strings are logged at connect.
     public static func parseVersion(forDeviceVersion version: String) -> String {
-        if version.contains("V1.7") || version.contains("V1.8.") || version.contains("V2.0.") { return "V1.7" }
+        if version.contains("V1.7") || version.contains("V1.8.") || version.contains("V1.9.") || version.contains("V2.") { return "V1.7" }
         if version.contains("V1.6") { return "V1.6" }
         return "V1.5"
     }
