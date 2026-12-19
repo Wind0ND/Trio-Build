@@ -315,7 +315,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         } else { fail(.unsupported, block: true) }
     }
 
-    private func enqueue(_ opcode: UInt8) {
+    func enqueue(_ opcode: UInt8) {
         guard let plain = AiDEXNativeProtocol.command(opcode) else { return }
         commands.append((opcode, plain))
         sendNextCommand()
