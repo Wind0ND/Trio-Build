@@ -168,6 +168,20 @@ assert "TrioApp.resolver" not in alarm_controls, (
     "AlarmControlsSettingsView.swift must inject dependencies instead of reading TrioApp.resolver"
 )
 
+# Build 66 LiveActivity / Dynamic Island guardrails.
+waveform_view = (root / "PrivacyKit/Sources/PrivacyKit/PrivacyWaveformView.swift").read_text(encoding="utf-8")
+assert ": Layout" not in waveform_view, (
+    "PrivacyWaveformView.swift must not use custom SwiftUI Layout protocol inside WidgetKit extensions"
+)
+app_info_plist = (root / "Trio/Resources/Info.plist").read_text(encoding="utf-8")
+assert "NSSupportsLiveActivitiesFrequentUpdates" in app_info_plist, (
+    "Info.plist must declare NSSupportsLiveActivitiesFrequentUpdates"
+)
+live_activity_view = (root / "LiveActivity/Views/LiveActivityView.swift").read_text(encoding="utf-8")
+assert "UIScreen.main" not in live_activity_view, (
+    "LiveActivityView.swift must not reference UIScreen.main inside WidgetKit extension"
+)
+
 try:
     import yaml
     for wf in (root / ".github/workflows").glob("*.yml"):

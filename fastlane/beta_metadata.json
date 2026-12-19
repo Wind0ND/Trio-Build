@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Major internal architecture rewrite across alert scheduling, background protection, viewing privacy, sensor connections, and home layout for faster rendering, lower overhead, and simpler settings."
+    "whats_new": "Improved Dynamic Island reliability with streamlined live payload sizing, serialized activity updates, and native widget layout rendering. Reorganized alarm settings into clearer groups with preset ringing durations and simplified controls."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "完成提醒引擎、后台保护、查看隐私、传感器连接与首页布局的架构重写，降低运行开销，提升界面流畅度并统一扩展设置入口。"
+    "whats_new": "修复灵动岛长时间使用后隐身或空白问题（优化实时数据体积、串行生命周期与原生视图渲染），并重组闹钟设置层级、预设响铃时长与高级微调入口。"
   }
 }

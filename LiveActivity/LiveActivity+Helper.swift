@@ -125,13 +125,17 @@ extension Color {
         } else if glucoseValue >= highGlucose {
             hue = purpleHue
         } else if glucoseValue <= targetGlucose {
+            let span = targetGlucose - lowGlucose
+            guard span > 0 else { return Color(hue: greenHue, saturation: 0.6, brightness: 0.9) }
             // Interpolate between red and green
-            let ratio = CGFloat(truncating: (glucoseValue - lowGlucose) / (targetGlucose - lowGlucose) as NSNumber)
+            let ratio = CGFloat(truncating: (glucoseValue - lowGlucose) / span as NSNumber)
 
             hue = redHue + ratio * (greenHue - redHue)
         } else {
+            let span = highGlucose - targetGlucose
+            guard span > 0 else { return Color(hue: purpleHue, saturation: 0.6, brightness: 0.9) }
             // Interpolate between green and purple
-            let ratio = CGFloat(truncating: (glucoseValue - targetGlucose) / (highGlucose - targetGlucose) as NSNumber)
+            let ratio = CGFloat(truncating: (glucoseValue - targetGlucose) / span as NSNumber)
             hue = greenHue + ratio * (purpleHue - greenHue)
         }
         // Return the color with full saturation and brightness
@@ -157,14 +161,16 @@ func bgAndTrend(
     // and everything has to be squeezed together to some degree
     // only display the first arrow character and make it red in case there were more characters
     var directionText: String?
-    if let direction = context.state.direction {
+    if let direction = context.state.direction, !direction.isEmpty {
         if size == .compact || size == .minimal {
-            directionText = String(direction[direction.startIndex ... direction.startIndex])
+            if let first = direction.first {
+                directionText = String(first)
+            }
         } else {
             directionText = direction
         }
 
-        characters += directionText!.count
+        characters += directionText?.count ?? 0
     }
 
     let spacing: CGFloat

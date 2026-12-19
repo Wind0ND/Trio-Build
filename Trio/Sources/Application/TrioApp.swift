@@ -95,6 +95,7 @@ extension Notification.Name {
         // Last: needs the pump manager's AlertResponder registration and the
         // seeded DeviceAlertsStore in place before re-presenting alerts.
         resolver.resolve(TrioAlertManager.self)!.replayUnacknowledgedAlerts()
+        CriticalAlertAlarmScheduler.shared.auditSystemAlarms()
 
         startTelemetry()
     }
@@ -435,7 +436,10 @@ extension Notification.Name {
         .onChange(of: scenePhase) { _, newScenePhase in
             if newScenePhase == .background || newScenePhase == .active {
                 Task { @MainActor in
-                    if newScenePhase == .active { await HiroAlertJournal.shared.importDeliveredWatchdog() }
+                    if newScenePhase == .active {
+                        await HiroAlertJournal.shared.importDeliveredWatchdog()
+                        CriticalAlertAlarmScheduler.shared.auditSystemAlarms()
+                    }
                     BackgroundKeepAlive.shared.setBackground(scenePhase == .background)
                 }
             }

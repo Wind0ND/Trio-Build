@@ -48,20 +48,19 @@ import OttaiKit
 
     /// Determines if the current activity needs to be recreated.
     ///
-    /// Private content can refresh an expired reading in place; a stale flag alone need not recreate its activity.
-    func needsRecreation(updatingPrivateContent: Bool) -> Bool {
+    /// Stale activities are refreshed in place; proactive recreation waits until near Apple's 8-hour cap.
+    func needsRecreation(updatingPrivateContent _: Bool) -> Bool {
         switch activity.activityState {
         case .dismissed,
              .ended:
             return true
-        case .stale:
-            if !updatingPrivateContent { return true }
-        case .active:
+        case .stale,
+             .active:
             break
         @unknown default:
             return true
         }
-        return -activity.attributes.startDate.timeIntervalSinceNow > TimeInterval(60 * 60)
+        return -activity.attributes.startDate.timeIntervalSinceNow > TimeInterval(6.5 * 3600)
     }
 }
 
@@ -107,6 +106,11 @@ final class LiveActivityData: ObservableObject {
     /// The current active live activity.
     private var currentActivity: ActiveActivity?
     @MainActor private lazy var lifecycle = LiveActivityLifecycle()
+    private var pushTask: Task<Void, Never>?
+    private var hasPendingPush = false
+    private var pendingImmediate = false
+    private var stateObserverTask: Task<Void, Never>?
+    private var lastPublished: (activityID: String, state: LiveActivityAttributes.ContentState, staleDate: Date?)?
 
     private var data = LiveActivityData()
     private var recoveredGridReceipt: (measuredAt: Date, receivedAt: Date)?
@@ -133,13 +137,12 @@ final class LiveActivityData: ObservableObject {
         registerHandler()
         monitorForLiveActivityAuthorizationChanges()
         broadcaster.register(SettingsObserver.self, observer: self)
-        data.objectWillChange.sink { [weak self] in
-            Task { @MainActor in
-                // by the time this runs, the object change is done, so we see the new data here
-                await self?.pushCurrentContent()
-            }
-        }.store(in: &subscriptions)
         loadInitialData()
+    }
+
+    deinit {
+        pushTask?.cancel()
+        stateObserverTask?.cancel()
     }
 
     /// Sets up application notifications that trigger live activity updates when the app state changes.
@@ -156,19 +159,19 @@ final class LiveActivityData: ObservableObject {
                 guard let self else { return }
                 // Match this receipt to its actual saved sample before granting display freshness.
                 self.recoveredGridReceipt = (measuredAt, receivedAt)
-                await self.pushCurrentContent()
+                self.schedulePush(immediate: true)
             }
         }
         notificationCenter
             .addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
                 Task { @MainActor in
-                    await self?.pushCurrentContent()
+                    self?.schedulePush(immediate: true)
                 }
             }
         notificationCenter
             .addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
                 Task { @MainActor in
-                    await self?.pushCurrentContent()
+                    self?.schedulePush(immediate: true)
                 }
             }
         notificationCenter.addObserver(
@@ -180,7 +183,7 @@ final class LiveActivityData: ObservableObject {
     }
 
     @objc private func privacyChanged() {
-        Task { @MainActor in await self.pushCurrentContent() }
+        Task { @MainActor in self.schedulePush(immediate: true) }
     }
 
     /// Called when the app settings change.
@@ -189,59 +192,106 @@ final class LiveActivityData: ObservableObject {
     /// - Parameter _: The updated `TrioSettings`.
     func settingsDidChange(_: TrioSettings) {
         Task { @MainActor in
-            await self.pushCurrentContent()
+            self.schedulePush(immediate: true)
+        }
+    }
+
+    /// Coalesces bursts into one serialized `@MainActor` publication pass.
+    @MainActor private func schedulePush(immediate: Bool) {
+        hasPendingPush = true
+        if immediate { pendingImmediate = true }
+        guard pushTask == nil else { return }
+        pushTask = Task { @MainActor [weak self] in
+            await self?.drainPushQueue()
+        }
+    }
+
+    @MainActor private func drainPushQueue() async {
+        defer {
+            pushTask = nil
+            if hasPendingPush && !Task.isCancelled {
+                schedulePush(immediate: pendingImmediate)
+            }
+        }
+        while hasPendingPush && !Task.isCancelled {
+            let immediate = pendingImmediate
+            hasPendingPush = false
+            pendingImmediate = false
+            if !immediate {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                // Absorb updates arriving during debounce.
+                if hasPendingPush {
+                    if pendingImmediate {
+                        hasPendingPush = false
+                        pendingImmediate = false
+                    } else {
+                        hasPendingPush = false
+                    }
+                }
+            }
+            await pushCurrentContent()
         }
     }
 
     /// Registers handlers for Core Data changes related to overrides, glucose readings, and determinations.
     private func registerHandler() {
         coreDataPublisher?.filteredByEntityName("OverrideStored").sink { [weak self] _ in
-            Task { await self?.loadOverrides() }
+            Task { @MainActor in await self?.loadOverrides() }
         }.store(in: &subscriptions)
 
         coreDataPublisher?.filteredByEntityName("TempTargetStored").sink { [weak self] _ in
-            Task { await self?.loadTempTarget() }
+            Task { @MainActor in await self?.loadTempTarget() }
         }.store(in: &subscriptions)
 
         coreDataPublisher?.filteredByEntityName("GlucoseStored").sink { [weak self] _ in
-            Task { await self?.loadGlucose() }
+            Task { @MainActor in await self?.loadGlucose() }
         }.store(in: &subscriptions)
 
         coreDataPublisher?.filteredByEntityName("OrefDetermination")
             .debounce(for: .seconds(2), scheduler: DispatchQueue.global(qos: .utility))
             .sink { [weak self] _ in
-                Task { await self?.loadDetermination() }
+                Task { @MainActor in await self?.loadDetermination() }
             }.store(in: &subscriptions)
 
         iobService.iobPublisher
             .debounce(for: .seconds(2), scheduler: DispatchQueue.global(qos: .utility))
             .sink { [weak self] _ in
-                self?.data.iob = self?.iobService.currentIOB
+                Task { @MainActor in
+                    guard let self else { return }
+                    let newIOB = self.iobService.currentIOB
+                    guard self.data.iob != newIOB else { return }
+                    self.data.iob = newIOB
+                    self.schedulePush(immediate: false)
+                }
             }.store(in: &subscriptions)
     }
 
     /// Fetches and maps new determination data and updates the live activity content state.
-    private func loadDetermination() async {
+    @MainActor private func loadDetermination(schedule: Bool = true) async {
         do {
             data.determination = try await fetchAndMapDetermination()
+            if schedule { schedulePush(immediate: false) }
         } catch {
             warning(.liveActivity, "Fetching determination for Live Activity failed", error: error)
         }
     }
 
     /// Fetches and maps override data and updates the live activity content state.
-    private func loadOverrides() async {
+    @MainActor private func loadOverrides(schedule: Bool = true) async {
         do {
             data.override = try await fetchAndMapOverride()
+            if schedule { schedulePush(immediate: false) }
         } catch {
             warning(.liveActivity, "Fetching override for Live Activity failed", error: error)
         }
     }
 
     /// Fetches and maps temp target data and updates the live activity content state.
-    private func loadTempTarget() async {
+    @MainActor private func loadTempTarget(schedule: Bool = true) async {
         do {
             data.tempTarget = try await fetchAndMapTempTarget()
+            if schedule { schedulePush(immediate: false) }
         } catch {
             warning(.liveActivity, "Fetching temp target for Live Activity failed", error: error)
         }
@@ -251,14 +301,18 @@ final class LiveActivityData: ObservableObject {
     ///
     /// Loads widget items from user defaults and triggers an update to the live activity order.
     @objc private func loadWidgetItems() {
-        data.widgetItems = UserDefaults.standard.loadLiveActivityOrderFromUserDefaults() ?? LiveActivityAttributes
-            .LiveActivityItem.defaultItems
+        Task { @MainActor in
+            self.data.widgetItems = UserDefaults.standard.loadLiveActivityOrderFromUserDefaults() ?? LiveActivityAttributes
+                .LiveActivityItem.defaultItems
+            self.schedulePush(immediate: true)
+        }
     }
 
     /// Sets up the array of glucose data from persistent storage and triggers an update to the live activity.
-    @MainActor private func loadGlucose() async {
+    @MainActor private func loadGlucose(schedule: Bool = true) async {
         do {
             data.glucoseFromPersistence = try await fetchAndMapGlucose()
+            if schedule { schedulePush(immediate: false) }
         } catch {
             warning(.liveActivity, "Fetching glucose for Live Activity failed", error: error)
         }
@@ -268,11 +322,13 @@ final class LiveActivityData: ObservableObject {
         Task { @MainActor in
             // Clean up activities left by the previous process even if the first Core Data fetch fails.
             _ = await self.prepareActivity()
-            await self.loadGlucose()
-            await self.loadOverrides()
-            await self.loadTempTarget()
-            await self.loadDetermination()
-            self.loadWidgetItems()
+            await self.loadGlucose(schedule: false)
+            await self.loadOverrides(schedule: false)
+            await self.loadTempTarget(schedule: false)
+            await self.loadDetermination(schedule: false)
+            self.data.widgetItems = UserDefaults.standard.loadLiveActivityOrderFromUserDefaults() ?? LiveActivityAttributes
+                .LiveActivityItem.defaultItems
+            self.schedulePush(immediate: true)
         }
     }
 
@@ -283,7 +339,7 @@ final class LiveActivityData: ObservableObject {
                 guard let self else { return }
                 guard activityState != self.systemEnabled else { continue }
                 self.systemEnabled = activityState
-                await self.pushCurrentContent()
+                self.schedulePush(immediate: true)
             }
         }
     }
@@ -296,17 +352,40 @@ final class LiveActivityData: ObservableObject {
         )
     }
 
+    @MainActor private func observeState(of activity: Activity<LiveActivityAttributes>) {
+        stateObserverTask?.cancel()
+        let id = activity.id
+        stateObserverTask = Task { @MainActor [weak self] in
+            for await newState in activity.activityStateUpdates {
+                guard !Task.isCancelled, let self else { return }
+                debug(.liveActivity, "Live Activity \(id) state changed to \(newState)")
+                if newState == .ended || newState == .dismissed {
+                    if self.currentActivity?.activity.id == id {
+                        self.currentActivity = nil
+                        self.lastPublished = nil
+                    }
+                    if UIApplication.shared.applicationState == .active {
+                        self.schedulePush(immediate: true)
+                    }
+                    return
+                }
+            }
+        }
+    }
+
     /// Pushes an update to the live activity with the specified content state.
     ///
     /// If an existing activity requires recreation or is outdated, this method ends it and starts a new one.
     /// Otherwise, it updates the current live activity.
-    ///
-    /// - Parameter state: The new content state to push to the live activity.
-    @MainActor private func pushUpdate(_ state: LiveActivityAttributes.ContentState,
-                                      isAuthorized: @escaping @MainActor () -> Bool) async {
+    @MainActor private func pushUpdate(
+        _ rawState: LiveActivityAttributes.ContentState,
+        isAuthorized: @escaping @MainActor () -> Bool,
+        allowBackgroundRequest: Bool = false
+    ) async {
         guard isAuthorized() else { return }
         // Reject an older queued update after the user switches display mode.
-        guard (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
+        guard (rawState.privacy != nil) == PrivacyPreference.displayEnabled else { return }
+        let state = rawState.fittedForActivityKit()
         if currentActivity == nil {
             // try to restore an existing activity
             currentActivity = Activity<LiveActivityAttributes>.activities
@@ -317,6 +396,7 @@ final class LiveActivityData: ObservableObject {
 
             if let currentActivity {
                 debug(.liveActivity, "Restored Live Activity \(currentActivity.activity.id)")
+                observeState(of: currentActivity.activity)
             }
         }
 
@@ -329,108 +409,66 @@ final class LiveActivityData: ObservableObject {
         }
 
         guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
-        if let currentActivity {
-            if currentActivity.needsRecreation(updatingPrivateContent: state.privacy != nil),
-               UIApplication.shared.applicationState == .active {
-                debug(.liveActivity, "Recreating Live Activity \(currentActivity.activity.id)")
-                await endActivity(isAuthorized: isAuthorized)
-                guard isAuthorized() else { return }
-                // After endActivity(), currentActivity is guaranteed to be nil
-                // No recursive task, but explicitly restart
-                debug(.liveActivity, "Pushing update after recreation")
-                await pushUpdate(state, isAuthorized: isAuthorized)
-            } else {
-                let content = ActivityContent(
-                    state: state,
-                    staleDate: state.privacy?.staleDate ?? min(state.glucoseMeasuredAt ?? state.date ?? Date.now, Date.now).addingTimeInterval(300)
-                )
-                // Before the update, check if currentActivity is still valid
-                if let stillCurrent = self.currentActivity, stillCurrent.activity.id == currentActivity.activity.id {
-                    guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
-                    debug(.liveActivity, "Updating Live Activity \(stillCurrent.activity.id)")
-                    await stillCurrent.activity.update(content)
-                    guard isAuthorized(), self.currentActivity?.activity.id == stillCurrent.activity.id else { return }
-                    recordPublication()
-                } else {
-                    debug(.liveActivity, "Update skipped, activity changed during push")
-                }
+        let staleDate: Date? = {
+            if let privacy = state.privacy {
+                return privacy.staleDate > Date.now ? privacy.staleDate : nil
             }
-        } else {
-            // ... Activity is newly created ...
-            do {
-                let expired = ActivityContent(
-                    state: LiveActivityAttributes
-                        .ContentState(
-                            unit: settings.units.rawValue,
-                            bg: "--",
-                            glucose: nil,
-                            direction: nil,
-                            change: "--",
-                            date: Date.now,
-                            highGlucose: settings.high,
-                            lowGlucose: settings.low,
-                            target: data.determination?.target ?? 100 as Decimal,
-                            glucoseColorScheme: settings.glucoseColorScheme.rawValue,
-                            useDetailedViewIOS: false,
-                            useDetailedViewWatchOS: false,
-                            simpleViewStyle: LiveActivityAttributes.SimpleViewStyle(settings: settings),
-                            detailedViewState: LiveActivityAttributes.ContentAdditionalState(
-                                chart: [],
-                                rotationDegrees: 0,
-                                cob: 0,
-                                iob: 0,
-                                tdd: 0,
-                                isOverrideActive: false,
-                                overrideName: "",
-                                overrideDate: Date.now,
-                                overrideDuration: 0,
-                                overrideTarget: 0,
-                                isTempTargetActive: false,
-                                tempTargetName: "",
-                                tempTargetDate: Date.now,
-                                tempTargetDuration: 0,
-                                tempTargetTarget: 0,
-                                widgetItems: [],
-                                minForecast: [],
-                                maxForecast: [],
-                                forecastLines: [],
-                                forecastDisplayType: ForecastDisplayType.cone.rawValue
-                            ),
-                            isInitialState: true,
-                            privacy: PrivacyPreference.displayEnabled ? PrivacyActivityState(
-                                readings: [], now: Date(),
-                                cover: UserDefaults.standard.data(forKey: PrivacyPreference.coverKey)
-                            ) : nil
-                        ),
-                    staleDate: Date.now.addingTimeInterval(60)
-                )
+            return min(state.glucoseMeasuredAt ?? state.date ?? Date.now, Date.now).addingTimeInterval(360)
+        }()
+        let content = ActivityContent(state: state, staleDate: staleDate)
 
-                // A private start already has a sanitized snapshot. Do not briefly publish an empty ring first.
-                let initialContent = state.privacy != nil
-                    ? ActivityContent(state: state, staleDate: state.privacy?.staleDate)
-                    : expired
+        if let active = currentActivity,
+           active.needsRecreation(updatingPrivateContent: state.privacy != nil),
+           UIApplication.shared.applicationState == .active
+        {
+            debug(.liveActivity, "Recreating Live Activity \(active.activity.id)")
+            await endActivity(isAuthorized: isAuthorized)
+            for _ in 0 ..< 10 {
+                guard isAuthorized(), !Task.isCancelled else { return }
+                if Activity<LiveActivityAttributes>.activities.allSatisfy({ $0.activityState == .ended || $0.activityState == .dismissed }) {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
+        }
+
+        if let stillCurrent = currentActivity {
+            if let last = lastPublished,
+               last.activityID == stillCurrent.activity.id,
+               stillCurrent.activity.activityState == .active,
+               last.state == state,
+               last.staleDate == staleDate
+            {
+                return
+            }
+            guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
+            debug(.liveActivity, "Updating Live Activity \(stillCurrent.activity.id)")
+            await stillCurrent.activity.update(content)
+            guard isAuthorized(), self.currentActivity?.activity.id == stillCurrent.activity.id else { return }
+            lastPublished = (stillCurrent.activity.id, state, staleDate)
+            recordPublication()
+        } else {
+            guard allowBackgroundRequest || UIApplication.shared.applicationState == .active else {
+                debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
+                return
+            }
+            do {
                 guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
                 let activity = try Activity.request(
                     attributes: LiveActivityAttributes(startDate: Date.now),
-                    content: initialContent,
+                    content: content,
                     pushType: nil
                 )
                 currentActivity = ActiveActivity(activity: activity)
+                lastPublished = (activity.id, state, staleDate)
+                observeState(of: activity)
                 recordPublication()
                 info(.liveActivity, "Started Live Activity \(activity.id)")
-
-                // Update the newly created activity with actual data
-                let updateContent = ActivityContent(
-                    state: state,
-                    staleDate: state.privacy?.staleDate ?? min(state.glucoseMeasuredAt ?? state.date ?? Date.now, Date.now).addingTimeInterval(300)
-                )
-                guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
-                await activity.update(updateContent)
-                debug(.liveActivity, "Set initial content for Live Activity \(activity.id)")
             } catch {
                 warning(.liveActivity, "Starting Live Activity failed, will retry on next update", error: error)
-                // Reset currentActivity on error to allow retry on next update
                 currentActivity = nil
+                lastPublished = nil
             }
         }
     }
@@ -438,6 +476,9 @@ final class LiveActivityData: ObservableObject {
     /// Ends the current live activity and ensures that all unknown activities are terminated.
     @MainActor private func endActivity(isAuthorized: @escaping @MainActor () -> Bool = { true }) async {
         guard isAuthorized() else { return }
+        stateObserverTask?.cancel()
+        stateObserverTask = nil
+        lastPublished = nil
         // Freeze the typed snapshot before the first suspension. Never sweep a newly started activity.
         let targets = LiveActivityLifecycle.targets(
             current: currentActivity?.activity, existing: Activity<LiveActivityAttributes>.activities, id: \.id
@@ -452,28 +493,28 @@ final class LiveActivityData: ObservableObject {
     }
 
     /// Restarts the live activity from a Live Activity Intent.
-    ///
-    /// This method mimics xdrip's `restartActivityFromLiveActivityIntent()` behavior by verifying that a valid content state
-    /// exists,
-    /// ending the current live activity, and starting a new one using the current state.
     @MainActor func restartActivityFromLiveActivityIntent() async {
+        await pushTask?.value
         guard let authorized = await prepareActivity() else { return }
         await endActivity(isAuthorized: authorized)
 
-        while (currentActivity != nil && currentActivity!.activity.activityState != .ended) || Activity<LiveActivityAttributes>
-            .activities.contains(where: { $0.activityState != .ended })
-        {
+        for _ in 0 ..< 10 {
             guard authorized(), !Task.isCancelled else { return }
+            if (currentActivity == nil || currentActivity?.activity.activityState == .ended) &&
+                !Activity<LiveActivityAttributes>.activities.contains(where: { $0.activityState != .ended && $0.activityState != .dismissed })
+            {
+                break
+            }
             debug(.liveActivity, "Waiting for Live Activity to end")
-            try? await Task.sleep(nanoseconds: 200_000_000) // 0.2s sleep
+            try? await Task.sleep(for: .milliseconds(200))
         }
 
         // Add additional delay to ensure iOS has fully cleaned up the previous activity
         debug(.liveActivity, "Waiting for iOS to clean up the ended Live Activity")
-        try? await Task.sleep(nanoseconds: 1_000_000_000) // 1s additional delay
+        try? await Task.sleep(for: .seconds(1))
 
         guard authorized(), !Task.isCancelled else { return }
-        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized)
+        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized, allowBackgroundRequest: true)
 
         info(.liveActivity, "Restarted Live Activity from shortcut")
     }
@@ -496,22 +537,25 @@ final class LiveActivityData: ObservableObject {
     }
 
     /// Recovery snapshots stay local: they cannot trigger an observer-owned unguarded publication.
-    @MainActor private func pushContent(glucose: [GlucoseData]?, isAuthorized: @escaping @MainActor () -> Bool) async {
+    @MainActor private func pushContent(
+        glucose: [GlucoseData]?,
+        isAuthorized: @escaping @MainActor () -> Bool,
+        allowBackgroundRequest: Bool = false
+    ) async {
         guard isAuthorized() else { return }
         guard let glucose, let bg = glucose.first else {
             if PrivacyPreference.displayEnabled {
                 let previous = currentActivity?.activity.content.state ?? Activity<LiveActivityAttributes>.activities.first?.content.state
-                await pushUpdate(.privateFallback(previous: previous, settings: settings), isAuthorized: isAuthorized)
+                await pushUpdate(
+                    .privateFallback(previous: previous, settings: settings),
+                    isAuthorized: isAuthorized,
+                    allowBackgroundRequest: allowBackgroundRequest
+                )
             }
             debug(.liveActivity, "Live Activity not updated, no glucose available")
             return
         }
         let prevGlucose = glucose.dropFirst().first
-
-        guard data.determination != nil || PrivacyPreference.displayEnabled else {
-            debug(.liveActivity, "Live Activity not updated, no determination available")
-            return
-        }
 
         let previousPrivacy = currentActivity?.activity.content.state.privacy
             ?? Activity<LiveActivityAttributes>.activities.first?.content.state.privacy
@@ -536,7 +580,7 @@ final class LiveActivityData: ObservableObject {
             privateRecoveredAt: recoveredAt
         )
 
-        await pushUpdate(content, isAuthorized: isAuthorized)
+        await pushUpdate(content, isAuthorized: isAuthorized, allowBackgroundRequest: allowBackgroundRequest)
     }
 
     @MainActor private func recordPublication() {

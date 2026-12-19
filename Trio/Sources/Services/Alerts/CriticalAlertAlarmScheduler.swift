@@ -3,6 +3,7 @@ import Foundation
 import HiroCore
 import LoopKit
 import PrivacyKit
+import UIKit
 
 #if canImport(AlarmKit)
     import ActivityKit
@@ -97,6 +98,26 @@ final class CriticalAlertAlarmScheduler {
 
     func removeSystemUpdateObserver(id: UUID) {
         systemUpdateObservers.removeValue(forKey: id)
+    }
+
+    func auditSystemAlarms() {
+        #if canImport(AlarmKit)
+            guard #available(iOS 26, *) else { return }
+            do {
+                let alarms = try AlarmManager.shared.alarms
+                let scheduled = alarms.filter { $0.state == .scheduled }.count
+                let alerting = alarms.filter { $0.state == .alerting }.count
+                debug(.alerts, "AlarmKit audit: total=\(alarms.count) scheduled=\(scheduled) alerting=\(alerting)")
+                if let storedID = HiroDataAlarm.currentID, storedID != HiroDataAlarm.deterministicID {
+                    if let legacy = alarms.first(where: { $0.id == storedID && $0.state == .scheduled }) {
+                        _ = stopOrCancel(id: legacy.id)
+                        debug(.alerts, "AlarmKit audit: retired legacy scheduled data alarm \(legacy.id)")
+                    }
+                }
+            } catch {
+                debug(.alerts, "AlarmKit audit failed: \(error.localizedDescription)")
+            }
+        #endif
     }
 
     private func notifySystemUpdateObservers() {
@@ -501,7 +522,11 @@ final class CriticalAlertAlarmScheduler {
 /// belongs in history. Persist the current token for a cold-launch Stop.
 @MainActor enum HiroDataAlarm {
     private static let key = "hiro.dataAlarm.plan"
+    static let deterministicID = CriticalAlertAlarmScheduler.alarmID(
+        for: Alert.Identifier(managerIdentifier: "hiro", alertIdentifier: "background-keep-alive-stall")
+    )
     private static var burst: (token: UUID, task: Task<Void, Never>)?
+    private static var lastArmed: (fireDate: Date, title: String)?
 
     static var currentID: UUID? {
         (UserDefaults.standard.dictionary(forKey: key)?["id"] as? String).flatMap(UUID.init(uuidString:))
@@ -523,6 +548,7 @@ final class CriticalAlertAlarmScheduler {
     private static func clear() {
         burst?.task.cancel()
         burst = nil
+        lastArmed = nil
         UserDefaults.standard.removeObject(forKey: key)
     }
 
@@ -530,14 +556,34 @@ final class CriticalAlertAlarmScheduler {
         #if canImport(AlarmKit)
         guard #available(iOS 26, *) else { return false }
         let manager = AlarmManager.shared
+        let id = deterministicID
         do {
-            if let id = currentID {
-                guard CriticalAlertAlarmScheduler.shared.stopOrCancel(id: id) else { return false }
+            if let existingID = currentID, existingID != id {
+                _ = CriticalAlertAlarmScheduler.shared.stopOrCancel(id: existingID)
                 clear()
             }
-            guard let deadline, let fire, manager.authorizationState == .authorized else { return false }
+            guard let deadline, let fire, manager.authorizationState == .authorized else {
+                guard CriticalAlertAlarmScheduler.shared.stopOrCancel(id: id) else { return false }
+                clear()
+                return false
+            }
             let date = max(fire, Date().addingTimeInterval(2))
-            let id = UUID()
+            if UIApplication.shared.applicationState == .active,
+               let armed = lastArmed,
+               armed.title == title,
+               date >= armed.fireDate,
+               armed.fireDate.timeIntervalSinceNow > 120,
+               (try? manager.alarms.contains(where: { $0.id == id && $0.state == .scheduled })) == true
+            {
+                // Avoid per-minute AlarmKit churn while active in foreground; background transition re-arms exact deadline.
+                UserDefaults.standard.set(
+                    ["id": id.uuidString, "deadline": deadline, "fire": armed.fireDate, "title": title],
+                    forKey: key
+                )
+                return true
+            }
+            guard CriticalAlertAlarmScheduler.shared.stopOrCancel(id: id) else { return false }
+            clear()
             let stop = AlarmButton(
                 text: LocalizedStringResource(stringLiteral: String(localized: "Stop")),
                 textColor: .white,
@@ -557,9 +603,13 @@ final class CriticalAlertAlarmScheduler {
                 secondaryIntent: OpenAlertHistoryIntent(occurrence: id.uuidString),
                 sound: .default
             )
-            UserDefaults.standard.set(["id": id.uuidString, "deadline": deadline], forKey: key)
+            UserDefaults.standard.set(
+                ["id": id.uuidString, "deadline": deadline, "fire": date, "title": title],
+                forKey: key
+            )
             do {
                 _ = try await manager.schedule(id: id, configuration: configuration)
+                lastArmed = (date, title)
             } catch {
                 clear()
                 throw error

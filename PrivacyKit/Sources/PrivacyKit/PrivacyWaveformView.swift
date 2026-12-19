@@ -47,50 +47,39 @@ public struct PrivacyWaveformView: View {
     }
 
     public var body: some View {
-        PrivacyMeterLayout(heights: state.waveformHeights, height: height, presentation: presentation) {
+        let effectiveHeight = max(2, height.isFinite ? height : 16)
+        let heights = state.waveformHeights
+        let spacing: CGFloat = presentation == .minimal ? 0.9 : 1.0
+        let maxBarWidth: CGFloat = presentation == .minimal ? 1.4 : 2.0
+        Group {
             if stale || state.measuredAt == nil {
-                Circle().strokeBorder(lineWidth: 1.5)
+                let diameter = min(11, effectiveHeight)
+                Circle()
+                    .strokeBorder(lineWidth: 1.5)
+                    .frame(width: diameter, height: diameter)
             } else {
-                ForEach(0 ..< 6, id: \.self) { index in
-                    let value = state.waveformHeights.indices.contains(index) ? state.waveformHeights[index] : nil
-                    Capsule().fill(value == nil ? Color.secondary.opacity(0.25) : state.color.swiftUIColor)
+                HStack(alignment: .center, spacing: spacing) {
+                    ForEach(0 ..< 6, id: \.self) { index in
+                        let value = heights.indices.contains(index) ? heights[index] : nil
+                        let fraction = value.flatMap { $0.isFinite ? min(1, max(0.12, $0)) : nil } ?? 0.12
+                        let barHeight = min(effectiveHeight, max(min(2, effectiveHeight), effectiveHeight * fraction))
+                        Capsule()
+                            .fill(value == nil ? Color.secondary.opacity(0.25) : state.color.swiftUIColor)
+                            .frame(
+                                minWidth: 0.8,
+                                maxWidth: index == 5 ? maxBarWidth : maxBarWidth * 0.85,
+                                minHeight: barHeight,
+                                maxHeight: barHeight
+                            )
+                    }
                 }
+                .padding(.horizontal, 0.5)
             }
         }
+        .frame(maxWidth: presentation.preferredWidth, maxHeight: effectiveHeight)
         .foregroundStyle(state.color.swiftUIColor)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(stale ? "Reading overdue" : "Private activity", bundle: .module))
-    }
-}
-
-/// Uses the actual proposed region instead of allowing a fixed-width HStack to be cropped.
-private struct PrivacyMeterLayout: Layout {
-    let heights: [Double?]
-    let height: CGFloat
-    let presentation: PrivacyMeterPresentation
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let geometry = geometry(width: proposal.width, proposedHeight: proposal.height)
-        return CGSize(width: geometry.width, height: geometry.height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let geometry = geometry(width: bounds.width, proposedHeight: bounds.height)
-        let frames = subviews.count == 1 ? [geometry.ring] : geometry.bars
-        let offset = CGPoint(x: bounds.midX - geometry.width / 2, y: bounds.midY - geometry.height / 2)
-        for (subview, frame) in zip(subviews, frames) {
-            subview.place(
-                at: CGPoint(x: offset.x + frame.x, y: offset.y + frame.y), anchor: .topLeading,
-                proposal: ProposedViewSize(width: frame.width, height: frame.height)
-            )
-        }
-    }
-
-    private func geometry(width: CGFloat?, proposedHeight: CGFloat?) -> PrivacyMeterGeometry {
-        PrivacyMeterGeometry(
-            heights: heights, availableWidth: Double(width ?? presentation.preferredWidth),
-            height: Double(min(height, proposedHeight ?? height)), presentation: presentation
-        )
     }
 }
 #endif

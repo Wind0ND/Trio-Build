@@ -15,7 +15,7 @@ struct HiroGlucoseRateSettingsSection: View {
     }
 
     var body: some View {
-        Section("Rapid glucose changes") {
+        Section(rising ? LocalizedStringKey("Glucose Rising Fast") : LocalizedStringKey("Glucose Falling Fast")) {
             Toggle(rising ? LocalizedStringKey("Glucose Rising Fast") : LocalizedStringKey("Glucose Falling Fast"), isOn: $enabled)
             Stepper(value: $threshold, in: 0.05 ... 0.50, step: 0.05) {
                 HStack {
@@ -28,11 +28,13 @@ struct HiroGlucoseRateSettingsSection: View {
                 Text(rising ? LocalizedStringKey("Current glucose above (mmol/L)") : LocalizedStringKey("Current glucose below (mmol/L)"))
                 glucoseLimitField($glucoseLimit)
             }.disabled(!enabled)
-            Text("Trio also offers separate rate alarms. Enabling both for the same direction can produce two alerts.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("Leave the glucose limit blank to use the rate alone.")
-            Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
-                .font(.footnote).foregroundStyle(.secondary)
+            DisclosureGroup("How rapid-change detection works") {
+                Text("Trio also offers separate rate alarms. Enabling both for the same direction can produce two alerts.")
+                Text("Leave the glucose limit blank to use the rate alone.")
+                Text("Thresholds are in mmol/L per minute. Minute sensors use four original readings over three minutes, with two qualifying intervals and a qualifying overall rate. Slower sensors use their actual sampling intervals. Single spikes, old data and missing readings do not create a trend.")
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
         .onChange(of: enabled) { _, _ in changed() }
         .onChange(of: threshold) { _, _ in changed() }

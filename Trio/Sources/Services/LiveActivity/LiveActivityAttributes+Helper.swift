@@ -61,6 +61,98 @@ extension LiveActivityAttributes.ContentState {
         return (lastGlucose - secondLastGlucose).formattedDelta(for: units)
     }
 
+    static func downsampledChart(
+        _ chart: [GlucoseData],
+        maxPoints: Int = 54,
+        bucketSeconds: TimeInterval = 300
+    ) -> [LiveActivityAttributes.ChartItem] {
+        guard let latest = chart.first, maxPoints > 0 else { return [] }
+        let sorted = chart.sorted { $0.date > $1.date }
+        var result: [LiveActivityAttributes.ChartItem] = []
+        result.reserveCapacity(min(sorted.count, maxPoints))
+        var lastKeptDate: Date?
+        for sample in sorted {
+            if let lastKeptDate, lastKeptDate.timeIntervalSince(sample.date) < bucketSeconds {
+                continue
+            }
+            result.append(LiveActivityAttributes.ChartItem(value: Decimal(sample.glucose), date: sample.date))
+            lastKeptDate = sample.date
+            if result.count >= maxPoints {
+                break
+            }
+        }
+        if result.isEmpty {
+            result.append(LiveActivityAttributes.ChartItem(value: Decimal(latest.glucose), date: latest.date))
+        }
+        return result
+    }
+
+    func fittedForActivityKit(maxBytes: Int = 3400) -> Self {
+        let encoder = JSONEncoder()
+        if let encoded = try? encoder.encode(self), encoded.count <= maxBytes {
+            return self
+        }
+
+        func trimmed(chartLimit: Int, forecastLimit: Int, keepLines: Bool) -> Self {
+            let trimmedAdditional = LiveActivityAttributes.ContentAdditionalState(
+                chart: chartLimit > 0 ? Array(detailedViewState.chart.prefix(chartLimit)) : [],
+                rotationDegrees: detailedViewState.rotationDegrees,
+                cob: detailedViewState.cob,
+                iob: detailedViewState.iob,
+                tdd: detailedViewState.tdd,
+                isOverrideActive: detailedViewState.isOverrideActive,
+                overrideName: detailedViewState.overrideName,
+                overrideDate: detailedViewState.overrideDate,
+                overrideDuration: detailedViewState.overrideDuration,
+                overrideTarget: detailedViewState.overrideTarget,
+                isTempTargetActive: detailedViewState.isTempTargetActive,
+                tempTargetName: detailedViewState.tempTargetName,
+                tempTargetDate: detailedViewState.tempTargetDate,
+                tempTargetDuration: detailedViewState.tempTargetDuration,
+                tempTargetTarget: detailedViewState.tempTargetTarget,
+                widgetItems: detailedViewState.widgetItems,
+                minForecast: forecastLimit > 0 ? Array(detailedViewState.minForecast.prefix(forecastLimit)) : [],
+                maxForecast: forecastLimit > 0 ? Array(detailedViewState.maxForecast.prefix(forecastLimit)) : [],
+                forecastLines: keepLines ? detailedViewState.forecastLines : [],
+                forecastDisplayType: detailedViewState.forecastDisplayType
+            )
+            return Self(
+                unit: unit,
+                bg: bg,
+                glucose: glucose,
+                direction: direction,
+                change: change,
+                date: date,
+                highGlucose: highGlucose,
+                lowGlucose: lowGlucose,
+                target: target,
+                glucoseColorScheme: glucoseColorScheme,
+                useDetailedViewIOS: useDetailedViewIOS,
+                useDetailedViewWatchOS: useDetailedViewWatchOS,
+                simpleViewStyle: simpleViewStyle,
+                detailedViewState: trimmedAdditional,
+                isInitialState: isInitialState,
+                privacy: privacy,
+                glucoseMeasuredAt: glucoseMeasuredAt
+            )
+        }
+
+        let stages: [(chart: Int, forecast: Int, lines: Bool)] = [
+            (detailedViewState.chart.count, 12, false),
+            (36, 12, false),
+            (18, 0, false),
+            (0, 0, false)
+        ]
+        var candidate = self
+        for stage in stages {
+            candidate = trimmed(chartLimit: stage.chart, forecastLimit: stage.forecast, keepLines: stage.lines)
+            if let encoded = try? encoder.encode(candidate), encoded.count <= maxBytes {
+                return candidate
+            }
+        }
+        return candidate
+    }
+
     init(
         new bg: GlucoseData,
         prev _: GlucoseData?,
@@ -114,8 +206,9 @@ extension LiveActivityAttributes.ContentState {
         let trendString = bg.direction?.symbol as? String
         let change = Self.calculateChange(chart: chart, units: units)
 
+        let needsChart = !privateDisplay && (settings.lockScreenView == .detailed || settings.smartStackView == .detailed)
         let detailedState = LiveActivityAttributes.ContentAdditionalState(
-            chart: privateDisplay ? [] : chart.map { LiveActivityAttributes.ChartItem(value: Decimal($0.glucose), date: $0.date) },
+            chart: needsChart ? Self.downsampledChart(chart) : [],
             rotationDegrees: privateDisplay ? 0 : rotationDegrees,
             cob: privateDisplay ? 0 : Decimal(determination?.cob ?? 0),
             iob: privateDisplay ? 0 : (iob ?? 0 as Decimal),
@@ -131,11 +224,11 @@ extension LiveActivityAttributes.ContentState {
             tempTargetDuration: privateDisplay ? 0 : (tempTarget?.duration ?? 0),
             tempTargetTarget: privateDisplay ? 0 : (tempTarget?.target ?? 0),
             widgetItems: widgetItems ?? [], // set empty array here to silence compiler; this can never be nil
-            minForecast: !privateDisplay && settings.displayGlucoseForecasts && settings.forecastDisplayType == .cone
+            minForecast: needsChart && settings.displayGlucoseForecasts && settings.forecastDisplayType == .cone
                 ? (determination?.minForecast ?? []) : [],
-            maxForecast: !privateDisplay && settings.displayGlucoseForecasts && settings.forecastDisplayType == .cone
+            maxForecast: needsChart && settings.displayGlucoseForecasts && settings.forecastDisplayType == .cone
                 ? (determination?.maxForecast ?? []) : [],
-            forecastLines: !privateDisplay && settings.displayGlucoseForecasts && settings.forecastDisplayType == .lines
+            forecastLines: needsChart && settings.displayGlucoseForecasts && settings.forecastDisplayType == .lines
                 ? (determination?.forecastLines ?? [])
                 .map { LiveActivityAttributes.ForecastLine(type: $0.type, values: $0.values) }
                 : [],
@@ -148,7 +241,7 @@ extension LiveActivityAttributes.ContentState {
             glucose: privateDisplay ? nil : Decimal(glucose),
             direction: privateDisplay ? nil : trendString,
             change: privateDisplay ? "" : change,
-            date: determination?.date,
+            date: privateDisplay ? determination?.date : (determination?.date ?? bg.date),
             highGlucose: settings.high,
             lowGlucose: settings.low,
             target: privateDisplay ? 100 : (determination?.target ?? 100 as Decimal),

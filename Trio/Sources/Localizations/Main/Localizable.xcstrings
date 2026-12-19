@@ -1517,6 +1517,391 @@
         }
       }
     },
+    "30 seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 秒"
+          }
+        }
+      }
+    },
+    "1 minute" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 分钟"
+          }
+        }
+      }
+    },
+    "2 minutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 分钟"
+          }
+        }
+      }
+    },
+    "5 minutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 分钟"
+          }
+        }
+      }
+    },
+    "Custom seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义秒数"
+          }
+        }
+      }
+    },
+    "Day %1$@ · Night %2$@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日间 %1$@ · 夜间 %2$@"
+          }
+        }
+      }
+    },
+    "Rise ≥ %.2f" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升 ≥ %.2f"
+          }
+        }
+      }
+    },
+    "Fall ≥ %.2f" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "降 ≥ %.2f"
+          }
+        }
+      }
+    },
+    "Schedule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日夜时段"
+          }
+        }
+      }
+    },
+    "Safety & devices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安全与设备"
+          }
+        }
+      }
+    },
+    "Pump & CGM alarms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泵与传感器警报"
+          }
+        }
+      }
+    },
+    "Delivery, pump status, CGM and algorithm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输注、泵状态、CGM 与算法"
+          }
+        }
+      }
+    },
+    "Reminders & advanced" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒与高级"
+          }
+        }
+      }
+    },
+    "Meal & carb reminders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "餐时与碳水提醒"
+          }
+        }
+      }
+    },
+    "Meal-time and carbs required alerts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用餐提醒与需要碳水提示"
+          }
+        }
+      }
+    },
+    "Advanced alarm options" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高级闹钟选项"
+          }
+        }
+      }
+    },
+    "Banners, unlisted events and full lists" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横幅、未分类事件与完整列表"
+          }
+        }
+      }
+    },
+    "Trio built-in rate alarms are also enabled and may cause duplicate alerts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trio 原生速率闹钟也处于开启状态，可能会产生重复提醒。"
+          }
+        }
+      }
+    },
+    "Rising alert sound & Focus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升糖提醒声音与专注穿透"
+          }
+        }
+      }
+    },
+    "Falling alert sound & Focus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "降糖提醒声音与专注穿透"
+          }
+        }
+      }
+    },
+    "Categories" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分类"
+          }
+        }
+      }
+    },
+    "Severity & sounds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "级别与声音"
+          }
+        }
+      }
+    },
+    "Manage device alarm rules" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理设备警报规则"
+          }
+        }
+      }
+    },
+    "Reminders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒"
+          }
+        }
+      }
+    },
+    "Other categories" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他分类"
+          }
+        }
+      }
+    },
+    "Full upstream lists" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整原生闹钟列表"
+          }
+        }
+      }
+    },
+    "Sound is off in the underlying alarm rule, so Focus override and ringing duration will not play audio." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "底层闹钟规则中已关闭声音，覆盖专注模式和响铃时长均不会发声。"
+          }
+        }
+      }
+    },
+    "When it alerts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何时提醒"
+          }
+        }
+      }
+    },
+    "How it rings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何响铃"
+          }
+        }
+      }
+    },
+    "Per-event Focus overrides" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按单个事件微调专注穿透"
+          }
+        }
+      }
+    },
+    "Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动闭环持续 20 分钟及以上未完成时提醒。关闭后会同时停用此提醒的 2 小时升级。"
+          }
+        }
+      }
+    },
+    "Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“仅静音响铃”会静音本分类的新提醒（含严重警报），通知与警报历史仍会保留。"
+          }
+        }
+      }
+    },
+    "Only the first confirmed manual bolus or external injection in the window counts; automatic SMBs do not extend the pause." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅计入时间窗内第一笔已确认的手动大剂量或外源注射；自动 SMB 不会延长延后时间。"
+          }
+        }
+      }
+    },
+    "How rapid-change detection works" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "极速变化检测说明"
+          }
+        }
+      }
+    },
+    "Unified Alarm Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "统一闹钟设置"
+          }
+        }
+      }
+    },
     "Alarm settings" : {
       "extractionState" : "manual",
       "localizations" : {

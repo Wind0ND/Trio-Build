@@ -3,165 +3,503 @@ import LoopKit
 import SwiftUI
 import Swinject
 
-struct HiroAlarmControlsSettingsView: View {
-    let resolver: Resolver
-    @AppStorage(HiroAlarmControls.bannersKey) private var banners = false
+private struct HiroAlarmFormStyle: ViewModifier {
+    let title: LocalizedStringKey
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) private var appState
 
-    private var units: GlucoseUnits { resolver.resolve(SettingsManager.self)?.settings.units ?? .mmolL }
-
-    var body: some View {
-        Form {
-            Section("Glucose alarms") {
-                ForEach(HiroAlarmControls.originalGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
-            }
-            Section("Glucose trends") {
-                ForEach(HiroAlarmControls.rapidGlucoseFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
-            }
-            Section("Device Alarms") {
-                ForEach(HiroAlarmControls.deviceFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
-            }
-            Section("Loop and background") {
-                ForEach(HiroAlarmControls.backgroundFamilies, id: \.self) { HiroAlarmTimingRow(family: $0, units: units) }
-            }
-            Section("Other reminders") {
-                HiroAlarmTimingRow(family: .meal, units: units)
-                HiroAlarmTimingRow(family: .other, units: units)
-            }
-            Section {
-                Toggle("Foreground alert banners", isOn: $banners)
-                NavigationLink("Add alarms and edit day or night periods") {
-                    GlucoseAlerts.RootView(resolver: resolver)
-                }
-            } footer: {
-                Text("Ringing duration applies to AlarmKit and in-app audio. iOS controls the sound length of ordinary notifications.")
-            }
-        }
-        .navigationTitle("Alarm settings")
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background(appState.trioBackgroundColor(for: colorScheme))
+            .navigationTitle(title)
     }
 }
 
-private struct HiroAlarmTimingRow: View {
+private enum HiroRingPreset: Hashable {
+    case inherit
+    case seconds30
+    case minute1
+    case minute2
+    case minute5
+    case untilStopped
+    case off
+    case custom
+
+    static func resolve(mode: Int, seconds: Double) -> Self {
+        switch HiroAlarmControls.RingMode(rawValue: mode) ?? .inherit {
+        case .inherit: return .inherit
+        case .untilStopped: return .untilStopped
+        case .off: return .off
+        case .timed:
+            switch Int(seconds.rounded()) {
+            case 30: return .seconds30
+            case 60: return .minute1
+            case 120: return .minute2
+            case 300: return .minute5
+            default: return .custom
+            }
+        }
+    }
+
+    var label: LocalizedStringKey {
+        switch self {
+        case .inherit: return "Default (2 minutes)"
+        case .seconds30: return "30 seconds"
+        case .minute1: return "1 minute"
+        case .minute2: return "2 minutes"
+        case .minute5: return "5 minutes"
+        case .untilStopped: return "Until stopped"
+        case .off: return "Mute ringing only"
+        case .custom: return "Custom"
+        }
+    }
+}
+
+struct HiroAlarmControlsSettingsView: View {
+    let resolver: Resolver
+    @ObservedObject private var glucose = GlucoseAlertsStore.shared
+    @ObservedObject private var loop = HiroLoopReminderPreferences.shared
+    @AppStorage(HiroRapidGlucosePreferences.enabledKey(.rise)) private var riseEnabled = true
+    @AppStorage(HiroRapidGlucosePreferences.enabledKey(.fall)) private var fallEnabled = true
+    @AppStorage(HiroRapidGlucosePreferences.thresholdKey(.rise)) private var riseRate = 0.20
+    @AppStorage(HiroRapidGlucosePreferences.thresholdKey(.fall)) private var fallRate = 0.20
+
+    private var units: GlucoseUnits { resolver.resolve(SettingsManager.self)?.settings.units ?? .mmolL }
+
+    private var windowSummary: String {
+        let cfg = glucose.configuration
+        let day = String(format: "%02d:%02d", cfg.dayStart.hour, cfg.dayStart.minute)
+        let night = String(format: "%02d:%02d", cfg.nightStart.hour, cfg.nightStart.minute)
+        return String(format: String(localized: "Day %1$@ · Night %2$@"), day, night)
+    }
+
+    private var rapidSummary: String {
+        var parts: [String] = []
+        if riseEnabled { parts.append(String(format: String(localized: "Rise ≥ %.2f"), riseRate)) }
+        if fallEnabled { parts.append(String(format: String(localized: "Fall ≥ %.2f"), fallRate)) }
+        return parts.isEmpty ? String(localized: "Off") : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Form {
+            Section("Schedule") {
+                NavigationLink {
+                    AlarmWindows.RootView(resolver: resolver)
+                } label: {
+                    HiroAlarmNavLabel(
+                        title: "Day & Night Windows",
+                        subtitle: windowSummary,
+                        symbol: "sun.max.fill",
+                        tint: .orange
+                    )
+                }
+            }
+
+            Section("Glucose alarms") {
+                ForEach([HiroAlarmControls.Family.urgentLow, .low, .forecastLow, .high], id: \.self) { family in
+                    HiroAlarmFamilyLink(family: family, units: units)
+                }
+                NavigationLink {
+                    HiroRapidGlucoseHubView(units: units)
+                } label: {
+                    HiroAlarmNavLabel(
+                        title: "Rapid glucose changes",
+                        subtitle: rapidSummary,
+                        symbol: "waveform.path.ecg",
+                        tint: .red
+                    )
+                }
+            }
+
+            Section("Safety & devices") {
+                HiroAlarmFamilyLink(family: .data, units: units)
+                NavigationLink {
+                    HiroAlarmDetailView(family: .loop, units: units)
+                } label: {
+                    HiroAlarmNavLabel(
+                        title: LocalizedStringKey(HiroAlarmControls.Family.loop.title),
+                        subtitle: loop.enabled ? HiroAlarmSummary.ringAndFocus(family: .loop) : String(localized: "Disabled"),
+                        symbol: "arrow.triangle.2.circlepath",
+                        tint: .blue
+                    )
+                }
+                NavigationLink {
+                    HiroDeviceAlarmsHubView(resolver: resolver, units: units)
+                } label: {
+                    HiroAlarmNavLabel(
+                        title: "Pump & CGM alarms",
+                        subtitle: String(localized: "Delivery, pump status, CGM and algorithm"),
+                        symbol: "sensor.tag.radiowaves.forward.fill",
+                        tint: .teal
+                    )
+                }
+            }
+
+            Section("Reminders & advanced") {
+                NavigationLink {
+                    HiroMealAndCarbsHubView(units: units)
+                } label: {
+                    HiroAlarmNavLabel(
+                        title: "Meal & carb reminders",
+                        subtitle: String(localized: "Meal-time and carbs required alerts"),
+                        symbol: "fork.knife",
+                        tint: .green
+                    )
+                }
+                NavigationLink {
+                    HiroAdvancedAlarmsView(resolver: resolver, units: units)
+                } label: {
+                    HiroAlarmNavLabel(
+                        title: "Advanced alarm options",
+                        subtitle: String(localized: "Banners, unlisted events and full lists"),
+                        symbol: "slider.horizontal.3",
+                        tint: .secondary
+                    )
+                }
+            }
+        }
+        .modifier(HiroAlarmFormStyle(title: "Alarm settings"))
+    }
+}
+
+private struct HiroAlarmNavLabel: View {
+    let title: LocalizedStringKey
+    let subtitle: String
+    var symbol: String?
+    var tint: Color = .blue
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .foregroundStyle(tint)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private enum HiroAlarmSummary {
+    static func ringAndFocus(family: HiroAlarmControls.Family, defaults: UserDefaults = .standard) -> String {
+        let mode = HiroAlarmControls.RingMode(rawValue: defaults.integer(forKey: HiroAlarmControls.key(family, "ringMode"))) ?? .inherit
+        let seconds = defaults.double(forKey: HiroAlarmControls.key(family, "seconds"))
+        let ringText: String
+        if mode == .off {
+            ringText = String(localized: "Mute ringing only")
+        } else if let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds) {
+            let rounded = Int(duration.rounded())
+            if mode == .inherit {
+                ringText = String(localized: "Default (2 minutes)")
+            } else if rounded.isMultiple(of: 60) {
+                ringText = String(format: String(localized: "%d minutes"), rounded / 60)
+            } else {
+                ringText = String(format: String(localized: "%d seconds"), rounded)
+            }
+        } else {
+            ringText = String(localized: "Until stopped")
+        }
+        return ringText
+    }
+}
+
+private struct HiroAlarmFamilyLink: View {
+    let family: HiroAlarmControls.Family
+    let units: GlucoseUnits
+    @ObservedObject private var glucose = GlucoseAlertsStore.shared
+    @AppStorage private var ringMode: Int
+    @AppStorage private var seconds: Double
+
+    init(family: HiroAlarmControls.Family, units: GlucoseUnits) {
+        self.family = family
+        self.units = units
+        _ringMode = AppStorage(wrappedValue: 0, HiroAlarmControls.key(family, "ringMode"))
+        _seconds = AppStorage(wrappedValue: HiroAlarmControls.defaultRingDuration, HiroAlarmControls.key(family, "seconds"))
+    }
+
+    private var native: [GlucoseAlert] {
+        glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
+    }
+
+    private var subtitle: String {
+        if !native.isEmpty {
+            let enabled = native.filter(\.shouldEvaluate)
+            guard !enabled.isEmpty else { return String(localized: "Disabled") }
+            return enabled.map { alarm in
+                let value: String
+                if alarm.type.isRateDriven {
+                    value = GlucoseAlertType.formattedRate(alarm.thresholdMgDL, units: units)
+                } else if alarm.type == .carbsRequired {
+                    value = "\(alarm.thresholdMgDL) g"
+                } else {
+                    value = "\(alarm.thresholdMgDL.formatted(for: units)) \(units.rawValue)"
+                }
+                let muted = alarm.playsSound ? "" : " · " + String(localized: "Sound is off")
+                return value + " · " + alarm.activeOption.displayName + muted
+            }.joined(separator: " / ")
+        }
+        _ = ringMode
+        _ = seconds
+        return HiroAlarmSummary.ringAndFocus(family: family)
+    }
+
+    var body: some View {
+        NavigationLink {
+            HiroAlarmDetailView(family: family, units: units)
+        } label: {
+            HiroAlarmNavLabel(
+                title: LocalizedStringKey(family.title),
+                subtitle: subtitle,
+                symbol: family.symbol,
+                tint: family.tint
+            )
+        }
+    }
+}
+
+private struct HiroRapidGlucoseHubView: View {
+    let units: GlucoseUnits
+    @ObservedObject private var glucose = GlucoseAlertsStore.shared
+    @State private var editing: GlucoseAlert?
+
+    private var activeNativeRateAlarms: [GlucoseAlert] {
+        glucose.alerts.filter { ($0.type == .risingFast || $0.type == .fallingFast) && $0.shouldEvaluate }
+    }
+
+    var body: some View {
+        Form {
+            if !activeNativeRateAlarms.isEmpty {
+                Section {
+                    Label("Trio built-in rate alarms are also enabled and may cause duplicate alerts.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.subheadline)
+                    ForEach(activeNativeRateAlarms) { alarm in
+                        Button {
+                            editing = alarm
+                        } label: {
+                            HStack {
+                                Text(alarm.displayName).foregroundStyle(.primary)
+                                Spacer()
+                                Text(GlucoseAlertType.formattedRate(alarm.thresholdMgDL, units: units))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            HiroGlucoseRateSettingsSection(rising: true)
+            Section {
+                HiroRingPresetControls(family: .rapidRise)
+                HiroDirectFocusPicker(family: .rapidRise)
+            } header: {
+                Text("Rising alert sound & Focus")
+            }
+
+            HiroGlucoseRateSettingsSection(rising: false)
+            Section {
+                HiroRingPresetControls(family: .rapidFall)
+                HiroDirectFocusPicker(family: .rapidFall)
+            } header: {
+                Text("Falling alert sound & Focus")
+            }
+        }
+        .sheet(item: $editing) { alarm in
+            GlucoseAlertEditorView(
+                store: glucose,
+                initial: alarm,
+                isNew: false,
+                units: units,
+                onDone: { editing = nil },
+                onCancel: { editing = nil }
+            )
+        }
+        .modifier(HiroAlarmFormStyle(title: "Rapid glucose changes"))
+    }
+}
+
+private struct HiroDeviceAlarmsHubView: View {
+    let resolver: Resolver
+    let units: GlucoseUnits
+
+    var body: some View {
+        Form {
+            Section("Categories") {
+                ForEach([HiroAlarmControls.Family.pumpDelivery, .pumpState, .cgm, .algorithm], id: \.self) { family in
+                    HiroAlarmFamilyLink(family: family, units: units)
+                }
+            }
+            Section("Severity & sounds") {
+                NavigationLink("Manage device alarm rules") {
+                    DeviceAlarms.RootView(resolver: resolver)
+                }
+            }
+        }
+        .modifier(HiroAlarmFormStyle(title: "Pump & CGM alarms"))
+    }
+}
+
+private struct HiroMealAndCarbsHubView: View {
+    let units: GlucoseUnits
+
+    var body: some View {
+        Form {
+            Section("Reminders") {
+                HiroAlarmFamilyLink(family: .meal, units: units)
+                HiroAlarmFamilyLink(family: .carbs, units: units)
+            }
+        }
+        .modifier(HiroAlarmFormStyle(title: "Meal & carb reminders"))
+    }
+}
+
+private struct HiroAdvancedAlarmsView: View {
+    let resolver: Resolver
+    let units: GlucoseUnits
+    @AppStorage(HiroAlarmControls.bannersKey) private var banners = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Foreground alert banners", isOn: $banners)
+            } footer: {
+                Text("Show an extra banner at the top while Trio is open. Sound, background reminders and Alert History remain active when this is off.")
+            }
+            Section("Other categories") {
+                HiroAlarmFamilyLink(family: .other, units: units)
+            }
+            Section("Full upstream lists") {
+                NavigationLink("Glucose Alarms") {
+                    GlucoseAlerts.RootView(resolver: resolver)
+                }
+                NavigationLink("Device Alarms") {
+                    DeviceAlarms.RootView(resolver: resolver)
+                }
+            }
+        }
+        .modifier(HiroAlarmFormStyle(title: "Advanced alarm options"))
+    }
+}
+
+private struct HiroAlarmDetailView: View {
     let family: HiroAlarmControls.Family
     let units: GlucoseUnits
     @ObservedObject private var glucose = GlucoseAlertsStore.shared
     @ObservedObject private var loop = HiroLoopReminderPreferences.shared
     @State private var editing: GlucoseAlert?
-    private var native: [GlucoseAlert] {
-        glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
-    }
-
+    @State private var showAdvancedEvents = false
     @AppStorage private var ringMode: Int
-    @AppStorage private var seconds: Double
-    @AppStorage private var rapidEnabled: Bool
-    @AppStorage private var rapidRate: Double
 
     init(family: HiroAlarmControls.Family, units: GlucoseUnits) {
         self.family = family
         self.units = units
-        let direction: HiroRapidGlucosePreferences.Direction = family == .rapidRise ? .rise : .fall
         _ringMode = AppStorage(wrappedValue: 0, HiroAlarmControls.key(family, "ringMode"))
-        _seconds = AppStorage(wrappedValue: HiroAlarmControls.defaultRingDuration, HiroAlarmControls.key(family, "seconds"))
-        _rapidEnabled = AppStorage(wrappedValue: true, HiroRapidGlucosePreferences.enabledKey(direction))
-        _rapidRate = AppStorage(wrappedValue: 0.20, HiroRapidGlucosePreferences.thresholdKey(direction))
+    }
+
+    private var native: [GlucoseAlert] {
+        glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
+    }
+
+    private var hasMutedNativeSound: Bool {
+        native.contains { $0.shouldEvaluate && !$0.playsSound }
+    }
+
+    private var hasCatalogEvents: Bool {
+        !HiroAlarmControls.isGlucose(family) && ![.meal, .data, .rapidRise, .rapidFall].contains(family)
     }
 
     var body: some View {
-        NavigationLink {
-            Form {
-                if family == .rapidRise || family == .rapidFall {
-                    HiroGlucoseRateSettingsSection(rising: family == .rapidRise)
-                }
-                if family == .loop {
-                    Section {
-                        Toggle("Loop timeout reminders", isOn: $loop.enabled)
-                    } footer: {
-                        Text("Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder. Other alerts remain enabled.")
-                    }
-                }
-                if !native.isEmpty {
-                    Section("Trio glucose alarms") {
-                        ForEach(native) { alarm in
-                            Button { editing = alarm } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(alarm.displayName).foregroundStyle(.primary)
-                                        Text(detail(alarm)).font(.subheadline).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }
-                if family == .high { HiroHighRepeatSection() }
-                if family == .low || family == .urgentLow {
-                    Section {
-                        Text("A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.")
-                    }
-                }
-                HiroFocusSection(family: family)
+        Form {
+            if hasMutedNativeSound && ringMode != HiroAlarmControls.RingMode.off.rawValue {
                 Section {
-                    Picker("Ringing duration", selection: $ringMode) {
-                        Text("Default (2 minutes)").tag(HiroAlarmControls.RingMode.inherit.rawValue)
-                        Text("Timed").tag(HiroAlarmControls.RingMode.timed.rawValue)
-                        Text("Until stopped").tag(HiroAlarmControls.RingMode.untilStopped.rawValue)
-                        Text("Mute ringing only").tag(HiroAlarmControls.RingMode.off.rawValue)
+                    Label("Sound is off in the underlying alarm rule, so Focus override and ringing duration will not play audio.", systemImage: "speaker.slash.fill")
+                        .foregroundStyle(.orange)
+                        .font(.subheadline)
+                }
+            }
+
+            // Part 1: When it alerts
+            if !native.isEmpty {
+                Section("When it alerts") {
+                    ForEach(native) { alarm in
+                        Button { editing = alarm } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(alarm.displayName).foregroundStyle(.primary)
+                                    Text(detail(alarm)).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.buttonStyle(.plain)
                     }
-                    .onChange(of: ringMode) { _, _ in
-                        if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
-                    }
-                    if ringMode == HiroAlarmControls.RingMode.timed.rawValue {
-                        LabeledContent("Seconds (1–3600)") {
-                            TextField("Seconds (1–3600)", value: $seconds, format: .number.precision(.fractionLength(0)))
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                        }
-                    }
+                }
+            }
+            if family == .high {
+                HiroHighRepeatSection()
+            }
+            if family == .loop {
+                Section("When it alerts") {
+                    Toggle("Loop timeout reminders", isOn: $loop.enabled)
                 } footer: {
-                    Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on. Previously scheduled alarms may still ring.")
-                        .foregroundStyle(ringMode == HiroAlarmControls.RingMode.off.rawValue ? Color.orange : Color.secondary)
-                    if family == .pumpDelivery {
-                        Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
-                    }
+                    Text("Notify when automatic dosing has not completed for 20 minutes or longer. Turning this off also disables the two-hour escalation for this reminder.")
+                }
+            }
+
+            // Part 2: How it rings
+            Section {
+                HiroRingPresetControls(family: family)
+                if [.meal, .data, .rapidRise, .rapidFall].contains(family) {
+                    HiroDirectFocusPicker(family: family)
+                }
+            } header: {
+                Text("How it rings")
+            } footer: {
+                Text("Ringing duration applies to AlarmKit and in-app audio. iOS controls the sound length of ordinary notifications.")
+                if ringMode == HiroAlarmControls.RingMode.off.rawValue {
+                    Text("Off silences new alerts in this category, including critical alerts. Notifications and alert history stay on.")
+                        .foregroundStyle(.orange)
+                }
+                if family == .pumpDelivery {
+                    Text("Medtrum temporary basal cancellation protection will still ring until stopped when Off is selected.")
+                }
+                if family == .low || family == .urgentLow {
+                    Text("A tap on an alert banner only stops that alert. The separate Stop control keeps the shared pause for low and urgent-low alarms.")
                 }
                 if HiroAlarmControls.isGlucose(family) {
-                    Section {
-                        Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
+                    Text("If the condition persists, glucose alarms can remind you again 15 minutes after ringing stops.")
+                }
+            }
+
+            // Part 3: Advanced (collapsed by default)
+            if hasCatalogEvents || !native.isEmpty {
+                Section("Advanced") {
+                    DisclosureGroup("Per-event Focus overrides", isExpanded: $showAdvancedEvents) {
+                        HiroFocusSection(family: family)
                     }
                 }
             }
-            .sheet(item: $editing) { alarm in
-                GlucoseAlertEditorView(store: glucose, initial: alarm, isNew: false, units: units,
-                    onDone: { editing = nil }, onCancel: { editing = nil })
-            }
-            .navigationTitle(LocalizedStringKey(family.title))
-        } label: {
-            HStack(spacing: 12) {
-                if let symbol = family.symbol {
-                    Image(systemName: symbol).foregroundStyle(family.tint).frame(width: 24).accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(LocalizedStringKey(family.title))
-                    Group {
-                        if family == .rapidRise || family == .rapidFall {
-                            Text(rapidText)
-                        } else if !native.isEmpty {
-                            Text(native.map(detail).joined(separator: " · "))
-                        } else if family == .loop && !loop.enabled {
-                            Text("Disabled")
-                        }
-                        durationLabel
-                    }.font(.subheadline).foregroundStyle(.secondary)
-                }
-            }.padding(.vertical, 2)
         }
-    }
-
-    private var rapidText: String {
-        let speed = rapidEnabled ? String(format: "%.2f mmol/L/min", rapidRate) : String(localized: "Off")
-        let trio = native.contains(where: { $0.shouldEvaluate }) ? String(localized: "Enabled") : String(localized: "Disabled")
-        return "hiro · " + speed + "   Trio · " + trio
+        .sheet(item: $editing) { alarm in
+            GlucoseAlertEditorView(
+                store: glucose,
+                initial: alarm,
+                isNew: false,
+                units: units,
+                onDone: { editing = nil },
+                onCancel: { editing = nil }
+            )
+        }
+        .modifier(HiroAlarmFormStyle(title: LocalizedStringKey(family.title)))
     }
 
     private func detail(_ alarm: GlucoseAlert) -> String {
@@ -176,17 +514,86 @@ private struct HiroAlarmTimingRow: View {
         let state = alarm.shouldEvaluate ? alarm.activeOption.displayName : String(localized: "Disabled")
         return value + " · " + state + (alarm.playsSound ? "" : " · " + String(localized: "Sound is off"))
     }
+}
 
-    private var durationLabel: Text {
-        let mode = HiroAlarmControls.RingMode(rawValue: ringMode) ?? .inherit
-        if mode == .off { return Text("Mute ringing only") }
-        guard let duration = HiroAlarmControls.duration(mode: mode, seconds: seconds) else { return Text("Until stopped") }
-        if mode == .inherit { return Text("Default (2 minutes)") }
-        let rounded = Int(duration.rounded())
-        if rounded.isMultiple(of: 60) {
-            return Text(String(format: String(localized: "%d minutes"), rounded / 60))
+private struct HiroRingPresetControls: View {
+    let family: HiroAlarmControls.Family
+    @AppStorage private var ringMode: Int
+    @AppStorage private var seconds: Double
+
+    init(family: HiroAlarmControls.Family) {
+        self.family = family
+        _ringMode = AppStorage(wrappedValue: 0, HiroAlarmControls.key(family, "ringMode"))
+        _seconds = AppStorage(wrappedValue: HiroAlarmControls.defaultRingDuration, HiroAlarmControls.key(family, "seconds"))
+    }
+
+    private var presetBinding: Binding<HiroRingPreset> {
+        Binding(
+            get: { HiroRingPreset.resolve(mode: ringMode, seconds: seconds) },
+            set: { preset in
+                switch preset {
+                case .inherit:
+                    ringMode = HiroAlarmControls.RingMode.inherit.rawValue
+                case .seconds30:
+                    ringMode = HiroAlarmControls.RingMode.timed.rawValue
+                    seconds = 30
+                case .minute1:
+                    ringMode = HiroAlarmControls.RingMode.timed.rawValue
+                    seconds = 60
+                case .minute2:
+                    ringMode = HiroAlarmControls.RingMode.timed.rawValue
+                    seconds = 120
+                case .minute5:
+                    ringMode = HiroAlarmControls.RingMode.timed.rawValue
+                    seconds = 300
+                case .untilStopped:
+                    ringMode = HiroAlarmControls.RingMode.untilStopped.rawValue
+                case .off:
+                    ringMode = HiroAlarmControls.RingMode.off.rawValue
+                case .custom:
+                    ringMode = HiroAlarmControls.RingMode.timed.rawValue
+                    if ![30, 60, 120, 300].contains(Int(seconds.rounded())) && (1 ... 3600).contains(seconds) {
+                        break
+                    }
+                    seconds = 90
+                }
+                if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
+            }
+        )
+    }
+
+    var body: some View {
+        Picker("Ringing duration", selection: presetBinding) {
+            ForEach([HiroRingPreset.inherit, .seconds30, .minute1, .minute2, .minute5, .untilStopped, .off, .custom], id: \.self) { preset in
+                Text(preset.label).tag(preset)
+            }
         }
-        return Text(String(format: String(localized: "%d seconds"), rounded))
+        if HiroRingPreset.resolve(mode: ringMode, seconds: seconds) == .custom {
+            Stepper(value: $seconds, in: 10 ... 3600, step: 10) {
+                LabeledContent("Custom seconds", value: String(format: String(localized: "%d seconds"), Int(seconds.rounded())))
+            }
+        }
+    }
+}
+
+private struct HiroDirectFocusPicker: View {
+    let family: HiroAlarmControls.Family
+    @ObservedObject private var glucose = GlucoseAlertsStore.shared
+    @AppStorage private var directFocus: HiroFocusWindow
+
+    init(family: HiroAlarmControls.Family) {
+        self.family = family
+        _directFocus = AppStorage(wrappedValue: HiroAlarmControls.defaultFocus(family), HiroAlarmControls.focusKey(family))
+    }
+
+    var body: some View {
+        HiroFocusPicker(title: String(localized: "Override Silence & Focus Mode"), selection: $directFocus)
+            .onChange(of: directFocus) { _, _ in
+                if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
+            }
+        HiroFocusWindowHelp(configuration: glucose.configuration)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -231,12 +638,6 @@ private struct HiroFocusSection: View {
     let family: HiroAlarmControls.Family
     @ObservedObject private var glucose = GlucoseAlertsStore.shared
     @ObservedObject private var devices = DeviceAlertsStore.shared
-    @AppStorage private var directFocus: HiroFocusWindow
-
-    init(family: HiroAlarmControls.Family) {
-        self.family = family
-        _directFocus = AppStorage(wrappedValue: HiroAlarmControls.defaultFocus(family), HiroAlarmControls.focusKey(family))
-    }
 
     private var native: [GlucoseAlert] {
         glucose.alerts.filter { HiroAlarmControls.family(manager: "Trio", identifier: "glucose." + $0.type.rawValue) == family }
@@ -254,62 +655,43 @@ private struct HiroFocusSection: View {
 
     var body: some View {
         if !native.isEmpty {
-            Section {
-                ForEach(native) { alarm in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HiroFocusPicker(title: alarm.displayName, selection: nativeSelection(alarm))
-                        HStack {
-                            Text("Enabled period")
-                            Text(alarm.activeOption.displayName)
-                            if !alarm.shouldEvaluate { Text("Disabled") }
-                            else if !alarm.playsSound { Text("Sound is off") }
-                        }.font(.caption).foregroundStyle(.secondary)
-                    }
+            ForEach(native) { alarm in
+                VStack(alignment: .leading, spacing: 4) {
+                    HiroFocusPicker(title: alarm.displayName, selection: nativeSelection(alarm))
+                    HStack {
+                        Text("Enabled period")
+                        Text(alarm.activeOption.displayName)
+                        if !alarm.shouldEvaluate { Text("Disabled") }
+                        else if !alarm.playsSound { Text("Sound is off") }
+                    }.font(.caption).foregroundStyle(.secondary)
                 }
-            } header: {
-                VStack(alignment: .leading) {
-                    Text("Trio glucose alarms")
-                    Text("Override Silence & Focus Mode")
-                }
-            } footer: {
-                Text("These settings sync with the corresponding Trio glucose alarms.")
             }
-        }
-        if [.meal, .data, .rapidRise, .rapidFall].contains(family) {
-            Section {
-                HiroFocusPicker(title: String(localized: "Override Silence & Focus Mode"), selection: $directFocus)
-                    .onChange(of: directFocus) { _, _ in
-                        if family == .data { BackgroundKeepAlive.shared.settingsChanged() }
-                    }
-            } header: {
-                Text(LocalizedStringKey(family.title))
-            } footer: {
-                Text("Requires alarm permission and sound. Turning this off uses notifications that follow your Focus settings.")
-            }
+            HiroFocusWindowHelp(configuration: glucose.configuration)
+                .font(.footnote).foregroundStyle(.secondary)
         } else if !HiroAlarmControls.isGlucose(family) {
-            Section {
-                ForEach(AlertCatalogRegistry.focusEntries.filter {
-                    HiroAlarmControls.family(manager: $0.identifier.managerIdentifier,
-                                             identifier: $0.identifier.alertIdentifier) == family
-                }) { entry in
-                    if let tier = DeviceAlertSeverity(level: entry.interruptionLevel) {
-                        let now = Date()
-                        let config = devices.config(for: tier, at: now, isNight: glucose.configuration.isNight(at: now))
-                        HiroEventFocusPicker(event: AlertCatalogRegistry.focusID(for: entry),
-                            title: title(entry), source: entry.identifier.managerIdentifier, muted: config?.playsSound != true)
-                    }
+            ForEach(AlertCatalogRegistry.focusEntries.filter {
+                HiroAlarmControls.family(manager: $0.identifier.managerIdentifier,
+                                         identifier: $0.identifier.alertIdentifier) == family
+            }) { entry in
+                if let tier = DeviceAlertSeverity(level: entry.interruptionLevel) {
+                    let now = Date()
+                    let config = devices.config(for: tier, at: now, isNight: glucose.configuration.isNight(at: now))
+                    HiroEventFocusPicker(
+                        event: AlertCatalogRegistry.focusID(for: entry),
+                        title: title(entry),
+                        source: entry.identifier.managerIdentifier,
+                        muted: config?.playsSound != true
+                    )
                 }
-                if family != .loop {
-                    HiroEventFocusPicker(event: "uncatalogued." + family.rawValue,
-                        title: String(localized: "Unlisted events"), source: "", muted: false)
-                }
-            } header: {
-                Text("Override Silence & Focus Mode")
-            } footer: {
-                Text("Events follow Device Alarms until changed. Enable Play Sound for the applicable period. Changes apply to new alerts.")
             }
-        }
-        Section {
+            if family != .loop {
+                HiroEventFocusPicker(
+                    event: "uncatalogued." + family.rawValue,
+                    title: String(localized: "Unlisted events"),
+                    source: "",
+                    muted: false
+                )
+            }
             HiroFocusWindowHelp(configuration: glucose.configuration)
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -346,7 +728,7 @@ private struct HiroEventFocusPicker: View {
             VStack(alignment: .leading) {
                 Text(title)
                 if !source.isEmpty { Text(source).font(.caption).foregroundStyle(.secondary) }
-                if muted { Text("Sound is off").font(.caption) }
+                if muted { Text("Sound is off").font(.caption).foregroundStyle(.orange) }
             }
         }
     }
@@ -362,13 +744,23 @@ extension HiroAlarmControls.Family {
         case .carbs: return "fork.knife"
         case .rapidRise: return "arrow.up.forward"
         case .rapidFall: return "arrow.down.forward"
-        default: return nil
+        case .pumpDelivery: return "syringe.fill"
+        case .pumpState: return "battery.50"
+        case .cgm: return "sensor.fill"
+        case .loop: return "arrow.triangle.2.circlepath"
+        case .algorithm: return "cpu"
+        case .meal: return "fork.knife"
+        case .data: return "wifi.exclamationmark"
+        case .other: return "bell.badge"
         }
     }
+
     var tint: Color {
         switch self {
         case .urgentLow: return .purple
         case .high, .rapidRise: return .red
+        case .pumpDelivery, .data: return .orange
+        case .meal, .carbs: return .green
         default: return .blue
         }
     }
@@ -412,8 +804,7 @@ private struct HiroHighRepeatSection: View {
             }
         } footer: {
             if enabled {
-                Text("Only the first confirmed manual pump bolus or logged external injection in the selected window counts. The observation starts at the recorded injection time. Automatic SMBs do not extend it.")
-                Text("After both the usual repeat interval and observation have ended, the next fresh reading at or above the high threshold can trigger a reminder. Other alarms are unchanged.")
+                Text("Only the first confirmed manual bolus or external injection in the window counts; automatic SMBs do not extend the pause.")
             }
         }
     }

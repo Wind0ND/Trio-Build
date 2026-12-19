@@ -238,4 +238,49 @@ import UIKit
         #expect(fallback.privacy?.color == state.privacy?.color)
         #expect(fallback.privacy?.isStale(at: Date()) == true)
     }
+
+    @Test("Non-private 1-minute readings stay within ActivityKit 4KB budget") func nonPrivatePayloadBudget() throws {
+        let now = Date()
+        let readings = (0 ..< 360).map {
+            GlucoseData(glucose: 110 + ($0 % 40), date: now.addingTimeInterval(-Double($0) * 60), direction: .flat)
+        }
+        var simpleSettings = TrioSettings()
+        simpleSettings.lockScreenView = .simple
+        simpleSettings.smartStackView = .simple
+        let simpleState = LiveActivityAttributes.ContentState(
+            new: readings[0], prev: readings[1], units: .mmolL, chart: readings,
+            settings: simpleSettings, determination: nil, iob: 1.5,
+            override: nil, tempTarget: nil, widgetItems: LiveActivityAttributes.LiveActivityItem.defaultItems,
+            privateDisplay: false
+        )
+        #expect(simpleState.detailedViewState.chart.isEmpty)
+        #expect(simpleState.date == readings[0].date)
+        #expect(try JSONEncoder().encode(simpleState).count < 4096)
+
+        var detailedSettings = TrioSettings()
+        detailedSettings.lockScreenView = .detailed
+        detailedSettings.displayGlucoseForecasts = true
+        detailedSettings.forecastDisplayType = .lines
+        let forecast = (0 ..< 24).map { 110 + $0 }
+        let det = DeterminationData(
+            cob: 20, tdd: 40, target: 100, date: now,
+            minForecast: forecast, maxForecast: forecast.map { $0 + 15 },
+            forecastLines: [
+                (type: "iob", values: forecast),
+                (type: "cob", values: forecast),
+                (type: "uam", values: forecast),
+                (type: "zt", values: forecast)
+            ]
+        )
+        let detailedState = LiveActivityAttributes.ContentState(
+            new: readings[0], prev: readings[1], units: .mmolL, chart: readings,
+            settings: detailedSettings, determination: det, iob: 2.0,
+            override: nil, tempTarget: nil, widgetItems: LiveActivityAttributes.LiveActivityItem.defaultItems,
+            privateDisplay: false
+        )
+        #expect(detailedState.detailedViewState.chart.count <= 54)
+        let fitted = detailedState.fittedForActivityKit()
+        #expect(try JSONEncoder().encode(fitted).count <= 3400)
+        #expect(try JSONEncoder().encode(fitted).count < 4096)
+    }
 }

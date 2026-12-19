@@ -38,12 +38,16 @@ struct LiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if context.state.privacy == nil {
-                    LiveActivityExpandedBottomView(context: context)
+                        LiveActivityExpandedBottomView(context: context)
+                    } else {
+                        EmptyView()
                     }
                 }
                 DynamicIslandExpandedRegion(.center) {
                     if context.state.privacy == nil {
-                    LiveActivityExpandedCenterView(context: context)
+                        LiveActivityExpandedCenterView(context: context)
+                    } else {
+                        EmptyView()
                     }
                 }
             } compactLeading: {
@@ -69,6 +73,7 @@ struct LiveActivity: Widget {
             } minimal: {
                 if let privacy = context.state.privacy {
                     PrivacyWaveformView(state: privacy, stale: context.isStale || privacy.isStale(at: Date()), presentation: .minimal)
+                        .frame(width: 16, height: 16)
                 } else {
                 LiveActivityMinimalView(
                     context: context,
