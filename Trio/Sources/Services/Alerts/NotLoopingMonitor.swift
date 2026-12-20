@@ -228,6 +228,27 @@ final class NotLoopingMonitor: Injectable {
                     pending[request.identifier] = entry.scheduledFor ?? entry.issuedAt
                 }
             }
+            let scheduledAlarmIDs = CriticalAlertAlarmScheduler.shared.scheduledAlarmIDs() ?? []
+            if !scheduledAlarmIDs.isEmpty {
+                let now = self.now()
+                for (stepID, stepMinutes) in Self.focusSteps where pending[stepID.value] == nil {
+                    guard scheduledAlarmIDs.contains(CriticalAlertAlarmScheduler.alarmID(for: stepID)) else { continue }
+                    let expectedDeadline = anchor.addingTimeInterval(TimeInterval(stepMinutes * 60))
+                    let fireDate = CriticalAlertAlarmScheduler.shared.scheduledFireDate(for: stepID)
+                        ?? journal.first {
+                            $0.source == stepID.managerIdentifier && $0.kind == stepID.alertIdentifier &&
+                                $0.resolvedAt == nil && $0.acknowledgedAt == nil && $0.systemScheduledAt != nil
+                        }.flatMap { $0.scheduledFor ?? $0.issuedAt }
+                    guard let fireDate, fireDate > now else { continue }
+                    let delta = expectedDeadline.timeIntervalSince(fireDate)
+                    let matchesExact = abs(delta) < 2
+                    let matchesReused = HiroAlarmReschedulePolicy.isRollingLoopEscalation(stepID)
+                        && delta >= 0 && delta <= 15 * 60
+                    if matchesExact || matchesReused {
+                        pending[stepID.value] = expectedDeadline
+                    }
+                }
+            }
             self.reconcileReminders(pending: pending, journal: journal, expectedAnchor: anchor)
         }
     }

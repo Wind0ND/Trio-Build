@@ -86,7 +86,11 @@ actor WatchNightscoutUploader {
             )
         } catch {
             guard transfers.active == token else { return }
-            WatchLogger.shared.warning(.data, "Nightscout: \(pending.count) watch reading(s) waiting", error: Self.redacted(error))
+            WatchLogger.shared.warning(
+                .data,
+                "Nightscout: \(pending.count) watch reading(s) waiting",
+                error: Self.redacted(error)
+            )
         }
     }
 

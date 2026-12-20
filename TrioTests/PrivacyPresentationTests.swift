@@ -283,4 +283,50 @@ import UIKit
         #expect(try JSONEncoder().encode(fitted).count <= 3400)
         #expect(try JSONEncoder().encode(fitted).count < 4096)
     }
+
+    @Test("Live Activity teardown cooldown enforces SpringBoard slot release window")
+    @MainActor func teardownCooldown() {
+        let now = Date()
+        #expect(LiveActivityLifecycle.cooldownRemaining(since: nil, now: now, cooldown: 2.0) == 0)
+        let after3ms = LiveActivityLifecycle.cooldownRemaining(since: now.addingTimeInterval(-0.003), now: now, cooldown: 2.0)
+        #expect(after3ms > 1.99 && after3ms <= 2.0)
+        #expect(LiveActivityLifecycle.cooldownRemaining(since: now.addingTimeInterval(-2.5), now: now, cooldown: 2.0) == 0)
+    }
+
+    @Test("ContentState uses stable defaults so unchanged snapshots deduplicate")
+    func stableDeduplicationDefaults() {
+        let readingDate = Date().addingTimeInterval(-60)
+        let reading = GlucoseData(glucose: 120, date: readingDate, direction: .flat)
+        let det1 = DeterminationData(cob: 10, tdd: 30, target: 100, date: readingDate, minForecast: [], maxForecast: [], forecastLines: [])
+        let det2 = DeterminationData(cob: 10, tdd: 30, target: 100, date: readingDate.addingTimeInterval(30), minForecast: [], maxForecast: [], forecastLines: [])
+
+        let private1 = LiveActivityAttributes.ContentState(
+            new: reading, prev: nil, units: .mmolL, chart: [reading],
+            settings: TrioSettings(), determination: det1, iob: 1.0,
+            override: nil, tempTarget: nil, widgetItems: [], privateDisplay: true
+        )
+        let private2 = LiveActivityAttributes.ContentState(
+            new: reading, prev: nil, units: .mmolL, chart: [reading],
+            settings: TrioSettings(), determination: det2, iob: 1.0,
+            override: nil, tempTarget: nil, widgetItems: [], privateDisplay: true
+        )
+        #expect(private1 == private2)
+        #expect(private1.date == nil)
+        #expect(private1.detailedViewState.overrideDate == .distantPast)
+        #expect(private1.detailedViewState.tempTargetDate == .distantPast)
+
+        let public1 = LiveActivityAttributes.ContentState(
+            new: reading, prev: nil, units: .mmolL, chart: [reading],
+            settings: TrioSettings(), determination: det1, iob: 1.0,
+            override: nil, tempTarget: nil, widgetItems: [], privateDisplay: false
+        )
+        let public2 = LiveActivityAttributes.ContentState(
+            new: reading, prev: nil, units: .mmolL, chart: [reading],
+            settings: TrioSettings(), determination: det1, iob: 1.0,
+            override: nil, tempTarget: nil, widgetItems: [], privateDisplay: false
+        )
+        #expect(public1 == public2)
+        #expect(public1.detailedViewState.overrideDate == .distantPast)
+        #expect(public1.detailedViewState.tempTargetDate == .distantPast)
+    }
 }

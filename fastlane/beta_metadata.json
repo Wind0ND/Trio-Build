@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Improved device discovery, pairing, automatic reconnect, and fallback handling. Added a global default ringing duration in Alarm settings, reorganized Extensions pages with a live preview, refined viewing lock and alert tolerances, and strengthened audio fallback safety."
+    "whats_new": "Updated upstream baseline to 1.1.0 with smoother filtering, improved report exports, and off-main audio handling. Fixed live activity recreation timing and state deduplication, and reduced redundant scheduled system reminders and foreground checks."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "改进设备发现、配对唤醒、自动重连与回退处理；新增全局默认响铃时长；整理扩展设置分组、实时预览与颜色区间子页；优化查看锁、提醒容差与音频启动失败保护。"
+    "whats_new": "同步上游 1.1.0 基础能力（改进平滑滤波、报告导出与音频后台线程处理）；修复实时活动重建冷却时序与状态去重问题；降低系统提醒的重复重排与前台冗余检查。"
   }
 }

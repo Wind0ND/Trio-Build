@@ -402,4 +402,52 @@ struct HiroHighRepeatTests {
         #expect(HiroCompactChartPolicy.missingBarInset(viewBottom: 816, screenBottom: 910) == 0)
         #expect(HiroCompactChartPolicy.missingBarInset(viewBottom: 910, screenBottom: nil) == 0)
     }
+
+    @Test("Rolling loop escalations reuse distant scheduled alarms without losing first-step precision")
+    func loopAlarmReschedulePolicy() {
+        let now = Date()
+        let w1 = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w1")
+        let w2 = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive.w2")
+        let critical = Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: "loop.notActive")
+
+        #expect(!HiroAlarmReschedulePolicy.isRollingLoopEscalation(w1))
+        #expect(HiroAlarmReschedulePolicy.isRollingLoopEscalation(w2))
+        #expect(HiroAlarmReschedulePolicy.isRollingLoopEscalation(critical))
+
+        // First step (20m) is always re-armed precisely.
+        #expect(!HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
+            identifier: w1,
+            existingFireDate: now.addingTimeInterval(35 * 60),
+            newFireDate: now.addingTimeInterval(40 * 60),
+            now: now
+        ))
+
+        // Distant escalation with <15m forward drift reuses the live alarm.
+        #expect(HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
+            identifier: w2,
+            existingFireDate: now.addingTimeInterval(35 * 60),
+            newFireDate: now.addingTimeInterval(40 * 60),
+            now: now
+        ))
+
+        // Drift >= 15m or remaining <= 25m or moving earlier must reschedule.
+        #expect(!HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
+            identifier: w2,
+            existingFireDate: now.addingTimeInterval(35 * 60),
+            newFireDate: now.addingTimeInterval(50 * 60),
+            now: now
+        ))
+        #expect(!HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
+            identifier: w2,
+            existingFireDate: now.addingTimeInterval(25 * 60),
+            newFireDate: now.addingTimeInterval(30 * 60),
+            now: now
+        ))
+        #expect(!HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
+            identifier: critical,
+            existingFireDate: now.addingTimeInterval(110 * 60),
+            newFireDate: now.addingTimeInterval(105 * 60),
+            now: now
+        ))
+    }
 }

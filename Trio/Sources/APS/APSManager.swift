@@ -957,9 +957,11 @@ final class BaseAPSManager: APSManager, Injectable {
             iobFileDidUpdate.send(())
 
             guard let storedID else { throw APSError.apsError(message: "Determination was not saved") }
+            let whyNoForecast = determination.eventualBG == nil ? ", reason: \(determination.reason)" : ""
             info(
                 .loop,
-                "Determination: eventual BG \(determination.eventualBG.map { "\($0) mg/dL" } ?? "none"), temp basal \(determination.rate.map { "\($0) U/h for \(determination.duration ?? 0) min" } ?? "none"), SMB \(determination.units ?? 0) U"
+                "Determination: eventual BG \(determination.eventualBG.map { "\($0) mg/dL" } ?? "none"), temp basal \(determination.rate.map { "\($0) U/h for \(determination.duration ?? 0) min" } ?? "none"), SMB \(determination.units ?? 0) U" +
+                    whyNoForecast
             )
             // Capture weak self in closure
             await MainActor.run { [weak self] in

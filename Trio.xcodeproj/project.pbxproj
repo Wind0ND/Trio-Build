@@ -5,6 +5,50 @@
 	};
 	"objectVersion" = "70";
 	"objects" = {
+		"AC0F1A2B3C4D5E6F70819201" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AC0F1A2B3C4D5E6F70819202";
+		};
+		"AC0F1A2B3C4D5E6F70819203" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AC0F1A2B3C4D5E6F70819204";
+		};
+		"AC0F1A2B3C4D5E6F70819206" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AC0F1A2B3C4D5E6F70819205";
+		};
+		"AC0F1A2B3C4D5E6F70819208" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "AC0F1A2B3C4D5E6F70819207";
+		};
+		"AC0F1A2B3C4D5E6F70819202" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "InMemoryGlucoseValue.swift";
+			"path" = "GlucoseSmoothing/Sources/GlucoseSmoothingCore/InMemoryGlucoseValue.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"AC0F1A2B3C4D5E6F70819204" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "UnscentedKalmanFilter.swift";
+			"path" = "GlucoseSmoothing/Sources/GlucoseSmoothingCore/UnscentedKalmanFilter.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"AC0F1A2B3C4D5E6F70819205" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "GlucoseBucketing.swift";
+			"path" = "GlucoseSmoothing/Sources/GlucoseSmoothingCore/GlucoseBucketing.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"AC0F1A2B3C4D5E6F70819207" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "ExponentialSmoother.swift";
+			"path" = "GlucoseSmoothing/Sources/GlucoseSmoothingCore/ExponentialSmoother.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"FD68FB4294135040E1542686" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "F982169B11CCA602150B4E5D";
@@ -1486,6 +1530,10 @@
 		"388E594F25AD948C0019842D" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"AC0F1A2B3C4D5E6F70819202",
+				"AC0F1A2B3C4D5E6F70819204",
+				"AC0F1A2B3C4D5E6F70819205",
+				"AC0F1A2B3C4D5E6F70819207",
 				"DDA9AC0A2D678DAD00E6F1A9",
 				"CE1F6DE62BAF1A180064EB8D",
 				"38F3783A2613555C009DB701",
@@ -1894,6 +1942,10 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"AC0F1A2B3C4D5E6F70819201",
+				"AC0F1A2B3C4D5E6F70819203",
+				"AC0F1A2B3C4D5E6F70819206",
+				"AC0F1A2B3C4D5E6F70819208",
 				"AA5600000000000000000006",
 				"AA5600000000000000000004",
 				"AA5600000000000000000002",

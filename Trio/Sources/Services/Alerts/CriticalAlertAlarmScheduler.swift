@@ -49,6 +49,28 @@ import UIKit
     }
 }
 
+/// Pure reschedule throttling rules for rolling loop-watchdog AlarmKit escalations.
+enum HiroAlarmReschedulePolicy {
+    static func isRollingLoopEscalation(_ identifier: Alert.Identifier) -> Bool {
+        guard identifier.managerIdentifier == "trio.aps" else { return false }
+        if identifier.alertIdentifier == "loop.notActive" { return true }
+        return identifier.alertIdentifier.hasPrefix("loop.notActive.w") && identifier.alertIdentifier != "loop.notActive.w1"
+    }
+
+    /// Reuse a live scheduled AlarmKit escalation (40–120m steps) when still far from firing and drift < 15m.
+    static func shouldReuseScheduledLoopAlarm(
+        identifier: Alert.Identifier,
+        existingFireDate: Date,
+        newFireDate: Date,
+        now: Date
+    ) -> Bool {
+        guard isRollingLoopEscalation(identifier) else { return false }
+        guard newFireDate >= existingFireDate else { return false }
+        return existingFireDate.timeIntervalSince(now) > 25 * 60
+            && newFireDate.timeIntervalSince(existingFireDate) < 15 * 60
+    }
+}
+
 /// Unified iOS 26+ AlarmKit channel. A single shared instance owns system update streams,
 /// burst-stop timers, and occurrence-ID resolution across glucose, device, meal, and data alarms.
 @MainActor
@@ -59,6 +81,7 @@ final class CriticalAlertAlarmScheduler {
     private var authObservations: Task<Void, Never>?
     private var systemUpdateObservers: [UUID: @MainActor () -> Void] = [:]
     private var pendingSchedules: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+    private var scheduledAlarms: [UUID: (fireDate: Date, title: String, soundName: String?)] = [:]
     private var burstStops = HiroBurstStopRegistry()
     private var occurrenceMap = HiroScheduledOccurrenceMap()
 
@@ -150,6 +173,23 @@ final class CriticalAlertAlarmScheduler {
         #endif
     }
 
+    func scheduledAlarmIDs() -> Set<UUID>? {
+        guard #available(iOS 26, *) else { return nil }
+        #if canImport(AlarmKit)
+            guard let alarms = try? AlarmManager.shared.alarms else { return nil }
+            return Set(alarms.filter { $0.state == .scheduled }.map(\.id))
+        #else
+            return nil
+        #endif
+    }
+
+    func scheduledFireDate(for identifier: Alert.Identifier) -> Date? {
+        guard #available(iOS 26, *) else { return nil }
+        let id = Self.alarmID(for: identifier)
+        guard let cached = scheduledAlarms[id], scheduledAlarmIDs()?.contains(id) == true else { return nil }
+        return cached.fireDate
+    }
+
     func alarmExists(id: UUID) throws -> Bool {
         guard #available(iOS 26, *) else { return false }
         #if canImport(AlarmKit)
@@ -188,6 +228,7 @@ final class CriticalAlertAlarmScheduler {
                         try AlarmManager.shared.stop(id: id)
                     }
                 }
+                scheduledAlarms.removeValue(forKey: id)
                 return true
             } catch {
                 return false
@@ -294,6 +335,26 @@ final class CriticalAlertAlarmScheduler {
         guard #available(iOS 26, *), isAuthorizedAndAvailable else { return false }
         #if canImport(AlarmKit)
             let id = Self.alarmID(for: alert.identifier)
+            let resolvedTitle = TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title
+            let fireDate = deadline ?? Date().addingTimeInterval(Self.immediateFireDelay)
+            let occurrenceString = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
+            let occurrenceUUID = occurrenceString.flatMap(UUID.init(uuidString:))
+            if let existing = scheduledAlarms[id],
+               existing.title == resolvedTitle,
+               existing.soundName == alert.sound?.filename,
+               HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
+                   identifier: alert.identifier,
+                   existingFireDate: existing.fireDate,
+                   newFireDate: fireDate,
+                   now: Date()
+               ),
+               scheduledAlarmIDs()?.contains(id) == true
+            {
+                occurrenceMap.record(alarmID: id, occurrence: occurrenceUUID)
+                onScheduled()
+                armBurstStop(alert, fireDate: existing.fireDate)
+                return true
+            }
             let previous = pendingSchedules[id]?.task
             cancelAlarm(for: alert.identifier)
 
@@ -304,9 +365,7 @@ final class CriticalAlertAlarmScheduler {
             )
             let presentation = AlarmPresentation(
                 alert: AlarmPresentation.Alert(
-                    title: LocalizedStringResource(
-                        stringLiteral: TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title
-                    ),
+                    title: LocalizedStringResource(stringLiteral: resolvedTitle),
                     stopButton: stopButton,
                     secondaryButton: Self.viewButton,
                     secondaryButtonBehavior: .custom
@@ -317,9 +376,6 @@ final class CriticalAlertAlarmScheduler {
                 tintColor: TrioPrivacyAlert.kind(alert, enabled: true)?.color.swiftUIColor ?? .red
             )
             let sound: AlertConfiguration.AlertSound = alert.sound?.filename.map { .named($0) } ?? .default
-            let fireDate = deadline ?? Date().addingTimeInterval(Self.immediateFireDelay)
-            let occurrenceString = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
-            let occurrenceUUID = occurrenceString.flatMap(UUID.init(uuidString:))
             let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
                 schedule: .fixed(fireDate),
                 attributes: attributes,
@@ -342,11 +398,13 @@ final class CriticalAlertAlarmScheduler {
                         return
                     }
                     occurrenceMap.record(alarmID: id, occurrence: occurrenceUUID)
+                    scheduledAlarms[id] = (fireDate: fireDate, title: resolvedTitle, soundName: alert.sound?.filename)
                     DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "scheduled")
                     info(.alerts, "AlarmKit alarm scheduled for \(identifier.value)")
                     onScheduled()
                     armBurstStop(alert, fireDate: fireDate)
                 } catch let scheduleError {
+                    scheduledAlarms.removeValue(forKey: id)
                     guard !Task.isCancelled else { return }
                     DiagnosticEventStore.shared.record(feature: "alerts", stage: "alarm", outcome: "failed")
                     warning(
@@ -414,6 +472,7 @@ final class CriticalAlertAlarmScheduler {
     @discardableResult
     func cancelAlarm(for identifier: Alert.Identifier) -> Bool {
         let id = Self.alarmID(for: identifier)
+        scheduledAlarms.removeValue(forKey: id)
         pendingSchedules[id]?.task.cancel()
         burstStops.cancel(id: id)
         return cancelSystemAlarm(for: identifier)
@@ -568,14 +627,13 @@ final class CriticalAlertAlarmScheduler {
                 return false
             }
             let date = max(fire, Date().addingTimeInterval(2))
-            if UIApplication.shared.applicationState == .active,
-               let armed = lastArmed,
+            if let armed = lastArmed,
                armed.title == title,
                date >= armed.fireDate,
-               armed.fireDate.timeIntervalSinceNow > 120,
+               armed.fireDate.timeIntervalSinceNow > 180,
                (try? manager.alarms.contains(where: { $0.id == id && $0.state == .scheduled })) == true
             {
-                // Avoid per-minute AlarmKit churn while active in foreground; background transition re-arms exact deadline.
+                // Avoid per-minute AlarmKit churn in foreground or background while safely keeping the deadline ahead.
                 UserDefaults.standard.set(
                     ["id": id.uuidString, "deadline": deadline, "fire": armed.fireDate, "title": title],
                     forKey: key

@@ -102,6 +102,9 @@ jobs:
       - name: Test AlgorithmPackage
         run: '"$RUNNER_TEMP/run_logged.sh" AlgorithmPackage swift test --package-path AlgorithmPackage'
 
+      - name: Test GlucoseSmoothing
+        run: '"$RUNNER_TEMP/run_logged.sh" GlucoseSmoothing swift test --package-path GlucoseSmoothing'
+
       - name: Test HiroExtensionsTests
         run: '"$RUNNER_TEMP/run_logged.sh" HiroExtensionsTests python3 HiroExtensionsTests/run.py'
 

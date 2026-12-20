@@ -113,7 +113,7 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
 
     private func writeGlucose(_ glucose: [BloodGlucose], timeBuffer: TimeInterval, recordSensorState: Bool) async throws -> [BloodGlucose] {
         let context = writeContext
-        let clamped = clampToMinimum(glucose)
+        let clamped = clampToMinimum(dropFutureGlucose(glucose))
         return try await context.perform {
             do {
                 let plausible = try self.dropFutureDatedGlucose(clamped, in: context)
@@ -188,6 +188,16 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
             debug(.cgm, "Deleted \(stale.count) future-dated glucose reading(s)")
         }
         return glucose.filter { $0.dateString <= sanityLimit }
+    }
+
+    /// Drops readings dated in the future, e.g. from a misparsed CGM backfill.
+    /// A stored future reading would become the sync date and block all new CGM data.
+    private func dropFutureGlucose(_ glucose: [BloodGlucose]) -> [BloodGlucose] {
+        let limit = Date.glucoseFutureLimit
+        let dropped = glucose.filter { $0.dateString > limit }
+        guard dropped.isNotEmpty else { return glucose }
+        warning(.cgm, "Dropped \(dropped.count) future-dated glucose readings: \(dropped.map(\.dateString))")
+        return glucose.filter { $0.dateString <= limit }
     }
 
     /// Clamps CGM-sourced glucose readings to a minimum of `Config.minimumGlucose`
@@ -417,7 +427,8 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
         fr.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate.predicateForOneDayAgo,
             Self.provenancePredicate(simulated: settingsManager.settings.cgm == .simulator),
-            NSPredicate.cgmGlucose
+            NSPredicate.cgmGlucose,
+            NSPredicate.glucoseNotInFuture
         ])
         fr.propertiesToFetch = ["date"]
         fr.fetchLimit = 1
@@ -450,7 +461,8 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
         fetchRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate.predicateForOneDayAgo,
             Self.provenancePredicate(simulated: settingsManager.settings.cgm == .simulator),
-            NSPredicate.cgmGlucose
+            NSPredicate.cgmGlucose,
+            NSPredicate.glucoseNotInFuture
         ])
         fetchRequest.sortDescriptors = [NSSortDescriptor(keyPath: \GlucoseStored.date, ascending: false)]
         fetchRequest.fetchLimit = 1
@@ -489,7 +501,10 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
     }
 
     func fetchLatestGlucose(context: NSManagedObjectContext) throws -> GlucoseStored? {
-        let predicate = activeReadings(matching: .predicateFor20MinAgo)
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            activeReadings(matching: .predicateFor20MinAgo),
+            NSPredicate.glucoseNotInFuture
+        ])
         return (try CoreDataStack.shared.fetchEntities(
             ofType: GlucoseStored.self,
             onContext: context,
@@ -517,7 +532,8 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
             // Upper bound as well as lower: a future-dated row would otherwise be the
             // newest thing the algorithm sees and the loop would act on it.
             predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
-                NSPredicate(format: "date >= %@ AND date <= %@", cutoff as NSDate, Date().addingTimeInterval(300) as NSDate),
+                NSPredicate(format: "date >= %@", cutoff as NSDate),
+                NSPredicate.glucoseNotInFuture,
                 Self.provenancePredicate(simulated: simulated)
             ]),
             key: "date",

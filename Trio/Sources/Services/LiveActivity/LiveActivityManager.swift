@@ -41,6 +41,11 @@ import OttaiKit
         var seen = Set<String>()
         return ((current.map { [$0] } ?? []) + existing).filter { seen.insert(id($0)).inserted }
     }
+
+    static func cooldownRemaining(since endedAt: Date?, now: Date = Date(), cooldown: TimeInterval = 2.0) -> TimeInterval {
+        guard let endedAt else { return 0 }
+        return max(0, cooldown - now.timeIntervalSince(endedAt))
+    }
 }
 
 @available(iOS 16.2, *) private struct ActiveActivity {
@@ -104,7 +109,9 @@ final class LiveActivityData: ObservableObject {
     }
 
     /// The current active live activity.
+    private static let springBoardTeardownCooldown: TimeInterval = 2.0
     private var currentActivity: ActiveActivity?
+    private var lastActivityEndedAt: Date?
     @MainActor private lazy var lifecycle = LiveActivityLifecycle()
     private var pushTask: Task<Void, Never>?
     private var hasPendingPush = false
@@ -364,6 +371,7 @@ final class LiveActivityData: ObservableObject {
                         self.currentActivity = nil
                         self.lastPublished = nil
                     }
+                    self.lastActivityEndedAt = Date()
                     if UIApplication.shared.applicationState == .active {
                         self.schedulePush(immediate: true)
                     }
@@ -453,6 +461,26 @@ final class LiveActivityData: ObservableObject {
                 debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
                 return
             }
+            let remaining = LiveActivityLifecycle.cooldownRemaining(
+                since: lastActivityEndedAt,
+                cooldown: Self.springBoardTeardownCooldown
+            )
+            if remaining > 0 {
+                debug(
+                    .liveActivity,
+                    "Waiting \(String(format: "%.2f", remaining))s for SpringBoard teardown before starting Live Activity"
+                )
+                try? await Task.sleep(for: .seconds(remaining))
+                guard !Task.isCancelled,
+                      isAuthorized(),
+                      (state.privacy != nil) == PrivacyPreference.displayEnabled,
+                      currentActivity == nil
+                else { return }
+                guard allowBackgroundRequest || UIApplication.shared.applicationState == .active else {
+                    debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
+                    return
+                }
+            }
             do {
                 guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
                 let activity = try Activity.request(
@@ -489,7 +517,10 @@ final class LiveActivityData: ObservableObject {
             await activity.end(nil, dismissalPolicy: .immediate)
             if currentActivity?.activity.id == activity.id { currentActivity = nil }
         }
-        if !targets.isEmpty { info(.liveActivity, "All Live Activities ended") }
+        if !targets.isEmpty {
+            lastActivityEndedAt = Date()
+            info(.liveActivity, "All Live Activities ended")
+        }
     }
 
     /// Restarts the live activity from a Live Activity Intent.
@@ -511,7 +542,7 @@ final class LiveActivityData: ObservableObject {
 
         // Add additional delay to ensure iOS has fully cleaned up the previous activity
         debug(.liveActivity, "Waiting for iOS to clean up the ended Live Activity")
-        try? await Task.sleep(for: .seconds(1))
+        try? await Task.sleep(for: .seconds(Self.springBoardTeardownCooldown))
 
         guard authorized(), !Task.isCancelled else { return }
         await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized, allowBackgroundRequest: true)

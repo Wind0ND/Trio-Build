@@ -31,3 +31,7 @@ GS1软件延期选择仍由HiroSibionicsKit独立维护；旧45/46的较长会�
 逐条停止提醒沿用上游按类型或设备级别处理的规则，当前低值共用暂停、通知身份和过期检查仍归 Hiro。原生 fallingFast / risingFast 缺省关闭，Hiro 原始采样规则及开关保持。两者的计算窗口、配置与提醒身份独立，时长分类与隐私颜色按方向复用。
 
 下次同步先对照 merge-base 检查共享路径，核对本地移宇目录、App/Watch 工程目标、依赖锁定版本和依赖翻译覆盖。运行 `python3 scripts/check_extension_boundaries.py`、`python3 scripts/apply_zh_hans.py --check` 和 `python3 HiroExtensionsTests/run.py`，随后在同一提交执行完整与定向 Xcode 测试。发布状态以对应 Actions 记录为准。
+
+## 2026-12-20 同步 1.1.0.2
+
+从 `10c36fc0cba0f9baf441c7ab5dcafecdd1befce9`（`1.0.2.133`）以真实合并历史（`git merge --no-ff`）同步至 `nightscout/Trio` `dev` `9c98a2e2d5f1a777c870ad9916af02f22d90f418`（`1.1.0.2`），引入 UKF `GlucoseSmoothing`、统计 PDF 导出升级、音频防主线程卡顿重构、泵删除清理及泵历史查询窗口保护，同时更新 `G6SensorKit`、`LibreTransmitter`、`TandemKit` 子模块指针。保留本地 `MedtrumKit`、自有独立包与 `HiroExtensions`、`Config.xcconfig` 品牌入口、`fastlane/Fastfile` 中性双语发布约束、`build_trio.yml` 18 项门禁与 `macos-26-intel` 构建机、`CriticalAlertAudioPlayer` 时长与失败停震语义、`GlucoseStorage`/`PumpHistoryStorage` 真实/模拟归属及 `Localizable.xcstrings`/`InfoPlist.xcstrings` 自有键与简体中文覆盖；`hiro_ci.yml` 同步纳入 `GlucoseSmoothing` 包测试。
