@@ -42,6 +42,16 @@ import OttaiKit
         return ((current.map { [$0] } ?? []) + existing).filter { seen.insert(id($0)).inserted }
     }
 
+    static let proactiveRecreationAge: TimeInterval = 2 * 3600
+
+    static func needsProactiveRecreation(
+        startedAt: Date,
+        now: Date = Date(),
+        maxAge: TimeInterval = proactiveRecreationAge
+    ) -> Bool {
+        now.timeIntervalSince(startedAt) > maxAge
+    }
+
     static func cooldownRemaining(since endedAt: Date?, now: Date = Date(), cooldown: TimeInterval = 2.0) -> TimeInterval {
         guard let endedAt else { return 0 }
         return max(0, cooldown - now.timeIntervalSince(endedAt))
@@ -53,7 +63,7 @@ import OttaiKit
 
     /// Determines if the current activity needs to be recreated.
     ///
-    /// Stale activities are refreshed in place; proactive recreation waits until near Apple's 8-hour cap.
+    /// Stale activities are refreshed in place; proactive recreation refreshes after 2 hours on foreground visits.
     func needsRecreation(updatingPrivateContent _: Bool) -> Bool {
         switch activity.activityState {
         case .dismissed,
@@ -65,7 +75,7 @@ import OttaiKit
         @unknown default:
             return true
         }
-        return -activity.attributes.startDate.timeIntervalSinceNow > TimeInterval(6.5 * 3600)
+        return LiveActivityLifecycle.needsProactiveRecreation(startedAt: activity.attributes.startDate)
     }
 }
 
@@ -540,10 +550,25 @@ final class LiveActivityData: ObservableObject {
             try? await Task.sleep(for: .milliseconds(200))
         }
 
-        // Add additional delay to ensure iOS has fully cleaned up the previous activity
-        debug(.liveActivity, "Waiting for iOS to clean up the ended Live Activity")
-        try? await Task.sleep(for: .seconds(Self.springBoardTeardownCooldown))
+        // Wait only the remaining teardown cooldown so iOS has released the previous slot.
+        let remaining = LiveActivityLifecycle.cooldownRemaining(
+            since: lastActivityEndedAt,
+            cooldown: Self.springBoardTeardownCooldown
+        )
+        if remaining > 0 {
+            debug(.liveActivity, "Waiting \(String(format: "%.2f", remaining))s for iOS to clean up the ended Live Activity")
+            try? await Task.sleep(for: .seconds(remaining))
+        }
 
+        guard authorized(), !Task.isCancelled else { return }
+        await loadGlucose(schedule: false)
+        await loadDetermination(schedule: false)
+        if data.override == nil { await loadOverrides(schedule: false) }
+        if data.tempTarget == nil { await loadTempTarget(schedule: false) }
+        if data.widgetItems == nil {
+            data.widgetItems = UserDefaults.standard.loadLiveActivityOrderFromUserDefaults()
+                ?? LiveActivityAttributes.LiveActivityItem.defaultItems
+        }
         guard authorized(), !Task.isCancelled else { return }
         await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized, allowBackgroundRequest: true)
 

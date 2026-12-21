@@ -15,14 +15,15 @@ import UIKit
         var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
         backgroundTaskID = startBackgroundTask(withName: "Restart Live Activity")
 
-        guard backgroundTaskID != .invalid else {
-            warning(.liveActivity, "Live Activity restart skipped, background task could not start")
-            return
+        if backgroundTaskID == .invalid {
+            warning(.liveActivity, "Background task could not start for Live Activity restart; continuing under AppIntent execution")
         }
 
         await liveActivityManager.restartActivityFromLiveActivityIntent()
 
-        // Ensure background task ends properly
-        endBackgroundTaskSafely(&backgroundTaskID, taskName: "Restart Live Activity")
+        // Ensure background task ends properly when one was acquired
+        if backgroundTaskID != .invalid {
+            endBackgroundTaskSafely(&backgroundTaskID, taskName: "Restart Live Activity")
+        }
     }
 }

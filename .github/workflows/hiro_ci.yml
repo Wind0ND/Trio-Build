@@ -119,6 +119,26 @@ jobs:
               --sdk "$SDK_PATH"
           done
 
+      - name: Generate and sign Restart Live Activity shortcut
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/shortcut"
+          python3 scripts/generate_restart_live_activity_shortcut.py --output "$RUNNER_TEMP/shortcut/unsigned.shortcut" --verify
+          shortcuts sign --mode anyone \
+            --input "$RUNNER_TEMP/shortcut/unsigned.shortcut" \
+            --output "$RUNNER_TEMP/shortcut/Restart-hiro-Live-Activity.shortcut"
+          ls -lh "$RUNNER_TEMP/shortcut/Restart-hiro-Live-Activity.shortcut"
+
+      - name: Upload signed shortcut artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: hiro-live-activity-shortcut
+          path: ${{ runner.temp }}/shortcut/Restart-hiro-Live-Activity.shortcut
+          if-no-files-found: ignore
+
   ios-app-tests:
     if: github.repository_owner != 'nightscout'
     name: iOS App Unit Tests
