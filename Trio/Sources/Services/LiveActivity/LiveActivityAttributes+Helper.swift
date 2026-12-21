@@ -30,14 +30,30 @@ extension LiveActivityAttributes.ContentState {
     /// Privacy must take effect even while Core Data is loading or has no recent samples.
     static func privateFallback(
         previous: Self?, settings: TrioSettings,
-        cover: Data? = UserDefaults.standard.data(forKey: PrivacyPreference.coverKey)
+        cover: Data? = UserDefaults.standard.data(forKey: PrivacyPreference.coverKey),
+        coverSeed: Int = UserDefaults.standard.integer(forKey: PrivacyPreference.coverSeedKey)
     ) -> Self {
+        let coverMode = PrivacyCoverMode.stored()
+        let resolvedCover: Data? = coverMode == .photo ? cover : nil
+        let resolvedPreset = PrivacyCoverMode.resolvedPreset(
+            mode: coverMode,
+            selected: PrivacyCoverMode.storedPreset(),
+            seed: coverSeed
+        )
         // A public chart no longer carries manual provenance. Wait for an accepted CGM snapshot.
         let readings: [PrivacyReading] = []
-        let snapshot = previous?.privacy?.replacingCover(cover).replacingMeterStyle(.stored()) ?? PrivacyActivityState(
-            readings: readings, now: Date(), palette: .stored(),
-            cover: cover, meterStyle: .stored()
-        )
+        let snapshot = previous?.privacy?
+            .replacingCover(cover)
+            .replacingCoverPreset(resolvedPreset)
+            .replacingAppearance(meterStyle: .stored(), colorMode: .stored(), showBaseline: PrivacyPreference.showBaseline)
+            ?? PrivacyActivityState(
+                readings: readings, now: Date(), palette: .stored(),
+                cover: resolvedCover,
+                meterStyle: .stored(),
+                colorMode: .stored(),
+                showBaseline: PrivacyPreference.showBaseline,
+                coverPreset: resolvedPreset
+            )
         let empty = LiveActivityAttributes.ContentAdditionalState(
             chart: [], rotationDegrees: 0, cob: 0, iob: 0, tdd: 0,
             isOverrideActive: false, overrideName: "", overrideDate: .distantPast, overrideDuration: 0, overrideTarget: 0,
@@ -166,15 +182,26 @@ extension LiveActivityAttributes.ContentState {
         widgetItems: [LiveActivityAttributes.LiveActivityItem]?,
         privateDisplay: Bool = PrivacyPreference.displayEnabled,
         privateCover: Data? = UserDefaults.standard.data(forKey: PrivacyPreference.coverKey),
-        privateRecoveredAt: Date? = nil
+        privateRecoveredAt: Date? = nil,
+        privateCoverSeed: Int = UserDefaults.standard.integer(forKey: PrivacyPreference.coverSeedKey)
     ) {
         let now = Date()
         let privateReadings = chart.filter { !$0.isManual && $0.glucose > 0 && $0.date <= now }
+        let coverMode = PrivacyCoverMode.stored()
+        let resolvedCoverPreset = PrivacyCoverMode.resolvedPreset(
+            mode: coverMode,
+            selected: PrivacyCoverMode.storedPreset(),
+            seed: privateCoverSeed
+        )
+        let resolvedCoverData: Data? = coverMode == .photo ? privateCover : nil
         let privateSnapshot = privateDisplay ? PrivacyActivityState(
             readings: privateReadings.map { PrivacyReading(mgDL: Double($0.glucose), date: $0.date) },
-            now: now, palette: .stored(), cover: privateCover,
+            now: now, palette: .stored(), cover: resolvedCoverData,
             recoveredAt: privateReadings.first?.date == bg.date ? privateRecoveredAt : nil,
-            meterStyle: .stored()
+            meterStyle: .stored(),
+            colorMode: .stored(),
+            showBaseline: PrivacyPreference.showBaseline,
+            coverPreset: resolvedCoverPreset
         ) : nil
         let glucose = bg.glucose
         let formattedBG = glucose.formatted(for: units)

@@ -21,15 +21,21 @@ struct LiveActivityView: View {
 
     var body: some View {
         if let privacy = context.state.privacy {
-            let style = context.state.simpleViewStyle
-            HStack {
-                    PrivacyCoverView(data: privacy.cover, size: isWatchOS ? 20 : 24)
-                Spacer()
-                    PrivacyWaveformView(state: privacy, stale: context.isStale || privacy.isStale(at: Date()))
+            let isStale = context.isStale || privacy.isStale(at: Date())
+            if isWatchOS {
+                HStack {
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 20)
+                    Spacer()
+                    PrivacyWaveformView(state: privacy, stale: isStale, height: 20, presentation: .standard)
+                }
+                .addLiveActivityModifiers(isWatchOS: true)
+            } else {
+                HStack(spacing: 12) {
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 36)
+                    PrivacyWaveformView(state: privacy, stale: isStale, height: 36, presentation: .wide)
+                }
+                .addLiveActivityModifiers(isWatchOS: false, verticalPadding: 10)
             }
-            // Match the existing simple layout's line height and padding, keeping the meter small.
-            .frame(height: UIFontMetrics(forTextStyle: style.fontSize.uiTextStyle).scaledValue(for: style.fontSize.basePointSize) * 1.2)
-            .addLiveActivityModifiers(isWatchOS: isWatchOS, verticalPadding: style.fontSize.verticalPadding)
         } else if isWatchOS, context.state.useDetailedViewWatchOS {
             VStack {
                 HStack {

@@ -1,13 +1,14 @@
 import Foundation
 
 public enum PrivacyMeterPresentation: Sendable {
-    case standard, compact, minimal
+    case standard, compact, minimal, wide
 
     var preferredWidth: Double {
         switch self {
-        case .standard: return 22
-        case .compact: return 20
-        case .minimal: return 14
+        case .standard: return 24
+        case .compact: return 24
+        case .minimal: return 16
+        case .wide: return 260
         }
     }
 }

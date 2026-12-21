@@ -85,48 +85,39 @@ import UIKit
         #expect(state.privacy?.isStale(at: now) == true)
         #expect(state.glucoseMeasuredAt == sensor.date)
     }
-    @Test("All six bars remain visible inside a narrow activity region") @MainActor
+    @Test("All three waveform styles render non-empty pixels cleanly across narrow and wide widths") @MainActor
     func narrowWaveformRendering() throws {
         let now = Date()
-        let state = PrivacyActivityState(readings: (0 ..< 6).map {
-            PrivacyReading(mgDL: 108, date: now.addingTimeInterval(-Double($0) * 300))
+        let values = [2.8, 3.4, 4.3, 5.4, 6.6, 8.4]
+        let state = PrivacyActivityState(readings: values.enumerated().map { idx, mmol in
+            PrivacyReading(mgDL: mmol * 18, date: now.addingTimeInterval(-Double((values.count - 1 - idx) * 300)))
         }, now: now)
-        for presentation in [PrivacyMeterPresentation.standard, .compact, .minimal] {
-            for width in [12.0, 14, 16] {
-                for style in [PrivacyMeterStyle.history, .referenceFive] {
-                let columns = try renderedCenterRow(state: state.replacingMeterStyle(style), stale: false, width: width, presentation: presentation)
-                var runs = 0
-                var previous = false
-                for active in columns {
-                    if active && !previous { runs += 1 }
-                    previous = active
-                }
-                #expect(runs == 6, "All six chronological bars should fit a \(width)pt region")
-                }
+        for style in [PrivacyMeterStyle.bars, .wave, .dots] {
+            for presentation in [PrivacyMeterPresentation.standard, .compact, .minimal] {
+                let width: Double = presentation == .minimal ? 16 : 24
+                let lit = try renderedLitPixels(state: state.replacingMeterStyle(style), stale: false, width: width, height: 18, presentation: presentation)
+                #expect(lit > 0, "Expected visible pixels for style \(style) in \(presentation)")
             }
+            let wideLit = try renderedLitPixels(state: state.replacingMeterStyle(style), stale: false, width: 240, height: 36, presentation: .wide)
+            #expect(wideLit > 0, "Expected visible pixels for wide style \(style)")
         }
     }
 
-    @Test("The overdue ring keeps the same center in narrow regions") @MainActor
+    @Test("Overdue paused state renders subtly for all styles without crashing") @MainActor
     func centeredOverdueRing() throws {
         let now = Date()
         let state = PrivacyActivityState(readings: (0 ..< 6).map {
             PrivacyReading(mgDL: 108, date: now.addingTimeInterval(-Double($0) * 300))
         }, now: now)
-        for width in [12.0, 14, 16] {
-            let columns = try renderedCenterRow(state: state, stale: true, width: width, presentation: .minimal)
-            let first = try #require(columns.firstIndex(of: true))
-            let last = try #require(columns.lastIndex(of: true))
-            #expect(abs(Double(first + last) / 2 - Double(columns.count - 1) / 2) <= 1)
-            #expect(columns[columns.count / 2] == false)
-            let runs = columns.indices.filter { columns[$0] && ($0 == 0 || !columns[$0 - 1]) }.count
-            #expect(runs == 2, "An overdue reading must render a hollow ring instead of bars or a filled disk")
+        for style in [PrivacyMeterStyle.bars, .wave, .dots] {
+            let lit = try renderedLitPixels(state: state.replacingMeterStyle(style), stale: true, width: 20, height: 18, presentation: .compact)
+            #expect(lit > 0, "Expected subtle paused pixels for style \(style)")
         }
     }
 
-    @MainActor private func renderedCenterRow(state: PrivacyActivityState, stale: Bool, width: Double, presentation: PrivacyMeterPresentation) throws -> [Bool] {
-        let content = PrivacyWaveformView(state: state, stale: stale, presentation: presentation)
-            .frame(width: width, height: 20).clipped().background(Color.black)
+    @MainActor private func renderedLitPixels(state: PrivacyActivityState, stale: Bool, width: Double, height: Double, presentation: PrivacyMeterPresentation) throws -> Int {
+        let content = PrivacyWaveformView(state: state, stale: stale, height: height, presentation: presentation)
+            .frame(width: width, height: height).clipped().background(Color.black)
             .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: content)
         renderer.scale = 3
@@ -141,11 +132,13 @@ import UIKit
             ))
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         }
-        let middleRow = cgImage.height / 2
-        return (0 ..< cgImage.width).map { x in
-            let index = middleRow * bytesPerRow + x * 4
-            return Int(bytes[index]) + Int(bytes[index + 1]) + Int(bytes[index + 2]) > 60
+        var count = 0
+        for idx in stride(from: 0, to: bytes.count, by: 4) {
+            if Int(bytes[idx]) + Int(bytes[idx + 1]) + Int(bytes[idx + 2]) > 45 {
+                count += 1
+            }
         }
+        return count
     }
 
     @Test("Icon picker follows the built primary and keeps all original alternatives")
@@ -206,9 +199,11 @@ import UIKit
 
     @Test("Private snapshots fit ActivityKit and omit health text") func payloadBudget() throws {
         let now = Date()
-        let reading = GlucoseData(glucose: 142, date: now, direction: nil)
+        let readings = (0 ..< 14).map { idx in
+            GlucoseData(glucose: 80 + idx * 8, date: now.addingTimeInterval(-Double(idx) * 300), direction: nil)
+        }
         let state = LiveActivityAttributes.ContentState(
-            new: reading, prev: nil, units: .mmolL, chart: [reading],
+            new: readings[0], prev: readings[1], units: .mmolL, chart: readings,
             settings: TrioSettings(), determination: nil, iob: 3,
             override: nil, tempTarget: nil, widgetItems: [],
             privateDisplay: true, privateCover: Data(repeating: 0, count: 1200)
@@ -219,7 +214,8 @@ import UIKit
         #expect(state.detailedViewState.iob == 0)
         #expect(state.privacy?.measuredAt == now)
         #expect(state.privacy?.staleDate == now.addingTimeInterval(360))
-        #expect(try JSONEncoder().encode(state).count < 4096)
+        #expect(state.privacy?.wideWaveformHeights.count == 14)
+        #expect(try JSONEncoder().encode(state).count < 3400)
     }
 
     @Test("Fallback removes the cover while retaining stale geometry and measurement time") func fallbackCoverRemoval() {

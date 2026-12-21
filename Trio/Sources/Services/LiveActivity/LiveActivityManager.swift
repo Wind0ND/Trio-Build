@@ -132,6 +132,10 @@ final class LiveActivityData: ObservableObject {
     private var data = LiveActivityData()
     private var recoveredGridReceipt: (measuredAt: Date, receivedAt: Date)?
     private var lastPublicationEvent = Date.distantPast
+    private var coverSessionSeed: Int = {
+        let stored = UserDefaults.standard.integer(forKey: PrivacyPreference.coverSeedKey)
+        return stored != 0 ? stored : Int(Date().timeIntervalSince1970)
+    }()
 
     /// A dispatch queue for handling Core Data change notifications.
     private let queue = DispatchQueue(label: "LiveActivityBridge.queue", qos: .userInitiated)
@@ -200,7 +204,13 @@ final class LiveActivityData: ObservableObject {
     }
 
     @objc private func privacyChanged() {
-        Task { @MainActor in self.schedulePush(immediate: true) }
+        Task { @MainActor in
+            let storedSeed = UserDefaults.standard.integer(forKey: PrivacyPreference.coverSeedKey)
+            if storedSeed != 0 && storedSeed != self.coverSessionSeed {
+                self.coverSessionSeed = storedSeed
+            }
+            self.schedulePush(immediate: true)
+        }
     }
 
     /// Called when the app settings change.
@@ -493,13 +503,35 @@ final class LiveActivityData: ObservableObject {
             }
             do {
                 guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
+                // Rotate random cover seed only when creating a fresh Live Activity lifecycle so dedup stays intact.
+                let nextSeed = self.coverSessionSeed &+ 1
+                self.coverSessionSeed = nextSeed
+                UserDefaults.standard.set(nextSeed, forKey: PrivacyPreference.coverSeedKey)
+                let startState = state.privacy.map { _ in
+                    LiveActivityAttributes.ContentState(
+                        unit: state.unit, bg: state.bg, glucose: state.glucose, direction: state.direction,
+                        change: state.change, date: state.date, highGlucose: state.highGlucose, lowGlucose: state.lowGlucose,
+                        target: state.target, glucoseColorScheme: state.glucoseColorScheme,
+                        useDetailedViewIOS: state.useDetailedViewIOS, useDetailedViewWatchOS: state.useDetailedViewWatchOS,
+                        simpleViewStyle: state.simpleViewStyle, detailedViewState: state.detailedViewState,
+                        isInitialState: state.isInitialState,
+                        privacy: state.privacy?.replacingCoverPreset(
+                            PrivacyCoverMode.resolvedPreset(
+                                mode: .stored(),
+                                selected: PrivacyCoverMode.storedPreset(),
+                                seed: nextSeed
+                            )
+                        ),
+                        glucoseMeasuredAt: state.glucoseMeasuredAt
+                    )
+                } ?? state
                 let activity = try Activity.request(
                     attributes: LiveActivityAttributes(startDate: Date.now),
-                    content: content,
+                    content: ActivityContent(state: startState, staleDate: staleDate),
                     pushType: nil
                 )
                 currentActivity = ActiveActivity(activity: activity)
-                lastPublished = (activity.id, state, staleDate)
+                lastPublished = (activity.id, startState, staleDate)
                 observeState(of: activity)
                 recordPublication()
                 info(.liveActivity, "Started Live Activity \(activity.id)")
@@ -603,7 +635,7 @@ final class LiveActivityData: ObservableObject {
             if PrivacyPreference.displayEnabled {
                 let previous = currentActivity?.activity.content.state ?? Activity<LiveActivityAttributes>.activities.first?.content.state
                 await pushUpdate(
-                    .privateFallback(previous: previous, settings: settings),
+                    .privateFallback(previous: previous, settings: settings, coverSeed: coverSessionSeed),
                     isAuthorized: isAuthorized,
                     allowBackgroundRequest: allowBackgroundRequest
                 )
@@ -633,7 +665,8 @@ final class LiveActivityData: ObservableObject {
             override: data.override,
             tempTarget: data.tempTarget,
             widgetItems: data.widgetItems,
-            privateRecoveredAt: recoveredAt
+            privateRecoveredAt: recoveredAt,
+            privateCoverSeed: coverSessionSeed
         )
 
         await pushUpdate(content, isAuthorized: isAuthorized, allowBackgroundRequest: allowBackgroundRequest)

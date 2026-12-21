@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Tightened foreground live activity refresh cadence to 2 hours with teardown cooldown protection so evening visits reliably renew overnight visibility. Hardened background shortcut restart handling for cold launches and background execution."
+    "whats_new": "Redesigned private live activity presentation with a seven-band cool-to-warm color scale, three selectable waveform styles (audio bars default, fluid wave, pulse dots), monochrome or per-reading coloring, a wider lock screen and expanded layout, and 16 built-in vector covers (8 matte dark and 8 classic vivid) with optional random rotation."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "将前台实时活动主动刷新周期调整为 2 小时（配合卸载冷却保护），确保睡前打开即可可靠续满夜间显示时长；加固后台快捷指令重启在冷启动和后台唤醒场景下的稳定性。"
+    "whats_new": "重做隐私实时活动视觉：升级低冷高热七段色系与 4 套风格色板，内置音频律动条（默认）、流体波浪与微光点阵 3 种形态，支持逐段 7 色与单色渐隐切换，重构展开态与锁屏宽幅布局，并新增 16 款纯矢量封面（8 暗调哑光 + 8 明快经典）与随机轮换模式。"
   }
 }

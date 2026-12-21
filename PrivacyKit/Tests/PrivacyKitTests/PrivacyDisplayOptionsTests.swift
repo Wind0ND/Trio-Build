@@ -3,25 +3,16 @@ import XCTest
 @testable import PrivacyKit
 
 final class PrivacyDisplayOptionsTests: XCTestCase {
-    func testReferenceUsesFiveActualReadingsEvenWhenSpacingIsIrregular() {
-        let now = Date()
-        let readings = (0 ..< 5).map { PrivacyReading(mgDL: Double(9 - $0) * 18, date: now - Double($0) * 180) }
-        let state = PrivacyActivityState(readings: readings, now: now, meterStyle: .referenceFive)
-        let actual: [Double] = state.waveformHeights.prefix(5).compactMap { $0 }
-        let expected: [Double] = [5.0 / 12.0, 6.0 / 12.0, 7.0 / 12.0, 8.0 / 12.0, 9.0 / 12.0]
-        XCTAssertEqual(actual.count, 5)
-        XCTAssertEqual(actual, expected)
-    }
-    func testSixDistinctPalettesShareAllSixRangesAndContinuousBoundaries() {
-        XCTAssertEqual(PrivacyPalettePreset.allCases.count, 6)
+    func testFourSevenBandPalettesAreDistinctAndContinuous() {
+        XCTAssertEqual(PrivacyPalettePreset.allCases.count, 4)
         let unique = Set(PrivacyPalettePreset.allCases.map { preset in
-            preset.colors.map { "\($0.red),\($0.green),\($0.blue)" }.joined(separator: ";")
+            preset.colors.map { "\($0.hexValue)" }.joined(separator: ";")
         })
-        XCTAssertEqual(unique.count, 6)
+        XCTAssertEqual(unique.count, 4)
         for preset in PrivacyPalettePreset.allCases {
             let palette = PrivacyPalette(preset: preset)
-            XCTAssertEqual(preset.colors.count, 6)
-            for (index, value) in [2.0, 3.5, 5, 7, 10, 15].enumerated() {
+            XCTAssertEqual(preset.colors.count, 7)
+            for (index, value) in [2.0, 3.5, 4.5, 5.5, 6.5, 7.5, 8.8].enumerated() {
                 XCTAssertEqual(palette.color(mgDL: value * 18), preset.colors[index])
             }
             for boundary in PrivacyPalette.defaultBoundaries {
@@ -30,35 +21,68 @@ final class PrivacyDisplayOptionsTests: XCTestCase {
                 XCTAssertLessThan(abs(left.red - right.red) + abs(left.green - right.green) + abs(left.blue - right.blue), 0.003)
             }
         }
-        XCTAssertNotEqual(PrivacyPalettePreset.quiet.colors, PrivacyPalettePreset.balanced.colors)
-        XCTAssertNotEqual(PrivacyPalettePreset.mist.colors, PrivacyPalettePreset.balanced.colors)
+        // Legacy preset names resolve cleanly to default quiet palette.
+        XCTAssertEqual(PrivacyPalettePreset.resolved(rawValue: "balanced"), .quiet)
+        XCTAssertEqual(PrivacyPalettePreset.resolved(rawValue: nil), .quiet)
     }
 
-    func testReferenceUsesLatestFiveAndNeverReplacesRealHistoryOrFreshness() throws {
+    func testThreeStylesAndPerPointVsMonochromeColoring() throws {
         let now = Date()
-        let readings = (0 ..< 6).map { PrivacyReading(mgDL: Double(6 - $0) * 18, date: now - Double($0) * 300) }
-        let original = PrivacyActivityState(readings: readings, now: now)
-        let reference = original.replacingMeterStyle(.referenceFive)
-        XCTAssertEqual(reference.heights, original.heights)
-        XCTAssertEqual(Array(reference.waveformHeights.prefix(5)), Array(original.heights.suffix(5)))
-        XCTAssertEqual(reference.waveformHeights.last!, 5.0 / 12)
-        XCTAssertEqual(reference.color, original.color)
-        XCTAssertEqual(reference.measuredAt, original.measuredAt)
-        XCTAssertEqual(reference.staleDate, original.staleDate)
-        XCTAssertEqual(reference.replacingMeterStyle(.history), original)
-        XCTAssertEqual(try JSONDecoder().decode(PrivacyActivityState.self, from: JSONEncoder().encode(reference)), reference)
+        let readings = [2.8, 3.5, 4.5, 5.5, 6.5, 8.6].enumerated().map { idx, mmol in
+            PrivacyReading(mgDL: mmol * 18, date: now.addingTimeInterval(-Double((5 - idx) * 300)))
+        }
+        let state = PrivacyActivityState(
+            readings: readings,
+            now: now,
+            meterStyle: .wave,
+            colorMode: .perPoint,
+            showBaseline: false,
+            coverPreset: .auroraVivid
+        )
+        XCTAssertEqual(state.resolvedMeterStyle, .wave)
+        XCTAssertEqual(state.resolvedColorMode, .perPoint)
+        XCTAssertFalse(state.resolvedShowBaseline)
+        XCTAssertEqual(state.resolvedCoverPreset, .auroraVivid)
+        XCTAssertNotEqual(state.slotColor(at: 0, wide: false), state.slotColor(at: 5, wide: false))
+
+        let mono = state.replacingAppearance(meterStyle: .dots, colorMode: .monochrome, showBaseline: true)
+        XCTAssertEqual(mono.resolvedMeterStyle, .dots)
+        XCTAssertEqual(mono.resolvedColorMode, .monochrome)
+        XCTAssertTrue(mono.resolvedShowBaseline)
+        XCTAssertEqual(mono.slotColor(at: 0, wide: false), mono.color)
+        XCTAssertEqual(mono.slotColor(at: 5, wide: false), mono.color)
+
+        let decoded = try JSONDecoder().decode(PrivacyActivityState.self, from: JSONEncoder().encode(mono))
+        XCTAssertEqual(decoded, mono)
     }
 
-    func testMissingSamplesRemainMissingAndOldOrUnknownStyleFallsBack() throws {
-        let state = PrivacyActivityState(readings: [], now: Date(), meterStyle: .referenceFive)
-        XCTAssertEqual(state.waveformHeights.prefix(5).compactMap { $0 }.count, 0)
-        XCTAssertNil(state.measuredAt)
-        XCTAssertTrue(state.isStale(at: Date()))
+    func testSixteenBuiltInCoversAndDeterministicRandomResolution() {
+        XCTAssertEqual(PrivacyCoverPreset.darkCases.count, 8)
+        XCTAssertEqual(PrivacyCoverPreset.vividCases.count, 8)
+        XCTAssertEqual(PrivacyCoverPreset.allCases.count, 16)
+        XCTAssertTrue(PrivacyCoverPreset.darkCases.allSatisfy(\.isDark))
+        XCTAssertTrue(PrivacyCoverPreset.vividCases.allSatisfy { !$0.isDark })
+
+        XCTAssertEqual(PrivacyCoverMode.resolvedPreset(mode: .preset, selected: .moonDark, seed: 99), .moonDark)
+        XCTAssertNil(PrivacyCoverMode.resolvedPreset(mode: .photo, selected: .moonDark, seed: 99))
+
+        let darkPick = PrivacyCoverMode.resolvedPreset(mode: .randomDark, selected: .vinylVivid, seed: 11)
+        XCTAssertNotNil(darkPick)
+        XCTAssertTrue(darkPick!.isDark)
+        XCTAssertEqual(darkPick, PrivacyCoverMode.resolvedPreset(mode: .randomDark, selected: .vinylVivid, seed: 11))
+
+        let allPick = PrivacyCoverMode.resolvedPreset(mode: .randomAll, selected: .vinylDark, seed: 13)
+        XCTAssertEqual(allPick, PrivacyCoverPreset.allCases[13])
+    }
+
+    func testLegacyOrUnknownStyleRawValuesFallBackToBars() throws {
+        let state = PrivacyActivityState(readings: [], now: Date(), meterStyle: .bars)
+        XCTAssertEqual(state.resolvedMeterStyle, .bars)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-        for style: String? in [nil, "unknown-future-style"] {
+        for style: String? in [nil, "history", "referenceFive", "unknown-future-style"] {
             json["meterStyle"] = style
             let decoded = try JSONDecoder().decode(PrivacyActivityState.self, from: JSONSerialization.data(withJSONObject: json))
-            XCTAssertEqual(decoded.waveformHeights, decoded.heights)
+            XCTAssertEqual(decoded.resolvedMeterStyle, .bars)
         }
     }
 }

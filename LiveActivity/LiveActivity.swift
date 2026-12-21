@@ -16,8 +16,8 @@ struct LiveActivity: Widget {
             let island = DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     if let privacy = context.state.privacy {
-                            PrivacyCoverView(data: privacy.cover, size: 24)
-                            .frame(width: 28, height: 28)
+                        PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 32)
+                            .frame(width: 34, height: 34)
                     } else {
                     LiveActivityExpandedLeadingView(
                         context: context,
@@ -27,8 +27,12 @@ struct LiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if let privacy = context.state.privacy {
-                            PrivacyWaveformView(state: privacy, stale: context.isStale || privacy.isStale(at: Date()))
-                            .frame(width: 28, height: 28)
+                        let isStale = context.isStale || privacy.isStale(at: Date())
+                        Circle()
+                            .fill(isStale ? Color.secondary.opacity(0.45) : privacy.color.swiftUIColor)
+                            .frame(width: 8, height: 8)
+                            .padding(.trailing, 4)
+                            .accessibilityHidden(true)
                     } else {
                     LiveActivityExpandedTrailingView(
                         context: context,
@@ -37,10 +41,17 @@ struct LiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.state.privacy == nil {
-                        LiveActivityExpandedBottomView(context: context)
+                    if let privacy = context.state.privacy {
+                        PrivacyWaveformView(
+                            state: privacy,
+                            stale: context.isStale || privacy.isStale(at: Date()),
+                            height: 38,
+                            presentation: .wide
+                        )
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 2)
                     } else {
-                        EmptyView()
+                        LiveActivityExpandedBottomView(context: context)
                     }
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -52,7 +63,7 @@ struct LiveActivity: Widget {
                 }
             } compactLeading: {
                 if let privacy = context.state.privacy {
-                    PrivacyCoverView(data: privacy.cover, size: 20)
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 20)
                         .frame(width: 22, height: 22)
                 } else {
                 LiveActivityCompactLeadingView(
@@ -63,7 +74,7 @@ struct LiveActivity: Widget {
             } compactTrailing: {
                 if let privacy = context.state.privacy {
                     PrivacyWaveformView(state: privacy, stale: context.isStale || privacy.isStale(at: Date()), presentation: .compact)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 22)
                 } else {
                 LiveActivityCompactTrailingView(
                     context: context,

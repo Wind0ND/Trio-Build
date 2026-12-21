@@ -1105,6 +1105,726 @@
           }
         }
       }
+    },
+    "Private activities show a cover and disguised waveform. Public alerts say Attention. Existing alert sounds and schedules still apply.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private activities show a cover and disguised waveform. Public alerts say Attention. Existing alert sounds and schedules still apply."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐式活动显示封面与伪装波形；公开警报显示“注意”。现有警报声音与排程保持不变。"
+          }
+        }
+      }
+    },
+    "Audio bars": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio bars"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频律动条"
+          }
+        }
+      }
+    },
+    "Fluid wave": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fluid wave"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流体波浪"
+          }
+        }
+      }
+    },
+    "Pulse dots": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulse dots"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微光点阵"
+          }
+        }
+      }
+    },
+    "Coloring mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloring mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "着色模式"
+          }
+        }
+      }
+    },
+    "7-color per reading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7-color per reading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐段 7 色"
+          }
+        }
+      }
+    },
+    "Monochrome fade": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monochrome fade"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单色渐隐"
+          }
+        }
+      }
+    },
+    "Quiet balanced": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet balanced"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静谧均衡（默认）"
+          }
+        }
+      }
+    },
+    "Clear 7-color": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear 7-color"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清晰七色"
+          }
+        }
+      }
+    },
+    "Soft pastel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soft pastel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔和粉彩"
+          }
+        }
+      }
+    },
+    "Muted film": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted film"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "胶片暗调"
+          }
+        }
+      }
+    },
+    "Show 5.0 reference line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show 5.0 reference line"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 5.0 基准参考"
+          }
+        }
+      }
+    },
+    "Default seven-band scale maps cooler hues to lower values and warmer hues to higher values. Heights focus on 2.5–11.5 mmol/L so subtle changes stay readable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default seven-band scale maps cooler hues to lower values and warmer hues to higher values. Heights focus on 2.5–11.5 mmol/L so subtle changes stay readable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认七段色系低冷高热（紫蓝青绿黄橙红）。高度聚焦在 2.5–11.5 mmol/L 区间，微幅变化也清晰可辨。"
+          }
+        }
+      }
+    },
+    "Cover mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面来源"
+          }
+        }
+      }
+    },
+    "Built-in cover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置封面"
+          }
+        }
+      }
+    },
+    "Random (dark matte)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Random (dark matte)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随机（仅暗调 8 款）"
+          }
+        }
+      }
+    },
+    "Random (all 16)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Random (all 16)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随机（全部 16 款）"
+          }
+        }
+      }
+    },
+    "Custom photo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom photo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册自选"
+          }
+        }
+      }
+    },
+    "Dark matte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark matte"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗调哑光（8 款）"
+          }
+        }
+      }
+    },
+    "Classic vivid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic vivid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明快经典（8 款）"
+          }
+        }
+      }
+    },
+    "Rotates automatically when the Live Activity is recreated.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotates automatically when the Live Activity is recreated."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次新建或续命实时活动时自动切换。"
+          }
+        }
+      }
+    },
+    "Shuffle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shuffle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一张"
+          }
+        }
+      }
+    },
+    "Use built-in cover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use built-in cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复内置封面"
+          }
+        }
+      }
+    },
+    "Matte vinyl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matte vinyl"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗黑胶"
+          }
+        }
+      }
+    },
+    "Dusk mist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dusk mist"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗暮雾"
+          }
+        }
+      }
+    },
+    "Dark aurora": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark aurora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极光暗雾"
+          }
+        }
+      }
+    },
+    "Deep tide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep tide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深海暗潮"
+          }
+        }
+      }
+    },
+    "Dark geo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark geo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗调几何"
+          }
+        }
+      }
+    },
+    "Matte tape": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matte tape"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "哑光磁带"
+          }
+        }
+      }
+    },
+    "Silver moon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silver moon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗银月相"
+          }
+        }
+      }
+    },
+    "Cold frost": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cold frost"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冷霜光带"
+          }
+        }
+      }
+    },
+    "Classic vinyl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic vinyl"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经典黑胶"
+          }
+        }
+      }
+    },
+    "Sunset glow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunset glow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暮色地平线"
+          }
+        }
+      }
+    },
+    "Nordic aurora": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nordic aurora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "北境极光"
+          }
+        }
+      }
+    },
+    "Moon ocean": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moon ocean"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深海月潮"
+          }
+        }
+      }
+    },
+    "Bauhaus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bauhaus"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极简几何"
+          }
+        }
+      }
+    },
+    "Lo-Fi tape": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo-Fi tape"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo-Fi 磁带"
+          }
+        }
+      }
+    },
+    "Night moon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Night moon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静谧月相"
+          }
+        }
+      }
+    },
+    "Frost sheen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frost sheen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冷冽霜雾"
+          }
+        }
+      }
+    },
+    "Band 6 upper limit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Band 6 upper limit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 6 档上限"
+          }
+        }
+      }
+    },
+    "Enter six increasing boundaries between 1 and 30, separated by at least 0.5 mmol/L.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter six increasing boundaries between 1 and 30, separated by at least 0.5 mmol/L."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入六个递增的分界值（1–30 mmol/L，相邻间距至少 0.5）。"
+          }
+        }
+      }
+    },
+    "Color ranges reset to 3 / 4 / 5 / 6 / 7 / 8.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color ranges reset to 3 / 4 / 5 / 6 / 7 / 8."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色段已重置为 3 / 4 / 5 / 6 / 7 / 8。"
+          }
+        }
+      }
+    },
+    "Reset to 3 / 4 / 5 / 6 / 7 / 8": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset to 3 / 4 / 5 / 6 / 7 / 8"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认 3 / 4 / 5 / 6 / 7 / 8"
+          }
+        }
+      }
+    },
+    "Display ranges are independent of alarm thresholds. Heights focus on 2.5–11.5 mmol/L. Missing readings leave a dim slot. After six minutes without a new reading, a muted paused state keeps the layout discreet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display ranges are independent of alarm thresholds. Heights focus on 2.5–11.5 mmol/L. Missing readings leave a dim slot. After six minutes without a new reading, a muted paused state keeps the layout discreet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示区间与警报阈值独立。高度聚焦在 2.5–11.5 mmol/L，缺读数留暗位；超过六分钟未更新时以低调暂停态呈现。"
+          }
+        }
+      }
+    },
+    "The viewing lock covers the app when you leave it. Data collection, automation and alarms run independently. A forgotten code can be reset after iPhone device-owner authentication.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The viewing lock covers the app when you leave it. Data collection, automation and alarms run independently. A forgotten code can be reset after iPhone device-owner authentication."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开应用时查看锁会遮蔽界面；数据采集、自动化与警报独立运行。忘记密码可通过机主身份验证重置。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
