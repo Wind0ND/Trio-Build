@@ -42,9 +42,9 @@ import OttaiKit
         return ((current.map { [$0] } ?? []) + existing).filter { seen.insert(id($0)).inserted }
     }
 
-    static let proactiveRecreationAge: TimeInterval = 2 * 3600
+    nonisolated static let proactiveRecreationAge: TimeInterval = 2 * 3600
 
-    static func needsProactiveRecreation(
+    nonisolated static func needsProactiveRecreation(
         startedAt: Date,
         now: Date = Date(),
         maxAge: TimeInterval = proactiveRecreationAge
