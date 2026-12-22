@@ -193,6 +193,7 @@ extension LiveActivityAttributes.ContentState {
         let now = Date()
         let horizon = now.addingTimeInterval(BaseGlucoseStorage.maxFutureClockSkew)
         let privateReadings = chart.filter { !$0.isManual && $0.glucose > 0 && $0.date <= horizon }
+        let privacyNow = max(now, min(horizon, privateReadings.map(\.date).max() ?? now))
         let coverMode = PrivacyCoverMode.stored()
         let resolvedCoverPreset = PrivacyCoverMode.resolvedPreset(
             mode: coverMode,
@@ -202,7 +203,7 @@ extension LiveActivityAttributes.ContentState {
         let resolvedCoverData: Data? = coverMode == .photo ? privateCover : nil
         let privateSnapshot = privateDisplay ? PrivacyActivityState(
             readings: privateReadings.map { PrivacyReading(mgDL: Double($0.glucose), date: $0.date) },
-            now: now, palette: .stored(), cover: resolvedCoverData,
+            now: privacyNow, palette: .stored(), cover: resolvedCoverData,
             recoveredAt: privateReadings.first?.date == bg.date ? privateRecoveredAt : nil,
             meterStyle: .stored(),
             colorMode: .stored(),

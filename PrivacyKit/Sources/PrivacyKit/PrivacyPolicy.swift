@@ -177,9 +177,8 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         self.showBaseline = showBaseline ? nil : false
         self.coverPreset = coverPreset.flatMap { $0 == .vinylDark ? nil : $0.rawValue }
         self.palettePreset = palette.preset == .quiet ? nil : palette.preset.rawValue
-        // A future (> +120 s skew) or invalid reading cannot become the color/freshness anchor.
-        let horizon = now.addingTimeInterval(120)
-        let valid = readings.filter { $0.mgDL.isFinite && $0.mgDL > 0 && $0.mgDL <= 1000 && $0.date <= horizon }
+        // A future or invalid reading cannot become the color/freshness anchor.
+        let valid = readings.filter { $0.mgDL.isFinite && $0.mgDL > 0 && $0.mgDL <= 1000 && $0.date <= now }
             .sorted { $0.date > $1.date }
         measuredAt = valid.first?.date
         // Only a validated current-grid receipt may extend presentation. Arbitrary old history is not freshened.
