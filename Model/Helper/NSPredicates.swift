@@ -27,9 +27,12 @@ extension Date {
         Calendar.current.date(byAdding: .minute, value: -30, to: Date())!
     }
 
+    /// Maximum tolerated forward clock skew (+120 s) shared across storage, alerts, and display predicates.
+    static let maxFutureGlucoseClockSkew: TimeInterval = 120
+
     /// Glucose dated after this is treated as corrupt. Aligned with `BaseGlucoseStorage.maxFutureClockSkew` (+120 s).
     static var glucoseFutureLimit: Date {
-        Date().addingTimeInterval(BaseGlucoseStorage.maxFutureClockSkew)
+        Date().addingTimeInterval(maxFutureGlucoseClockSkew)
     }
 
     static var twentyMinutesAgo: Date {

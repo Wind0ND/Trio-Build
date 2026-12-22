@@ -1,5 +1,6 @@
 import Foundation
 import LoopKit
+import MedtrumLifecycleKit
 
 enum StateSyncer {
     private static let logger = MedtrumLogger(category: "StateSyncer")

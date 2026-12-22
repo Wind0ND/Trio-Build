@@ -185,37 +185,29 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     private func playCriticalAudioFallbackIfNeeded(_ alert: Alert, presentationAlreadyScheduled: Bool = false) {
         guard alert.hiroOverridesFocus, let soundName = alert.sound?.filename else { return }
         Task { @MainActor in
-            var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-            func finishBackgroundLease() {
-                guard backgroundTaskID != .invalid else { return }
-                UIApplication.shared.endBackgroundTask(backgroundTaskID)
-                backgroundTaskID = .invalid
-            }
-            backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Critical Alert AlarmKit Handoff") {
-                MainActor.assumeIsolated { finishBackgroundLease() }
-            }
+            let backgroundLease = CriticalAlertBackgroundLease(name: "Critical Alert AlarmKit Handoff")
             guard self.isCurrentOccurrence(alert) else {
-                finishBackgroundLease()
+                backgroundLease.end()
                 return
             }
             // Provider-owned repeating plans retain their OS repeat/timer contract.
             if case .repeating = alert.trigger {
                 let accepted = self.alarmScheduler.scheduleAlarm(for: alert, onScheduled: {
-                    Task { @MainActor in finishBackgroundLease() }
+                    Task { @MainActor in backgroundLease.end() }
                 }, onScheduleFailure: { [weak self] in
-                    defer { Task { @MainActor in finishBackgroundLease() } }
+                    defer { Task { @MainActor in backgroundLease.end() } }
                     guard let self, self.isCurrentOccurrence(alert) else { return }
                     self.playAudioFallback(soundNamed: soundName, for: alert)
                 })
                 if !accepted {
                     self.playAudioFallback(soundNamed: soundName, for: alert)
-                    finishBackgroundLease()
+                    backgroundLease.end()
                 }
                 return
             }
             if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
                self.delayedAlarmOccurrences[alert.identifier] == occurrence {
-                finishBackgroundLease()
+                backgroundLease.end()
                 return
             }
             HiroAlarmHandoff.start(schedule: { success, failure in
@@ -226,7 +218,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 }
                 return accepted
             }, isCurrent: { self.isCurrentOccurrence(alert) }, confirmed: {
-                defer { finishBackgroundLease() }
+                defer { backgroundLease.end() }
                 let shouldClear = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
                 guard shouldClear else { return }
                 if let raw = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
@@ -234,7 +226,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 self.modalScheduler.unschedule(identifier: alert.identifier)
                 self.userNotificationScheduler.unschedule(identifier: alert.identifier)
             }, fallback: {
-                defer { finishBackgroundLease() }
+                defer { backgroundLease.end() }
                 let shouldFallback = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
                 guard shouldFallback else { return }
                 self.delayedAlarmOccurrences.removeValue(forKey: alert.identifier)

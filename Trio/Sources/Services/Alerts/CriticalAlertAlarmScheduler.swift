@@ -12,6 +12,23 @@ import UIKit
     import struct SwiftUI.Color // Color only; `import SwiftUI` makes `Alert` ambiguous with LoopKit.Alert
 #endif
 
+/// Main-actor background execution lease safe to capture across `@Sendable` expiration handlers and async `Task`s.
+@MainActor final class CriticalAlertBackgroundLease {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+
 /// Token-guarded registry for AlarmKit burst-stop timers so an expired earlier task never cancels or clears a replacement.
 @MainActor struct HiroBurstStopRegistry {
     private var entries: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
@@ -386,21 +403,11 @@ final class CriticalAlertAlarmScheduler {
 
             let identifier = alert.identifier
             let token = UUID()
-            var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-            backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Schedule AlarmKit Alarm") {
-                MainActor.assumeIsolated {
-                    guard backgroundTaskID != .invalid else { return }
-                    UIApplication.shared.endBackgroundTask(backgroundTaskID)
-                    backgroundTaskID = .invalid
-                }
-            }
+            let backgroundLease = CriticalAlertBackgroundLease(name: "Schedule AlarmKit Alarm")
             let operation = Task {
                 defer {
                     if pendingSchedules[id]?.token == token { pendingSchedules[id] = nil }
-                    if backgroundTaskID != .invalid {
-                        UIApplication.shared.endBackgroundTask(backgroundTaskID)
-                        backgroundTaskID = .invalid
-                    }
+                    backgroundLease.end()
                 }
                 await previous?.value
                 guard !Task.isCancelled else { return }
