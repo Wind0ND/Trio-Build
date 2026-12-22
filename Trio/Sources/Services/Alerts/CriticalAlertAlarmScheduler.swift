@@ -118,7 +118,7 @@ final class CriticalAlertAlarmScheduler {
                             HiroDataAlarm.observed(id)
                         }
                         if endedAlerting {
-                            NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
+                            Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                         }
                         self.notifySystemUpdateObservers()
                     }
@@ -230,7 +230,7 @@ final class CriticalAlertAlarmScheduler {
                 return false
             }
             try AlarmManager.shared.stop(id: id)
-            NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
+            Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
             return true
         #else
             return false
@@ -245,13 +245,13 @@ final class CriticalAlertAlarmScheduler {
                 guard let alarm = try AlarmManager.shared.alarms.first(where: { $0.id == id }) else { return true }
                 if alarm.state == .alerting {
                     try AlarmManager.shared.stop(id: id)
-                    NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
+                    Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                 } else {
                     do {
                         try AlarmManager.shared.cancel(id: id)
                     } catch {
                         try AlarmManager.shared.stop(id: id)
-                        NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
+                        Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                     }
                 }
                 scheduledAlarms.removeValue(forKey: id)

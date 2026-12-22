@@ -297,6 +297,28 @@ extension MedtrumPumpManager {
         historyRecoveryDiagnostic("user_bolus_override", index: 0)
     }
 
+    public var abnormalPumpStateSummary: [String] {
+        deliveryLock.withLock {
+            var items: [String] = []
+            if state.bolusDeliveryUncertain {
+                items.append(String(localized: "大剂量输注状态不确定", bundle: Bundle(for: Self.self)))
+            }
+            if state.awaitingBolusReply {
+                items.append(String(localized: "正在等待大剂量回执", bundle: Bundle(for: Self.self)))
+            }
+            if state.basalDeliveryUncertain {
+                items.append(String(localized: "基础率输注状态不确定", bundle: Bundle(for: Self.self)))
+            }
+            if state.awaitingBasalReply {
+                items.append(String(localized: "正在等待基础率回执", bundle: Bundle(for: Self.self)))
+            }
+            if state.shortTempBasal != nil || !state.unresolvedShortTempBasals.isEmpty {
+                items.append(String(localized: "存在未结算的短时临时基础率", bundle: Bundle(for: Self.self)))
+            }
+            return items
+        }
+    }
+
     public struct MedtrumEmergencyResetSummary: Equatable, Sendable {
         public let clearedBolusUncertainty: Bool
         public let clearedBasalUncertainty: Bool

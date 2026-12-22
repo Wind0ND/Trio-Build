@@ -192,27 +192,7 @@ extension MedtrumPumpManager: HiroPumpCapabilities {
         MedtrumBasalPulseHistory.shared.observe(rawState: rawState)
     }
 
-    var hiroAbnormalPumpStateSummary: [String] {
-        deliveryLock.withLock {
-            var items: [String] = []
-            if state.bolusDeliveryUncertain {
-                items.append(String(localized: "大剂量输注状态不确定"))
-            }
-            if state.awaitingBolusReply {
-                items.append(String(localized: "正在等待大剂量回执"))
-            }
-            if state.basalDeliveryUncertain {
-                items.append(String(localized: "基础率输注状态不确定"))
-            }
-            if state.awaitingBasalReply {
-                items.append(String(localized: "正在等待基础率回执"))
-            }
-            if state.shortTempBasal != nil || !state.unresolvedShortTempBasals.isEmpty {
-                items.append(String(localized: "存在未结算的短时临时基础率"))
-            }
-            return items
-        }
-    }
+    var hiroAbnormalPumpStateSummary: [String] { abnormalPumpStateSummary }
 
     func hiroEmergencyClearAbnormalStates() async throws -> String {
         let summary = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<MedtrumPumpManager.MedtrumEmergencyResetSummary, Error>) in

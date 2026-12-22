@@ -146,6 +146,9 @@ extension Notification.Name {
         // survive a relaunch even when registration never completes.
         DiagnosticEventStore.shared.startObserving()
         Icon_.recordBrandingRegistration()
+        DiagnosticEventStore.shared.record(feature: "app", stage: "launch", outcome: "started",
+            count: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0)
+        TrioLogger.install(AppLogStore.shared)
         let lifecycleDefaults = UserDefaults.standard
         let previousPhase = lifecycleDefaults.string(forKey: "hiro.lifecycle.lastPhase")
         if let previousPhase, previousPhase != "background" {
@@ -161,9 +164,6 @@ extension Notification.Name {
             warning(.lifecycle, "iOS memory warning received")
             DiagnosticEventStore.shared.record(feature: "app", stage: "memory", outcome: "warning")
         }
-        DiagnosticEventStore.shared.record(feature: "app", stage: "launch", outcome: "started",
-            count: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0)
-        TrioLogger.install(AppLogStore.shared)
         FileProtectionFixer.fixFlagFileProtectionForPropertyPersistentFlags() // TODO: ‼️ REMOVE ME BEFORE PUBLIC BETA / RELEASE
 
         let notificationCenter = Foundation.NotificationCenter.default
