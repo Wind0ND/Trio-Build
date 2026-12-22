@@ -80,7 +80,7 @@ extension MedtrumBasePacketProtocol {
             totalData = data.subdata(in: 0 ..< data.count - 1)
             dataSize = data[0]
             sequenceNumber = data[3]
-            if totalData.count > Int(dataSize) {
+            if dataSize > 0, totalData.count > Int(dataSize) {
                 failed = true
             }
 
@@ -101,7 +101,7 @@ extension MedtrumBasePacketProtocol {
 
         totalData.append(data[4 ..< data.count - 1])
         sequenceNumber &+= 1
-        if totalData.count > Int(dataSize) {
+        if dataSize > 0, totalData.count > Int(dataSize) {
             failed = true
         }
 
