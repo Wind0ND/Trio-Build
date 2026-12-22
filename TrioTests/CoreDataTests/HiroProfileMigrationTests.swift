@@ -37,8 +37,8 @@ import Testing
             }
             if oldModel.entitiesByName["TherapyProfileStored"] != nil {
                 let profile = NSEntityDescription.insertNewObject(forEntityName: "TherapyProfileStored", into: oldContext)
-                profile.setValue(id, forKey: "id")
                 profile.setValue("Upstream Default", forKey: "name")
+                profile.setValue(true, forKey: "isActive")
             }
             try oldContext.save()
             oldContext.reset()

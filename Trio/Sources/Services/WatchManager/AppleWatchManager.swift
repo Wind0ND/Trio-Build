@@ -1161,8 +1161,11 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         Task {
             let carbsDecimal = Decimal(amount)
             guard self.permitsWatchMeal(carbsDecimal, requestID: requestID) else { return }
-            var entry = self.carbsStorage.makeCarbEntry(carbs: carbsDecimal, date: date)
-            entry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+            let entry = self.carbsStorage.makeCarbEntry(
+                carbs: carbsDecimal,
+                date: date,
+                note: String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+            )
 
             do {
                 try await self.carbsStorage.storeCarbs([entry], areFetchedFromRemote: false)
@@ -1217,8 +1220,11 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     requestID: requestID
                 )
 
-                var entry = self.carbsStorage.makeCarbEntry(carbs: carbsAmount, date: date)
-                entry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+                let entry = self.carbsStorage.makeCarbEntry(
+                    carbs: carbsAmount,
+                    date: date,
+                    note: String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+                )
                 try await self.carbsStorage.storeCarbs([entry], areFetchedFromRemote: false)
                 debug(.treatments, "Saved \(carbsAmount) g carbs from watch")
 

@@ -31,6 +31,22 @@ extension CarbsStorage {
     func storeCarbs(_ carbs: [CarbsEntry], areFetchedFromRemote: Bool) async throws {
         try await storeCarbs(carbs, areFetchedFromRemote: areFetchedFromRemote, nightscoutSiteURL: nil)
     }
+
+    func makeCarbEntry(carbs: Decimal, date: Date, note: String?) -> CarbsEntry {
+        let base = makeCarbEntry(carbs: carbs, date: date)
+        return CarbsEntry(
+            id: base.id,
+            createdAt: base.createdAt,
+            actualDate: base.actualDate,
+            carbs: base.carbs,
+            fat: base.fat,
+            protein: base.protein,
+            note: note,
+            enteredBy: base.enteredBy,
+            isFPU: base.isFPU,
+            fpuID: base.fpuID
+        )
+    }
 }
 
 enum CarbsStorageError: Error, Equatable {
