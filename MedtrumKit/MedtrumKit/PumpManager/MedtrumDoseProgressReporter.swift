@@ -20,9 +20,10 @@ class MedtrumDoseProgressReporter: DoseProgressTimerEstimator {
     }
 
     override func timerParameters() -> (delay: TimeInterval, repeating: TimeInterval) {
-        let timeSinceStart = dose.startDate.timeIntervalSinceNow
+        let elapsed = max(0, Date().timeIntervalSince(dose.startDate))
         let timeBetweenPulses = TimeInterval.seconds(2)
-        let delayUntilNextPulse = timeBetweenPulses - timeSinceStart.remainder(dividingBy: timeBetweenPulses)
+        let remainder = elapsed.truncatingRemainder(dividingBy: timeBetweenPulses)
+        let delayUntilNextPulse = max(0.05, timeBetweenPulses - remainder)
 
         return (delay: delayUntilNextPulse, repeating: timeBetweenPulses)
     }

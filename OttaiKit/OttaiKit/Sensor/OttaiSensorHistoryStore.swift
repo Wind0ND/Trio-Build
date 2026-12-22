@@ -12,14 +12,26 @@ import Foundation
 /// migration can be exercised against temporary directories.
 struct OttaiSensorHistoryPaths {
     let root: URL
+    let legacyDocumentsRoot: URL?
+
+    init(root: URL, legacyDocumentsRoot: URL? = nil) {
+        self.root = root
+        self.legacyDocumentsRoot = legacyDocumentsRoot
+    }
 
     static var live: OttaiSensorHistoryPaths {
-        OttaiSensorHistoryPaths(root: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
+        OttaiSensorHistoryPaths(
+            root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
+            legacyDocumentsRoot: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        )
     }
 
     var directory: URL { root.appendingPathComponent("ottai", isDirectory: true) }
     var fileURL: URL { directory.appendingPathComponent("ottai_sensor_history.plist") }
-    var legacyDirectory: URL { root.appendingPathComponent("syai", isDirectory: true) }
+    var legacyDocumentsOttaiFileURL: URL? {
+        legacyDocumentsRoot?.appendingPathComponent("ottai/ottai_sensor_history.plist")
+    }
+    var legacyDirectory: URL { (legacyDocumentsRoot ?? root).appendingPathComponent("syai", isDirectory: true) }
     var legacyFileURL: URL { legacyDirectory.appendingPathComponent("syai_sensor_history.plist") }
 }
 
@@ -34,6 +46,7 @@ enum OttaiSensorHistoryStore {
     private static let logger = OttaiLogger(category: "SensorHistoryStore")
 
     static func load(paths: OttaiSensorHistoryPaths = .live) -> [OttaiSensorRecord] {
+        migrateExposedDocumentsHistoryIfNeeded(paths: paths)
         guard let data = try? Data(contentsOf: paths.fileURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
               let recordsRaw = plist as? [[String: Any]] else { return [] }
@@ -51,13 +64,60 @@ enum OttaiSensorHistoryStore {
                 logger.error("failed to create history directory: \(error.localizedDescription)")
             }
         }
+        applyDirectoryProtection(at: paths.directory)
         let recordsRaw = records.map(\.rawValue)
         do {
             let data = try PropertyListSerialization.data(fromPropertyList: recordsRaw, format: .binary, options: 0)
             try data.write(to: paths.fileURL, options: .atomic)
+            applyFileProtection(at: paths.fileURL)
+            if let oldExposed = paths.legacyDocumentsOttaiFileURL,
+               oldExposed.path != paths.fileURL.path,
+               fileManager.fileExists(atPath: oldExposed.path)
+            {
+                try? fileManager.removeItem(at: oldExposed)
+            }
         } catch {
             logger.error("failed to save sensor history (\(records.count) records): \(error.localizedDescription)")
         }
+    }
+
+    private static func migrateExposedDocumentsHistoryIfNeeded(paths: OttaiSensorHistoryPaths) {
+        guard let oldExposed = paths.legacyDocumentsOttaiFileURL,
+              oldExposed.path != paths.fileURL.path,
+              !fileManager.fileExists(atPath: paths.fileURL.path),
+              fileManager.fileExists(atPath: oldExposed.path)
+        else { return }
+        do {
+            try fileManager.createDirectory(at: paths.directory, withIntermediateDirectories: true)
+            applyDirectoryProtection(at: paths.directory)
+            try fileManager.copyItem(at: oldExposed, to: paths.fileURL)
+            applyFileProtection(at: paths.fileURL)
+            try? fileManager.removeItem(at: oldExposed)
+        } catch {
+            logger.warning("could not migrate Documents sensor history to Application Support: \(error.localizedDescription)")
+        }
+    }
+
+    private static func applyDirectoryProtection(at directory: URL) {
+        var dir = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        try? fileManager.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: directory.path
+        )
+    }
+
+    private static func applyFileProtection(at file: URL) {
+        var target = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+        try? fileManager.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: file.path
+        )
     }
 
     /// Build 19 wrote Ottai history into SyaiKit's shared `Documents/syai/`

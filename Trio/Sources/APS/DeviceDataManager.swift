@@ -107,6 +107,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
                 pumpManager.pumpManagerDelegate = self
                 if let medtrum = pumpManager as? MedtrumPumpManager {
                     MedtrumBasalPulseHistory.shared.observe(rawState: medtrum.rawState)
+                    medtrum.setHostRequiresAlarmAttachment(true)
                     medtrum.isCurrentBasalPulsePump = { [weak self, weak medtrum] in
                         guard let self, let medtrum else { return false }
                         return self.pumpManager === medtrum

@@ -9,9 +9,26 @@ final class KeepAliveAudio: @unchecked Sendable {
     private var sessionActive = false
     private var _isRunning = false
     private var _engineIdentifier: ObjectIdentifier
+    private var configObserver: NSObjectProtocol?
 
     init() {
         _engineIdentifier = ObjectIdentifier(engine)
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: nil,
+            queue: nil
+        ) { [weak self] note in
+            guard let self, let changed = note.object as? AVAudioEngine else { return }
+            if ObjectIdentifier(changed) == self.engineIdentifier {
+                self.setRunning(false)
+            }
+        }
+    }
+
+    deinit {
+        if let configObserver {
+            NotificationCenter.default.removeObserver(configObserver)
+        }
     }
 
     var isRunning: Bool {
@@ -67,6 +84,9 @@ final class KeepAliveAudio: @unchecked Sendable {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            if !session.isOtherAudioPlaying {
+                try? session.setPreferredIOBufferDuration(0.093)
+            }
             try session.setActive(true)
             sessionActive = true
             let hardwareRate = session.sampleRate

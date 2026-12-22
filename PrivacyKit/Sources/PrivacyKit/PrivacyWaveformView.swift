@@ -228,12 +228,14 @@ public struct PrivacyWaveformView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: max(12, effectiveHeight - 12))
+                    .clipped()
 
                     Canvas { context, size in
                         drawProgressTrack(in: &context, size: size, isStale: isStale)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 8)
+                    .clipped()
                 }
             } else {
                 Canvas { context, size in
@@ -247,6 +249,7 @@ public struct PrivacyWaveformView: View {
                     }
                 }
                 .frame(maxWidth: presentation.preferredWidth, maxHeight: effectiveHeight)
+                .clipped()
             }
         }
         .frame(maxWidth: isWide ? .infinity : presentation.preferredWidth, maxHeight: effectiveHeight)
@@ -332,7 +335,7 @@ public struct PrivacyWaveformView: View {
         let fillRect = CGRect(x: 0, y: midY - trackH / 2, width: max(2, px), height: trackH)
 
         if !isStale && state.resolvedColorMode == .perPoint {
-            let gradientColors = PrivacyPalettePreset.stored().colors.map(\.swiftUIColor)
+            let gradientColors = state.resolvedPalettePreset.colors.map(\.swiftUIColor)
             context.fill(Path(roundedRect: fillRect, cornerRadius: 1), with: .linearGradient(
                 Gradient(colors: gradientColors),
                 startPoint: CGPoint(x: 0, y: midY),

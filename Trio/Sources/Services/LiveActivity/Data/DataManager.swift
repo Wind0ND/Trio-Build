@@ -11,7 +11,12 @@ extension LiveActivityManager {
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: GlucoseStored.self,
             onContext: context,
-            predicate: glucoseStorage.activeReadings(matching: NSPredicate.predicateForSixHoursAgo),
+            predicate: glucoseStorage.activeReadings(
+                matching: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    .predicateForSixHoursAgo,
+                    .validDisplayGlucose
+                ])
+            ),
             key: "date",
             ascending: false
         )
@@ -45,7 +50,7 @@ extension LiveActivityManager {
         let tddResults = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: TDDStored.self,
             onContext: context,
-            predicate: NSPredicate.predicateFor30MinAgo,
+            predicate: .forTDD(.predicateFor30MinAgo, simulated: glucoseStorage.mockPumpConnected == true),
             key: "date",
             ascending: false,
             fetchLimit: 1,
@@ -108,16 +113,20 @@ extension LiveActivityManager {
     }
 
     func fetchAndMapTempTarget() async throws -> TempTargetData? {
-        try await fetchAndMapLatest(
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            .predicateForOneDayAgo,
+            NSPredicate(format: "isPreset == %@ OR isPreset == nil", false as NSNumber)
+        ])
+        return try await fetchAndMapLatest(
             ofType: TempTargetStored.self,
-            predicate: .predicateForOneDayAgo,
+            predicate: predicate,
             key: "date",
             propertiesToFetch: ["enabled", "name", "target", "date", "duration"]
         ) { row in
             TempTargetData(
                 isActive: row["enabled"] as? Bool ?? false,
                 tempTargetName: row["name"] as? String ?? "Temp Target",
-                date: row["date"] as? Date ?? Date(),
+                date: row["date"] as? Date ?? .distantPast,
                 duration: row["duration"] as? Decimal ?? 0,
                 target: row["target"] as? Decimal ?? 0
             )
@@ -125,16 +134,25 @@ extension LiveActivityManager {
     }
 
     func fetchAndMapOverride() async throws -> OverrideData? {
-        try await fetchAndMapLatest(
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(
+                format: "date >= %@ OR (indefinite == %@ AND enabled == %@)",
+                Date.oneDayAgo as NSDate,
+                true as NSNumber,
+                true as NSNumber
+            ),
+            NSPredicate(format: "isPreset == %@ OR isPreset == nil", false as NSNumber)
+        ])
+        return try await fetchAndMapLatest(
             ofType: OverrideStored.self,
-            predicate: .predicateForOneDayAgo,
+            predicate: predicate,
             key: "date",
             propertiesToFetch: ["enabled", "name", "target", "date", "duration"]
         ) { row in
             OverrideData(
                 isActive: row["enabled"] as? Bool ?? false,
                 overrideName: row["name"] as? String ?? "Override",
-                date: row["date"] as? Date ?? Date(),
+                date: row["date"] as? Date ?? .distantPast,
                 duration: row["duration"] as? Decimal ?? 0,
                 target: row["target"] as? Decimal ?? 0
             )

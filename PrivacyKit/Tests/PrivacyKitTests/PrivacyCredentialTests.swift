@@ -71,5 +71,34 @@ final class PrivacyCredentialTests: XCTestCase {
         XCTAssertEqual(attempts.failures, 5)
         for _ in 0 ..< 200 { attempts.failed(at: now) }
         XCTAssertLessThanOrEqual(attempts.retryAfter.timeIntervalSince(now), 900)
+
+        // Far-future stored retryAfter (from forward clock skew) is clamped to 900s, while monotonic lockout resists wall-clock rollback.
+        let farFuture = now.addingTimeInterval(86_400 * 365)
+        XCTAssertEqual(
+            PrivacyVault.effectiveRetryAfter(storedRetryAfter: farFuture, monotonicRemaining: 0, now: now),
+            now.addingTimeInterval(900)
+        )
+        XCTAssertEqual(
+            PrivacyVault.effectiveRetryAfter(storedRetryAfter: .distantPast, monotonicRemaining: 45, now: now),
+            now.addingTimeInterval(45)
+        )
+    }
+
+    func testVersion1Legacy20kAndVersion2Upgraded100kCredentialsBothVerify() throws {
+        let v2 = try PrivacyCredential(method: .pin, secret: "0123")
+        XCTAssertEqual(v2.version, 2)
+        XCTAssertEqual(v2.iterations, 100_000)
+        XCTAssertTrue(v2.accepts("0123"))
+
+        let legacyJSON: [String: Any] = [
+            "version": 1,
+            "method": "pin",
+            "salt": Data(repeating: 7, count: 24).base64EncodedString(),
+            "digest": try XCTUnwrap(PrivacyCredential.derive(secret: "9876", salt: Data(repeating: 7, count: 24), iterations: 20_000)).base64EncodedString()
+        ]
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyJSON)
+        let v1 = try JSONDecoder().decode(PrivacyCredential.self, from: legacyData)
+        XCTAssertTrue(v1.accepts("9876"))
+        XCTAssertFalse(v1.accepts("0123"))
     }
 }

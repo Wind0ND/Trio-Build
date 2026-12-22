@@ -26,6 +26,7 @@ enum OSLogCapture {
         "LibreLoopCGMManager": ["org.loopkit.LibreLoop"],
         "OttaiCGMManager": ["org.loopkit.OttaiKit"],
         "SyaiCGMManager": ["org.loopkit.SyaiKit"],
+        "SiBionicsCGMManager": ["HiroSibionicsKit"],
         "DexShareClient": ["com.loopkit.ShareClient"]
     ]
 

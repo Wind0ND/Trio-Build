@@ -42,6 +42,10 @@ import WatchKit
     @Test("Bolus limits have correct default values") func testBolusLimits() throws {
         #expect(watchState.maxBolus == Decimal(10))
         #expect(watchState.bolusIncrement == Decimal(0.05))
+        #expect(WatchBolusSteps.crownStep(for: Decimal(string: "0.01")!) == Decimal(string: "0.05")!)
+        #expect(WatchBolusSteps.crownStep(for: Decimal(string: "0.025")!) == Decimal(string: "0.05")!)
+        #expect(WatchBolusSteps.crownStep(for: Decimal(string: "0.02")!) == Decimal(string: "0.06")!)
+        #expect(WatchBolusSteps.valid(WatchBolusSteps.crownStep(for: Decimal(string: "0.02")!), step: Decimal(string: "0.02")!, limit: Decimal(10)))
     }
 
     @Test("Carb limits have correct default values") func testCarbLimits() throws {

@@ -43,9 +43,14 @@ extension LiveActivityAttributes.ContentState {
         // A public chart no longer carries manual provenance. Wait for an accepted CGM snapshot.
         let readings: [PrivacyReading] = []
         let snapshot = previous?.privacy?
-            .replacingCover(cover)
+            .replacingCover(resolvedCover)
             .replacingCoverPreset(resolvedPreset)
-            .replacingAppearance(meterStyle: .stored(), colorMode: .stored(), showBaseline: PrivacyPreference.showBaseline)
+            .replacingAppearance(
+                meterStyle: .stored(),
+                colorMode: .stored(),
+                showBaseline: PrivacyPreference.showBaseline,
+                palettePreset: .stored()
+            )
             ?? PrivacyActivityState(
                 readings: readings, now: Date(), palette: .stored(),
                 cover: resolvedCover,
@@ -186,7 +191,8 @@ extension LiveActivityAttributes.ContentState {
         privateCoverSeed: Int = UserDefaults.standard.integer(forKey: PrivacyPreference.coverSeedKey)
     ) {
         let now = Date()
-        let privateReadings = chart.filter { !$0.isManual && $0.glucose > 0 && $0.date <= now }
+        let horizon = now.addingTimeInterval(BaseGlucoseStorage.maxFutureClockSkew)
+        let privateReadings = chart.filter { !$0.isManual && $0.glucose > 0 && $0.date <= horizon }
         let coverMode = PrivacyCoverMode.stored()
         let resolvedCoverPreset = PrivacyCoverMode.resolvedPreset(
             mode: coverMode,
@@ -242,12 +248,12 @@ extension LiveActivityAttributes.ContentState {
             tdd: privateDisplay ? 0 : (determination?.tdd ?? 0 as Decimal),
             isOverrideActive: privateDisplay ? false : (override?.isActive ?? false),
             overrideName: privateDisplay ? "" : (override?.overrideName ?? "Override"),
-            overrideDate: override?.date ?? .distantPast,
+            overrideDate: privateDisplay ? .distantPast : (override?.date ?? .distantPast),
             overrideDuration: privateDisplay ? 0 : (override?.duration ?? 0),
             overrideTarget: privateDisplay ? 0 : (override?.target ?? 0),
             isTempTargetActive: privateDisplay ? false : (tempTarget?.isActive ?? false),
             tempTargetName: privateDisplay ? "" : (tempTarget?.tempTargetName ?? "Temp Target"),
-            tempTargetDate: tempTarget?.date ?? .distantPast,
+            tempTargetDate: privateDisplay ? .distantPast : (tempTarget?.date ?? .distantPast),
             tempTargetDuration: privateDisplay ? 0 : (tempTarget?.duration ?? 0),
             tempTargetTarget: privateDisplay ? 0 : (tempTarget?.target ?? 0),
             widgetItems: widgetItems ?? [], // set empty array here to silence compiler; this can never be nil

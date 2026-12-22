@@ -1140,7 +1140,10 @@ final class BaseAPSManager: APSManager, Injectable {
     )
 
     func cancelBolus(_ callback: ((Bool, String) -> Void)?) async {
-        guard let pump = pumpManager, pump.status.pumpStatus.bolusing else { return }
+        guard let pump = pumpManager, pump.status.pumpStatus.bolusing else {
+            callback?(false, String(localized: "No bolus is currently in progress."))
+            return
+        }
         debug(.bolus, "Cancelling bolus")
         do {
             _ = try await pump.cancelBolus()

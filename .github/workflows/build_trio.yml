@@ -436,7 +436,7 @@ jobs:
 
       # Upload to TestFlight
       - name: Require passing App tests for the archived source
-        if: inputs.required_test_run != '' || inputs.tested_source_sha != ''
+        if: inputs.upload_to_testflight || inputs.required_test_run != '' || inputs.tested_source_sha != ''
         timeout-minutes: 30
         shell: bash
         env:

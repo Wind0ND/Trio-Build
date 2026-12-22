@@ -62,6 +62,7 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
         }
 
         ioQueue.sync {
+            if stateLock.withLock({ loaded }) { return }
             let opened: HiroSQLiteDatabase
             do {
                 opened = try ensureDatabaseLocked()
@@ -139,11 +140,11 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
         let shouldEnqueue: Bool = stateLock.withLock { () -> Bool in
             guard loaded else {
                 pendingMutations.append { journal in
-                    journal.upsertUnchecked(entry)
+                    journal.upsertPreservingLifecycle(entry)
                 }
                 return false
             }
-            journal.upsertUnchecked(entry)
+            journal.upsertPreservingLifecycle(entry)
             return true
         }
 
@@ -168,17 +169,38 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
     public func pruneSync(now: Date = Date()) {
         let retention = self.retention
         let cutoff = now.addingTimeInterval(-retention).timeIntervalSince1970
-        let shouldDeleteFromDB: Bool = stateLock.withLock { () -> Bool in
-            guard loaded else { return false }
+        let pruneOutcome: (loaded: Bool, deletedIDs: [UUID]) = stateLock.withLock {
+            guard loaded else { return (false, []) }
+            let beforeIDs = Set(journal.entries.map(\.id))
             journal.prune(now: now, retention: retention)
-            return true
+            let afterIDs = Set(journal.entries.map(\.id))
+            return (true, Array(beforeIDs.subtracting(afterIDs)))
         }
-        guard shouldDeleteFromDB else { return }
+        guard pruneOutcome.loaded else { return }
         ioQueue.sync {
             guard let database else { return }
-            _ = try? database.withStatement("DELETE FROM alert_journal WHERE COALESCE(triggered_at, scheduled_for, issued_at) < ?1;") { stmt in
+            if !pruneOutcome.deletedIDs.isEmpty {
+                try? Self.persistDeltaLocked(upserts: [], deletions: pruneOutcome.deletedIDs, into: database)
+            }
+            _ = try? database.withStatement("""
+                DELETE FROM alert_journal
+                WHERE COALESCE(
+                    triggered_at,
+                    CASE
+                        WHEN acknowledged_at IS NOT NULL OR cancelled_at IS NOT NULL OR resolved_at IS NOT NULL
+                        THEN MIN(
+                            COALESCE(acknowledged_at, 9e18),
+                            COALESCE(cancelled_at, 9e18),
+                            COALESCE(resolved_at, 9e18)
+                        )
+                        ELSE NULL
+                    END,
+                    scheduled_for,
+                    issued_at
+                ) < ?1;
+            """) { stmt in
                 sqlite3_bind_double(stmt, 1, cutoff)
-                _ = sqlite3_step(stmt)
+                try database.stepDone(stmt)
             }
         }
     }
@@ -318,7 +340,7 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
                         HiroSQLiteDatabase.bindDouble(stmt, index: 11, value: entry.acknowledgedAt?.timeIntervalSince1970)
                         HiroSQLiteDatabase.bindDouble(stmt, index: 12, value: entry.cancelledAt?.timeIntervalSince1970)
                         HiroSQLiteDatabase.bindDouble(stmt, index: 13, value: entry.resolvedAt?.timeIntervalSince1970)
-                        _ = sqlite3_step(stmt)
+                        try database.stepDone(stmt)
                     }
                 }
             }
@@ -328,7 +350,7 @@ public final class HiroAlertJournalSQLiteStore: @unchecked Sendable {
                         sqlite3_reset(stmt)
                         sqlite3_clear_bindings(stmt)
                         HiroSQLiteDatabase.bindText(stmt, index: 1, value: id.uuidString)
-                        _ = sqlite3_step(stmt)
+                        try database.stepDone(stmt)
                     }
                 }
             }

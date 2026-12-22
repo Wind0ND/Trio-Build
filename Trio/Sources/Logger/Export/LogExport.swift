@@ -390,6 +390,7 @@ final class LogExport: Injectable {
             values.addTrioIdentifiers()
         }
         values.add(tidepool: tidepoolManager?.getTidepoolServiceUI() as? TidepoolService)
+        values.addPersistedCGMCredentials()
         let (pump, cgm) = currentManagers()
         for manager in [pump, cgm].compactMap({ $0 }) {
             values.add(manager)

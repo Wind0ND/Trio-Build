@@ -9,6 +9,16 @@ public enum HiroSQLiteError: Error, LocalizedError {
     case stepFailed(code: Int32, message: String)
     case corruptDatabase
 
+    public var isDatabaseCorruption: Bool {
+        switch self {
+        case .corruptDatabase:
+            return true
+        case let .openFailed(code, _), let .prepareFailed(code, _), let .stepFailed(code, _):
+            let base = code & 0xFF
+            return base == SQLITE_CORRUPT || base == SQLITE_NOTADB
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case let .openFailed(code, message):
@@ -33,11 +43,14 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
         self.url = url
         do {
             try openAndConfigure()
-        } catch {
-            guard let url else { throw error }
+        } catch let sqlError as HiroSQLiteError where sqlError.isDatabaseCorruption {
+            guard let url else { throw sqlError }
             close()
             Self.moveCorruptAside(url: url)
             try openAndConfigure()
+        } catch {
+            close()
+            throw error
         }
     }
 
@@ -49,8 +62,15 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
         let path: String
         let isNewFile: Bool
         if let url {
-            let folder = url.deletingLastPathComponent()
+            var folder = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var folderValues = URLResourceValues()
+            folderValues.isExcludedFromBackup = true
+            try? folder.setResourceValues(folderValues)
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: folder.path
+            )
             isNewFile = !FileManager.default.fileExists(atPath: url.path)
             path = url.path
         } else {
@@ -75,6 +95,17 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
         }
 
         try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;")
+        if let url {
+            for suffix in ["", "-wal", "-shm"] {
+                let candidatePath = url.path + suffix
+                if FileManager.default.fileExists(atPath: candidatePath) {
+                    try? FileManager.default.setAttributes(
+                        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                        ofItemAtPath: candidatePath
+                    )
+                }
+            }
+        }
         let checkResult: String? = try withStatement("PRAGMA quick_check;") { stmt in
             guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
             return Self.columnText(stmt, index: 0)
@@ -93,11 +124,27 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
 
     private static func moveCorruptAside(url: URL) {
         let stamp = Int(Date().timeIntervalSince1970)
+        let uniqueSuffix = ".corrupt-\(stamp)-\(UUID().uuidString.prefix(8))"
         for suffix in ["", "-wal", "-shm"] {
             let source = URL(fileURLWithPath: url.path + suffix)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
-            let destination = URL(fileURLWithPath: source.path + ".corrupt-\(stamp)")
+            var destination = URL(fileURLWithPath: source.path + uniqueSuffix)
             try? FileManager.default.moveItem(at: source, to: destination)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? destination.setResourceValues(values)
+        }
+        let folder = url.deletingLastPathComponent()
+        let prefix = url.lastPathComponent
+        if let siblings = try? FileManager.default.contentsOfDirectory(atPath: folder.path) {
+            let corruptFiles = siblings
+                .filter { $0.hasPrefix(prefix) && $0.contains(".corrupt-") }
+                .sorted()
+            if corruptFiles.count > 6 {
+                for stale in corruptFiles.dropLast(6) {
+                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(stale))
+                }
+            }
         }
     }
 
@@ -127,12 +174,19 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
         return try body(stmt)
     }
 
+    public func stepDone(_ stmt: OpaquePointer) throws {
+        let rc = sqlite3_step(stmt)
+        guard rc == SQLITE_DONE || rc == SQLITE_ROW else {
+            throw HiroSQLiteError.stepFailed(code: rc, message: lastErrorMessage())
+        }
+    }
+
     public func transaction<T>(_ body: () throws -> T) throws -> T {
         if savepointDepth > 0 {
             let depth = savepointDepth
             let name = "hiro_sp_\(depth)"
-            savepointDepth += 1
             try execute("SAVEPOINT \(name);")
+            savepointDepth += 1
             do {
                 let value = try body()
                 try execute("RELEASE SAVEPOINT \(name);")
@@ -144,8 +198,8 @@ public final class HiroSQLiteDatabase: @unchecked Sendable {
                 throw error
             }
         }
-        savepointDepth = 1
         try execute("BEGIN IMMEDIATE;")
+        savepointDepth = 1
         do {
             let value = try body()
             try execute("COMMIT;")

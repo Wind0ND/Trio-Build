@@ -388,7 +388,7 @@ extension Home {
         @ObservationIgnored private(set) lazy var tddController: NSFetchedResultsController<TDDStored> = {
             let request = NSFetchRequest<TDDStored>(entityName: "TDDStored")
             request.sortDescriptors = [NSSortDescriptor(keyPath: \TDDStored.date, ascending: false)]
-            request.predicate = NSPredicate.predicateForOneDayAgo
+            request.predicate = .forTDD(.predicateForOneDayAgo, simulated: glucoseStorage.mockPumpConnected == true)
             request.fetchLimit = 1
             let controller = NSFetchedResultsController(
                 fetchRequest: request,
@@ -433,6 +433,9 @@ extension Home {
                 self.updateTempTargetRunsFromController()
             }
             reanchor(batteryController, with: NSPredicate.predicateFor30MinAgo) { self.updateBatteryFromController() }
+            reanchor(tddController, with: .forTDD(.predicateForOneDayAgo, simulated: glucoseStorage.mockPumpConnected == true)) {
+                self.updateTDDFromController()
+            }
         }
 
         @MainActor private func reanchor<T: NSFetchRequestResult>(

@@ -21,7 +21,9 @@ public final class SibionicsStockPipeline {
 
     private static let mgdlPerMmol: Float = 18.0
     private static let snapshotMagic: Int32 = 0x5342_5031  // "SBP1"
-    private static let snapshotVersion: Int32 = 1
+    private static let legacySnapshotVersion: Int32 = 1
+    private static let snapshotVersion: Int32 = 2
+    private static let crcLength = 4
     private static let minCandidateMmol: Float = 1
     private static let maxCandidateMmol: Float = 50
     private static let maxDeltaMmol: Float = 40
@@ -171,17 +173,32 @@ public final class SibionicsStockPipeline {
         let coreState = core.snapshot()
         output.writeInt(coreState.count)
         output.write(coreState)
+        let payload = bytes.toByteArray().bytes
+        let checksum = Self.crc32(payload)
+        output.writeInt(Int32(bitPattern: checksum))
         return Data(bytes.toByteArray().bytes)
     }
 
     /// Restores a snapshot without touching current state when it is foreign,
-    /// truncated, or belongs to another sensor or algorithm family.
+    /// truncated, corrupted, or belongs to another sensor or algorithm family.
     public func restore(_ data: Data) -> Bool {
-        let buffer = ByteBuffer(Array(data))
+        let rawBytes = Array(data)
+        let buffer = ByteBuffer(rawBytes)
         let input = DataInputStream(ByteArrayInputStream(buffer))
 
         guard input.readInt() == Self.snapshotMagic else { return false }
-        guard input.readInt() == Self.snapshotVersion else { return false }
+        let version = input.readInt()
+        guard version == Self.snapshotVersion || version == Self.legacySnapshotVersion else { return false }
+        if version == Self.snapshotVersion {
+            guard rawBytes.count > Self.crcLength else { return false }
+            let payloadCount = rawBytes.count - Self.crcLength
+            let expectedCRC = Self.crc32(rawBytes[0 ..< payloadCount])
+            let storedCRC = (UInt32(rawBytes[payloadCount]) << 24)
+                | (UInt32(rawBytes[payloadCount + 1]) << 16)
+                | (UInt32(rawBytes[payloadCount + 2]) << 8)
+                | UInt32(rawBytes[payloadCount + 3])
+            guard expectedCRC == storedCRC else { return false }
+        }
         guard input.readInt() == Self.familyCode(for: family) else { return false }
 
         let savedDelta = input.readFloat()
@@ -199,6 +216,9 @@ public final class SibionicsStockPipeline {
         guard coreLength > 0, coreLength <= Self.maxCoreSnapshotBytes else { return false }
         let coreState = ByteBuffer(count: coreLength)
         input.readFully(coreState)
+        if version == Self.snapshotVersion {
+            _ = input.readInt() // consume verified CRC-32 trailer
+        }
         guard input.available() == 0 else { return false }
 
         let restoredCore = Self.makeCore(variant: family, sensitivity: sensitivity)
@@ -209,6 +229,22 @@ public final class SibionicsStockPipeline {
         latestObservation = nil
         displayHistory.removeAll()
         return true
+    }
+
+    private static func crc32<Bytes: Sequence>(_ bytes: Bytes) -> UInt32 where Bytes.Element == UInt8 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in bytes {
+            crc = crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+
+    private static let crcTable: [UInt32] = (0 ..< 256).map { value in
+        var crc = UInt32(value)
+        for _ in 0 ..< 8 {
+            crc = (crc & 1) != 0 ? 0xEDB8_8320 ^ (crc >> 1) : crc >> 1
+        }
+        return crc
     }
 
     /// The Kotlin driver only accepts a refresh candidate inside this range;

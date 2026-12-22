@@ -76,8 +76,16 @@ struct HiroAlarmControlsSettingsView: View {
 
     private var rapidSummary: String {
         var parts: [String] = []
-        if riseEnabled { parts.append(String(format: String(localized: "Rise ≥ %.2f"), riseRate)) }
-        if fallEnabled { parts.append(String(format: String(localized: "Fall ≥ %.2f"), fallRate)) }
+        let isMmolL = units == .mmolL
+        let unitLabel = isMmolL ? String(localized: "mmol/L/min") : String(localized: "mg/dL/min")
+        if riseEnabled {
+            let formatted = String(format: isMmolL ? "%.2f" : "%.1f", isMmolL ? riseRate : riseRate * 18.0)
+            parts.append(String(format: String(localized: "Rise ≥ %@"), "\(formatted) \(unitLabel)"))
+        }
+        if fallEnabled {
+            let formatted = String(format: isMmolL ? "%.2f" : "%.1f", isMmolL ? fallRate : fallRate * 18.0)
+            parts.append(String(format: String(localized: "Fall ≥ %@"), "\(formatted) \(unitLabel)"))
+        }
         return parts.isEmpty ? String(localized: "Off") : parts.joined(separator: " · ")
     }
 
@@ -202,7 +210,7 @@ private enum HiroAlarmSummary {
 
     static func ringAndFocus(family: HiroAlarmControls.Family, defaults: UserDefaults = .standard) -> String {
         let mode = HiroAlarmControls.RingMode(rawValue: defaults.integer(forKey: HiroAlarmControls.key(family, "ringMode"))) ?? .inherit
-        let seconds = defaults.double(forKey: HiroAlarmControls.key(family, "seconds"))
+        let seconds = defaults.object(forKey: HiroAlarmControls.key(family, "seconds")) as? Double ?? HiroAlarmControls.defaultRingDuration
         if mode == .off {
             return String(localized: "Mute ringing only")
         }
@@ -351,7 +359,7 @@ private struct HiroRapidGlucoseHubView: View {
                 }
             }
 
-            HiroGlucoseRateSettingsSection(rising: true)
+            HiroGlucoseRateSettingsSection(rising: true, units: units)
             Section {
                 HiroRingPresetControls(family: .rapidRise)
                 HiroDirectFocusPicker(family: .rapidRise)
@@ -359,7 +367,7 @@ private struct HiroRapidGlucoseHubView: View {
                 Text("Rising alert sound & Focus")
             }
 
-            HiroGlucoseRateSettingsSection(rising: false)
+            HiroGlucoseRateSettingsSection(rising: false, units: units)
             Section {
                 HiroRingPresetControls(family: .rapidFall)
                 HiroDirectFocusPicker(family: .rapidFall)

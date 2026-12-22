@@ -335,8 +335,15 @@ final class CriticalAlertAlarmScheduler {
         guard #available(iOS 26, *), isAuthorizedAndAvailable else { return false }
         #if canImport(AlarmKit)
             let id = Self.alarmID(for: alert.identifier)
-            let resolvedTitle = TrioPrivacyAlert.content(alert.backgroundContent, for: alert)?.title ?? alert.backgroundContent.title
-            let fireDate = deadline ?? Date().addingTimeInterval(Self.immediateFireDelay)
+            let privacyContent = TrioPrivacyAlert.content(alert.backgroundContent, for: alert)
+            let baseTitle = privacyContent?.title ?? alert.backgroundContent.title
+            let resolvedTitle: String = {
+                guard privacyContent == nil else { return baseTitle }
+                let trimmedBody = alert.backgroundContent.body.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedBody.isEmpty, !baseTitle.contains(trimmedBody) else { return baseTitle }
+                return "\(baseTitle) · \(trimmedBody)"
+            }()
+            let candidateFireDate = deadline ?? Date().addingTimeInterval(Self.immediateFireDelay)
             let occurrenceString = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String
             let occurrenceUUID = occurrenceString.flatMap(UUID.init(uuidString:))
             if let existing = scheduledAlarms[id],
@@ -345,7 +352,7 @@ final class CriticalAlertAlarmScheduler {
                HiroAlarmReschedulePolicy.shouldReuseScheduledLoopAlarm(
                    identifier: alert.identifier,
                    existingFireDate: existing.fireDate,
-                   newFireDate: fireDate,
+                   newFireDate: candidateFireDate,
                    now: Date()
                ),
                scheduledAlarmIDs()?.contains(id) == true
@@ -376,21 +383,36 @@ final class CriticalAlertAlarmScheduler {
                 tintColor: TrioPrivacyAlert.kind(alert, enabled: true)?.color.swiftUIColor ?? .red
             )
             let sound: AlertConfiguration.AlertSound = alert.sound?.filename.map { .named($0) } ?? .default
-            let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
-                schedule: .fixed(fireDate),
-                attributes: attributes,
-                stopIntent: StopCriticalAlertIntent(identifier: alert.identifier, occurrence: occurrenceString),
-                secondaryIntent: OpenAlertHistoryIntent(occurrence: occurrenceString),
-                sound: sound
-            )
 
             let identifier = alert.identifier
             let token = UUID()
+            var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+            backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Schedule AlarmKit Alarm") {
+                MainActor.assumeIsolated {
+                    guard backgroundTaskID != .invalid else { return }
+                    UIApplication.shared.endBackgroundTask(backgroundTaskID)
+                    backgroundTaskID = .invalid
+                }
+            }
             let operation = Task {
+                defer {
+                    if pendingSchedules[id]?.token == token { pendingSchedules[id] = nil }
+                    if backgroundTaskID != .invalid {
+                        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+                        backgroundTaskID = .invalid
+                    }
+                }
                 await previous?.value
-                defer { if pendingSchedules[id]?.token == token { pendingSchedules[id] = nil } }
                 guard !Task.isCancelled else { return }
+                let fireDate = deadline ?? Date().addingTimeInterval(Self.immediateFireDelay)
                 guard fireDate > Date() else { onScheduleFailure(); return }
+                let configuration = AlarmManager.AlarmConfiguration<EmptyAlarmMetadata>.alarm(
+                    schedule: .fixed(fireDate),
+                    attributes: attributes,
+                    stopIntent: StopCriticalAlertIntent(identifier: alert.identifier, occurrence: occurrenceString),
+                    secondaryIntent: OpenAlertHistoryIntent(occurrence: occurrenceString),
+                    sound: sound
+                )
                 do {
                     _ = try await AlarmManager.shared.schedule(id: id, configuration: configuration)
                     guard !Task.isCancelled else {

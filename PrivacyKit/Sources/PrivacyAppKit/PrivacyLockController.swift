@@ -12,6 +12,7 @@ func privacyText(_ key: String) -> String {
 @MainActor public final class PrivacyLockController: NSObject, ObservableObject {
     public static let shared = PrivacyLockController()
     @Published public private(set) var isLocked = PrivacyVault.configured
+    @Published private(set) var isStepUpPrompt = false
     @Published private(set) var busy = false
     @Published var message: String?
     private var shield: UIWindow?
@@ -46,19 +47,56 @@ func privacyText(_ key: String) -> String {
 
     public func requireAuthentication(_ action: @escaping () -> Void) {
         guard configured else { action(); return }
+        ensureShieldAttachedIfNeeded()
+        if !isLocked {
+            guard shield != nil else { return }
+            pendingAction = action
+            isStepUpPrompt = true
+            autoBiometricsAttemptedForCurrentLock = false
+            message = nil
+            updateShield()
+            if biometricsEnabled && !busy && UIApplication.shared.applicationState == .active {
+                autoBiometricsAttemptedForCurrentLock = true
+                Task { await self.authenticateWithDevice() }
+            }
+            return
+        }
         pendingAction = action
+        isStepUpPrompt = false
         autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         message = nil
         updateShield()
     }
 
+    public func cancelPendingAuthentication() {
+        authenticationGeneration += 1
+        context?.invalidate()
+        pendingAction = nil
+        isStepUpPrompt = false
+        message = nil
+        updateShield()
+    }
+
     public func lockNow() {
         guard configured else { return }
+        ensureShieldAttachedIfNeeded()
+        guard shield != nil else { return }
         pendingAction = nil
+        isStepUpPrompt = false
         autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         updateShield()
+    }
+
+    private func ensureShieldAttachedIfNeeded() {
+        guard shield == nil else { return }
+        if let activeScene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive })
+        {
+            attach(to: activeScene)
+        }
     }
 
     @objc private func resignActive() {
@@ -76,6 +114,7 @@ func privacyText(_ key: String) -> String {
         authenticationGeneration += 1
         context?.invalidate()
         pendingAction = nil
+        isStepUpPrompt = false
         autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         showShield()
@@ -83,14 +122,14 @@ func privacyText(_ key: String) -> String {
 
     @objc private func becameActive() {
         updateShield()
-        if configured && isLocked && biometricsEnabled && !busy && !autoBiometricsAttemptedForCurrentLock {
+        if configured && (isLocked || isStepUpPrompt) && biometricsEnabled && !busy && !autoBiometricsAttemptedForCurrentLock {
             autoBiometricsAttemptedForCurrentLock = true
             Task { await self.authenticateWithDevice() }
         }
     }
 
     private func updateShield() {
-        if (configured && isLocked) || ((configured || PrivacyPreference.alertsEnabled) && UIApplication.shared.applicationState != .active) {
+        if (configured && (isLocked || isStepUpPrompt)) || ((configured || PrivacyPreference.alertsEnabled) && UIApplication.shared.applicationState != .active) {
             showShield()
         } else if let shield, !shield.isHidden {
             shield.isHidden = true
@@ -111,6 +150,7 @@ func privacyText(_ key: String) -> String {
     private func completeUnlock() {
         guard UIApplication.shared.applicationState != .background else { return }
         isLocked = false
+        isStepUpPrompt = false
         message = nil
         updateShield()
         PrivacyPreference.record(stage: "authentication", outcome: "succeeded")
@@ -164,6 +204,7 @@ func privacyText(_ key: String) -> String {
             if reset {
                 try PrivacyVault.clear()
                 pendingAction = nil
+                isStepUpPrompt = false
                 isLocked = false
                 message = nil
                 updateShield()
@@ -181,6 +222,7 @@ func privacyText(_ key: String) -> String {
     func configure(method: PrivacyLockMethod, secret: String) async throws {
         try await Task.detached(priority: .userInitiated) { try PrivacyVault.configure(method: method, secret: secret) }.value
         pendingAction = nil
+        isStepUpPrompt = false
         message = nil
         isLocked = UIApplication.shared.applicationState != .active
         updateShield()
@@ -193,6 +235,7 @@ func privacyText(_ key: String) -> String {
         do {
             try PrivacyVault.clear()
             pendingAction = nil
+            isStepUpPrompt = false
             message = nil
             isLocked = false
             updateShield()
@@ -248,6 +291,13 @@ struct PrivacyLockScreen: View {
             if controller.biometricsEnabled {
                 Button(privacyText("Use Face ID or Touch ID")) { Task { await controller.authenticateWithDevice() } }
                     .disabled(controller.busy)
+            }
+            if controller.isStepUpPrompt {
+                Button(privacyText("Cancel")) {
+                    secret = ""
+                    controller.cancelPendingAuthentication()
+                }
+                .disabled(controller.busy)
             }
             Button(privacyText("Forgot PIN or pattern?")) { showResetConfirmation = true }
                 .font(.footnote).foregroundStyle(.secondary)

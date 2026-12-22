@@ -81,3 +81,7 @@ fastlane/test_output
 fastlane/FastlaneRunner
 
 ConfigOverride.xcconfig
+
+# Python bytecode
+__pycache__/
+*.py[cod]

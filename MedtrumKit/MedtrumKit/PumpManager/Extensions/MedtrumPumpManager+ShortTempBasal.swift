@@ -192,6 +192,7 @@ extension MedtrumPumpManager {
 
     func servicePulseCompanion() {
         let pending: MedtrumShortTempBasal? = deliveryLock.withLock {
+            guard !hostRequiresAlarmAttachment || shortTempAlarmsAttached else { return nil }
             guard persistPendingDelivery != nil, automaticBasalPulseEnabled != nil, isCurrentBasalPulsePump != nil,
                   !pulseContinuationInFlight, !submittingDelivery, MedtrumClock.bootTime() >= pulseContinuationNextAttemptUptime, state.shortTempBasal == nil,
                   !state.basalDeliveryUncertain, !state.bolusDeliveryUncertain,
@@ -298,11 +299,28 @@ extension MedtrumPumpManager {
         }
     }
 
-    func retireShortTempBasalIntent() {
-        deliveryLock.withLock {
-            StateSyncer.retireShortTempBasal(state: state)
+    func retireShortTempBasalIntent(clearCompanion: Bool = false) {
+        let retiredIDs: [UUID] = deliveryLock.withLock {
+            var toRetire: [UUID] = []
+            if let active = state.shortTempBasal {
+                let willRemainUnresolved = active.accountingUnresolved || state.pendingTempBasal?.decisionId == active.commandID
+                StateSyncer.retireShortTempBasal(state: state)
+                if !willRemainUnresolved {
+                    toRetire.append(active.commandID)
+                }
+            }
+            if clearCompanion, let companion = state.basalPulseContinuation {
+                state.basalPulseContinuation = nil
+                if !state.unresolvedShortTempBasals.contains(where: { $0.commandID == companion.commandID }) {
+                    toRetire.append(companion.commandID)
+                }
+            }
             shortTempBasalObservedSegment = nil
             shortTempBasalLastVerifiedSync = .distantPast
+            return toRetire
+        }
+        for id in Set(retiredIDs) {
+            retireShortTempBasalAlarm?(id)
         }
     }
 
@@ -316,6 +334,7 @@ extension MedtrumPumpManager {
 
     /// A timer is only an opportunity to run. The persisted deadline survives app suspension.
     func serviceShortTempBasalDeadline() {
+        if deliveryLock.withLock({ hostRequiresAlarmAttachment && !shortTempAlarmsAttached }) { return }
         servicePulseCompanion()
         let shifted: UUID? = deliveryLock.withLock {
             guard let intent = state.shortTempBasal, intent.clockMappingChanged(at: Date()),

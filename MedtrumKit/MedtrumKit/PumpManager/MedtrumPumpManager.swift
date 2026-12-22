@@ -50,6 +50,21 @@ public class MedtrumPumpManager: DeviceManager {
     var verifiedClockMapping: MedtrumFrozenClockMapping?
     var userBasalRecoveryOwner: UUID?
     var submittingDelivery = false
+    var hostRequiresAlarmAttachment = false
+    var shortTempAlarmsAttached = false
+
+    public func setHostRequiresAlarmAttachment(_ required: Bool) {
+        deliveryLock.withLock {
+            hostRequiresAlarmAttachment = required
+            if required { shortTempAlarmsAttached = false }
+        }
+    }
+
+    public func markShortTempAlarmsAttached() {
+        deliveryLock.withLock {
+            shortTempAlarmsAttached = true
+        }
+    }
     // In-memory only. A persisted intention, including one restored after a crash,
     // does not establish that this device submitted the request.
     private weak var submittedBolus: UnfinalizedDose?
@@ -187,7 +202,7 @@ public class MedtrumPumpManager: DeviceManager {
     }
 
     public func forgetBluetoothManager() {
-        retireShortTempBasalIntent()
+        retireShortTempBasalIntent(clearCompanion: true)
         shortTempBasalTimer?.cancel()
         deliveryLock.withLock { shortTempBasalMonitoringEnabled = false }
         bluetooth?.pumpManager = nil
@@ -759,8 +774,19 @@ public extension MedtrumPumpManager {
                             completion(error)
                         }
                 }
-                if let arm = self.armShortTempBasalAlarm { arm(intent.commandID, intent.targetEnd.addingTimeInterval(15), start) }
-                else { start(false) }
+                if let arm = self.armShortTempBasalAlarm {
+                    arm(intent.commandID, intent.targetEnd.addingTimeInterval(15), start)
+                } else if self.deliveryLock.withLock({ self.hostRequiresAlarmAttachment && !self.shortTempAlarmsAttached }) {
+                    DispatchQueue.main.async { [weak self] in
+                        if let arm = self?.armShortTempBasalAlarm {
+                            arm(intent.commandID, intent.targetEnd.addingTimeInterval(15), start)
+                        } else {
+                            start(false)
+                        }
+                    }
+                } else {
+                    start(false)
+                }
             }
             return
         }
@@ -1111,12 +1137,15 @@ public extension MedtrumPumpManager {
             let start = Date.now
             let basalDose = UnfinalizedDose(suspendStartTime: start)
 
-            var events = self.finalizedTempBasal(endedAt: start)
-            events.append(NewPumpEvent.suspend(dose: basalDose.toDoseEntry()))
-
-            self.state.basalDose = basalDose
-            self.state.basalState = .suspended
-            self.state.lastSync = Date.now
+            self.retireShortTempBasalIntent(clearCompanion: true)
+            let events: [NewPumpEvent] = self.deliveryLock.withLock {
+                var collected = self.finalizedTempBasal(endedAt: start)
+                collected.append(NewPumpEvent.suspend(dose: basalDose.toDoseEntry()))
+                self.state.basalDose = basalDose
+                self.state.basalState = .suspended
+                self.state.lastSync = Date.now
+                return collected
+            }
             self.notifyStateDidChange()
 
             self.emitPumpEvents(events)
@@ -1146,17 +1175,18 @@ public extension MedtrumPumpManager {
 
             self.log.info("Resumed delivery!")
 
-            let resumeDose = UnfinalizedDose(
-                resumeStartTime: Date.now,
-                insulinType: self.state.insulinType
-            )
-
-            var events = self.runningTempBasal()
-            events.append(NewPumpEvent.resume(dose: resumeDose.toDoseEntry()))
-
-            self.state.basalDose = resumeDose
-            self.state.basalState = .active
-            self.state.lastSync = Date.now
+            let events: [NewPumpEvent] = self.deliveryLock.withLock {
+                let resumeDose = UnfinalizedDose(
+                    resumeStartTime: Date.now,
+                    insulinType: self.state.insulinType
+                )
+                var collected = self.runningTempBasal()
+                collected.append(NewPumpEvent.resume(dose: resumeDose.toDoseEntry()))
+                self.state.basalDose = resumeDose
+                self.state.basalState = .active
+                self.state.lastSync = Date.now
+                return collected
+            }
             self.notifyStateDidChange()
 
             self.emitPumpEvents(events)
@@ -1425,7 +1455,7 @@ public extension MedtrumPumpManager {
     private func startPatchSession(patchId: Data, at start: Date, activatedAt: Date, isDelivering: Bool) {
         deliveryLock.lock()
         defer { deliveryLock.unlock() }
-        retireShortTempBasalIntent()
+        retireShortTempBasalIntent(clearCompanion: true)
         if state.expiryMode == .default {
             // Issued now, due a set time after the activation
             emitAlert(alertType: .patchReminder(activatedAt: activatedAt, afterActivation: state.notificationAfterActivation, now: start))
@@ -1496,7 +1526,7 @@ public extension MedtrumPumpManager {
     private func endPatchSession(at deliveryStoppedAt: Date, statusIsCurrent: Bool) {
         deliveryLock.lock()
         defer { deliveryLock.unlock() }
-        retireShortTempBasalIntent()
+        retireShortTempBasalIntent(clearCompanion: true)
         // Delivery cannot have stopped before the running dose began
         let stoppedAt = max(deliveryStoppedAt, state.basalDose.startDate)
 
@@ -1619,8 +1649,14 @@ public extension MedtrumPumpManager {
         refreshLogDeviceIdentifier()
 
         DispatchQueue.main.async {
-            let status = self.status(self.state)
-            let oldStatus = self.status(self.oldState)
+            let (status, oldStatus) = self.deliveryLock.withLock { () -> (LoopKit.PumpManagerStatus, LoopKit.PumpManagerStatus) in
+                let current = self.status(self.state)
+                let previous = self.status(self.oldState)
+                self.oldState = MedtrumPumpState(rawValue: self.state.rawValue)
+                self.oldState.bolusDeliveryUncertain = self.state.bolusDeliveryUncertain
+                self.oldState.basalDeliveryUncertain = self.state.basalDeliveryUncertain
+                return (current, previous)
+            }
 
             self.pumpDelegate.notify { delegate in
                 delegate?.pumpManagerDidUpdateState(self)
@@ -1629,12 +1665,6 @@ public extension MedtrumPumpManager {
 
             self.statusObservers.forEach { observer in
                 observer.pumpManager(self, didUpdate: status, oldStatus: oldStatus)
-            }
-
-            self.deliveryLock.withLock {
-                self.oldState = MedtrumPumpState(rawValue: self.state.rawValue)
-                self.oldState.bolusDeliveryUncertain = self.state.bolusDeliveryUncertain
-                self.oldState.basalDeliveryUncertain = self.state.basalDeliveryUncertain
             }
         }
     }

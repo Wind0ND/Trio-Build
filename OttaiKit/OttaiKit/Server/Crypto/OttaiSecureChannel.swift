@@ -100,7 +100,11 @@ public enum OttaiSecureChannel {
         guard let secretId = (response["secretId"] as? String) ?? (response["cipherSecretId"] as? String) else {
             throw ChannelError.missingField("secretId")
         }
-        let expireTime = intValue(response["expireTime"]) ?? intValue(response["expiresAt"]) ?? 0
+        guard let expireTime = intValue(response["expireTime"]) ?? intValue(response["expiresAt"]),
+              expireTime > 0
+        else {
+            throw ChannelError.missingField("expireTime")
+        }
 
         let serverPub: P256.KeyAgreement.PublicKey
         do {

@@ -818,9 +818,9 @@ import WidgetKit
         }
 
         if let value = message[WatchMessageKeys.bolusIncrement] as? NSNumber {
-            // Retain the Watch minimum. The phone also checks the connected pump before enactment.
+            // Retain an ergonomic Watch minimum that remains an exact integer multiple of the pump step.
             let step = WatchBolusSteps.decimal(value.doubleValue) ?? 0
-            bolusIncrement = step > 0 ? max(step, 0.05) : 0
+            bolusIncrement = WatchBolusSteps.crownStep(for: step)
         }
 
         if let confirmBolusFaster = message[WatchMessageKeys.confirmBolusFaster] {
@@ -931,13 +931,19 @@ import WidgetKit
 
     // MARK: - The watch's own sensor readings
 
+    private static let maxFutureReadingSkew: TimeInterval = 120
+
     /// Readings from the watch's own sensor link: shown first, the phone's only while these are not fresh.
-    func applyOwnReadings(_ readings: [BloodGlucose]) {
+    func applyOwnReadings(_ readings: [BloodGlucose], now: Date = Date()) {
+        let horizon = now.addingTimeInterval(Self.maxFutureReadingSkew)
+        let plausible = readings.filter {
+            $0.dateString <= horizon && ($0.noise ?? 0) < 3 && (($0.glucose ?? $0.sgv) ?? 0) > 38
+        }
         let known = Set(ownReadings.map { Int($0.dateString.timeIntervalSince1970 / 60) })
-        ownReadings += readings.filter { !known.contains(Int($0.dateString.timeIntervalSince1970 / 60)) }
+        ownReadings += plausible.filter { !known.contains(Int($0.dateString.timeIntervalSince1970 / 60)) }
         ownReadings.sort { $0.dateString < $1.dateString }
-        applyOwnOverlay()
-        uploadOwnReadings(readings)
+        applyOwnOverlay(now: now)
+        uploadOwnReadings(plausible, now: now)
         WatchBatteryReport.sendIfChanged()
     }
 
@@ -970,7 +976,10 @@ import WidgetKit
             scheduleOwnReadingExpiry(now: now)
             saveComplicationSnapshot()
         }
-        ownReadings.removeAll { $0.dateString < now.addingTimeInterval(-6 * 60 * 60) }
+        let horizon = now.addingTimeInterval(Self.maxFutureReadingSkew)
+        ownReadings.removeAll {
+            $0.dateString < now.addingTimeInterval(-6 * 60 * 60) || $0.dateString > horizon
+        }
         let range = glucoseRange
         let own = ownReadings.compactMap { reading in (reading.glucose ?? reading.sgv).map { (reading, $0) } }
         let phoneNewest = phoneNewestReading ?? .distantPast

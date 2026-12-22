@@ -19,11 +19,12 @@ import UIKit
             warning(.liveActivity, "Background task could not start for Live Activity restart; continuing under AppIntent execution")
         }
 
-        await liveActivityManager.restartActivityFromLiveActivityIntent()
-
-        // Ensure background task ends properly when one was acquired
-        if backgroundTaskID != .invalid {
-            endBackgroundTaskSafely(&backgroundTaskID, taskName: "Restart Live Activity")
+        defer {
+            if backgroundTaskID != .invalid {
+                endBackgroundTaskSafely(&backgroundTaskID, taskName: "Restart Live Activity")
+            }
         }
+
+        try await liveActivityManager.restartActivityFromLiveActivityIntent()
     }
 }

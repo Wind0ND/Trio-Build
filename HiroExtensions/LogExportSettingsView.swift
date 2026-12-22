@@ -80,7 +80,10 @@ struct HiroLogExportSettingsView: View {
             Button("OK", role: .cancel) {}
         }
         .onDisappear {
-            if sharedFile == nil { exportTask?.cancel() }
+            if sharedFile == nil {
+                exportTask?.cancel()
+                if file != nil { discardFile() }
+            }
         }
         .onChange(of: days) { _, value in
             if value == 0 { refreshWindowBounds() }

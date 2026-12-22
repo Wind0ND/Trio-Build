@@ -157,7 +157,8 @@ final class HiroAlarmControls {
         let mode = mode(for: family)
         // Medtrum checks for active system alarms before it can rely on cancellation protection.
         if (mode == .inherit || mode == .off) && Self.isProtectedShortTemp(manager: manager, identifier: identifier) { return nil }
-        return Self.duration(mode: mode, seconds: defaults.double(forKey: Self.key(family, "seconds")), defaults: defaults)
+        let seconds = defaults.object(forKey: Self.key(family, "seconds")) as? Double ?? Self.defaultRingDuration
+        return Self.duration(mode: mode, seconds: seconds, defaults: defaults)
     }
 
     static func isGlucose(manager: String, identifier: String) -> Bool {
@@ -297,13 +298,23 @@ enum HiroHighRepeatPolicy {
         }
     }
 
+    static func earliestEligibleDoseDate(for issued: Date) -> Date {
+        // Tolerate whole-minute DatePicker truncation within the same calendar minute
+        // and up to 30 seconds of pump hardware RTC lag, while still excluding pre-alert minutes.
+        let minuteFloor = Date(timeIntervalSince1970: floor(issued.timeIntervalSince1970 / 60) * 60)
+        return min(minuteFloor, issued.addingTimeInterval(-30))
+    }
+
     struct Window {
         let issued: Date
         let through: Date
         let observation: TimeInterval
 
+        var lowerBound: Date { HiroHighRepeatPolicy.earliestEligibleDoseDate(for: issued) }
+
         func observing(_ doses: [Date], at now: Date) -> Bool {
-            guard let first = doses.filter({ $0 >= issued && $0 <= through && $0 <= now }).min() else { return false }
+            let earliest = lowerBound
+            guard let first = doses.filter({ $0 >= earliest && $0 <= through && $0 <= now }).min() else { return false }
             return now < first.addingTimeInterval(observation)
         }
     }

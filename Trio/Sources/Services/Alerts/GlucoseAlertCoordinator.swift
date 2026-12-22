@@ -3,6 +3,7 @@ import CoreData
 import Foundation
 import LoopKit
 import Swinject
+import UIKit
 
 /// Evaluates user-configured `GlucoseAlert`s on every new CGM reading and every
 /// new determination, then issues / retracts alerts via `TrioAlertManager`.
@@ -158,6 +159,10 @@ final class GlucoseAlertCoordinator: Injectable {
     /// the first ~30s lets the picture settle.
     private static let launchQuietWindow: TimeInterval = 30
     private let launchedAt = Date()
+    private let postLaunchLock = NSLock()
+    private var postLaunchEvaluationTask: Task<Void, Never>?
+    private var postLaunchBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var pendingLaunchDetermination: Determination?
     private var isInLaunchQuietWindow: Bool {
         Date().timeIntervalSince(launchedAt) < Self.launchQuietWindow
     }
@@ -207,7 +212,7 @@ final class GlucoseAlertCoordinator: Injectable {
         -> (level: Decimal, evaluateRate: Bool, rate: Decimal?)?
     {
         guard let latest = readings.first,
-              (0 ... readingFreshnessWindow).contains(now.timeIntervalSince(latest.date)),
+              (-BaseGlucoseStorage.maxFutureClockSkew ... readingFreshnessWindow).contains(now.timeIntervalSince(latest.date)),
               latest.noise < 3, latest.glucose > 0 else { return nil }
         // A fingerstick can inform level alarms, but cannot renew, cancel or
         // supply a glucose limit for a trend from a different measurement.
@@ -218,10 +223,95 @@ final class GlucoseAlertCoordinator: Injectable {
         return (latest.glucose, rate != nil || contiguous.count == sensor.count, rate)
     }
 
+    /// Schedules a single deferred evaluation for when `launchQuietWindow` ends so
+    /// cold-start BLE wakeups never drop non-urgent alarms, flushing immediately if
+    /// iOS reclaims background execution time before the 30s window elapses.
+    private func schedulePostLaunchEvaluationIfNeeded(determination: Determination? = nil) {
+        let remaining = launchedAt.addingTimeInterval(Self.launchQuietWindow).timeIntervalSinceNow
+        guard remaining > 0 else { return }
+
+        var shouldStartTask = false
+        postLaunchLock.withLock {
+            if let determination {
+                pendingLaunchDetermination = determination
+            }
+            if postLaunchEvaluationTask == nil {
+                shouldStartTask = true
+            }
+        }
+        guard shouldStartTask else { return }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let bgID = UIApplication.shared.beginBackgroundTask(withName: "Post-Launch Glucose Alert Evaluation") { [weak self] in
+                self?.flushPostLaunchEvaluationNow()
+            }
+            self.postLaunchLock.withLock {
+                if self.postLaunchBackgroundTaskID != .invalid, bgID != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgID)
+                } else {
+                    self.postLaunchBackgroundTaskID = bgID
+                }
+            }
+        }
+
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.05, remaining)))
+            guard !Task.isCancelled else { return }
+            await self?.runFlushedPostLaunchEvaluation()
+        }
+        postLaunchLock.withLock {
+            postLaunchEvaluationTask = task
+        }
+    }
+
+    private func flushPostLaunchEvaluationNow() {
+        let taskToCancel: Task<Void, Never>? = postLaunchLock.withLock {
+            let existing = postLaunchEvaluationTask
+            postLaunchEvaluationTask = nil
+            return existing
+        }
+        taskToCancel?.cancel()
+        Task { [weak self] in
+            await self?.runFlushedPostLaunchEvaluation()
+        }
+    }
+
+    private func runFlushedPostLaunchEvaluation() async {
+        let determination: Determination? = postLaunchLock.withLock {
+            postLaunchEvaluationTask = nil
+            let captured = pendingLaunchDetermination
+            pendingLaunchDetermination = nil
+            return captured
+        }
+        await evaluateGlucoseAlarms(bypassQuietWindow: true)
+        if let determination {
+            await withCheckedContinuation { continuation in
+                evaluationQueue.async { [weak self] in
+                    if let self, determination.isSimulated == (self.glucoseStorage.mockPumpConnected == true) {
+                        self.evaluateForecast(determination, bypassQuietWindow: true)
+                        self.evaluateCarbsRequired(determination, bypassQuietWindow: true)
+                    }
+                    continuation.resume()
+                }
+            }
+        }
+        let bgID: UIBackgroundTaskIdentifier = postLaunchLock.withLock {
+            let id = postLaunchBackgroundTaskID
+            postLaunchBackgroundTaskID = .invalid
+            return id
+        }
+        if bgID != .invalid {
+            await MainActor.run {
+                UIApplication.shared.endBackgroundTask(bgID)
+            }
+        }
+    }
+
     /// Two-stage: async-fetch the latest value (Core Data perform), then hop
     /// onto `evaluationQueue` to mutate `firingAlertIDs` safely.
-    private func evaluateGlucoseAlarms() async {
-        guard !isInLaunchQuietWindow else { return }
+    private func evaluateGlucoseAlarms(bypassQuietWindow: Bool = false) async {
+        let quietWindowActive = !bypassQuietWindow && isInLaunchQuietWindow
         guard effectiveTrioAlertsEnabled else {
             retractReadingDrivenFiringAlarms()
             return
@@ -231,6 +321,23 @@ final class GlucoseAlertCoordinator: Injectable {
         guard let input = Self.readingInput(readings, at: now) else { return }
         let snapshot = alertsSnapshot
         let configuration = configurationSnapshot
+        if quietWindowActive {
+            schedulePostLaunchEvaluationIfNeeded()
+            let urgentOnly = snapshot.filter { $0.type == .urgentLow }
+            guard !urgentOnly.isEmpty else { return }
+            evaluationQueue.async { [weak self] in
+                self?.applyReadingBasedEvaluation(
+                    observing: [],
+                    latestValue: input.level,
+                    evaluateRate: false,
+                    rateMgDLPer5Minutes: nil,
+                    snapshot: urgentOnly,
+                    configuration: configuration,
+                    now: now
+                )
+            }
+            return
+        }
         let observing = await HiroHighRepeatPolicy.observingIDs(
             alarms: snapshot, level: input.level, now: now, simulated: glucoseStorage.mockPumpConnected == true
         )
@@ -355,8 +462,11 @@ final class GlucoseAlertCoordinator: Injectable {
 
     // MARK: - Forecast-based evaluation
 
-    private func evaluateForecast(_ determination: Determination) {
-        guard !isInLaunchQuietWindow else { return }
+    private func evaluateForecast(_ determination: Determination, bypassQuietWindow: Bool = false) {
+        if !bypassQuietWindow, isInLaunchQuietWindow {
+            schedulePostLaunchEvaluationIfNeeded(determination: determination)
+            return
+        }
         // No CGM-ownership guard here, unlike the reading path: a CGM app can
         // alarm on the current reading, but it cannot compute Trio's oref
         // forecast, so it can never cover this alarm. Same reasoning as
@@ -412,8 +522,11 @@ final class GlucoseAlertCoordinator: Injectable {
     /// tab badge's threshold — surfaces are configured separately so the
     /// user can have a low-threshold badge for awareness and a higher-
     /// threshold alarm for active interruption.
-    private func evaluateCarbsRequired(_ determination: Determination) {
-        guard !isInLaunchQuietWindow else { return }
+    private func evaluateCarbsRequired(_ determination: Determination, bypassQuietWindow: Bool = false) {
+        if !bypassQuietWindow, isInLaunchQuietWindow {
+            schedulePostLaunchEvaluationIfNeeded(determination: determination)
+            return
+        }
         let snapshot = alertsSnapshot
         let configuration = configurationSnapshot
         let now = Date()

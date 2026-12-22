@@ -27,9 +27,9 @@ extension Date {
         Calendar.current.date(byAdding: .minute, value: -30, to: Date())!
     }
 
-    /// Glucose dated after this is treated as corrupt. The 5-minute margin allows for clock drift.
+    /// Glucose dated after this is treated as corrupt. Aligned with `BaseGlucoseStorage.maxFutureClockSkew` (+120 s).
     static var glucoseFutureLimit: Date {
-        Date().addingTimeInterval(5 * 60)
+        Date().addingTimeInterval(BaseGlucoseStorage.maxFutureClockSkew)
     }
 
     static var twentyMinutesAgo: Date {
@@ -76,6 +76,14 @@ extension NSPredicate {
     /// Excludes GlucoseStored rows dated in the future, so a corrupt reading can't become the latest one.
     static var glucoseNotInFuture: NSPredicate {
         NSPredicate(format: "date <= %@", Date.glucoseFutureLimit as NSDate)
+    }
+
+    /// Excludes sensor-fault marker rows (`noise >= 3` or non-positive / `<= 38` CGM error codes) and future-dated rows.
+    static var validDisplayGlucose: NSPredicate {
+        NSCompoundPredicate(andPredicateWithSubpredicates: [
+            glucoseNotInFuture,
+            NSPredicate(format: "glucose > 0 AND (noise == nil OR noise < 3) AND (isManual == YES OR glucose > 38)")
+        ])
     }
 
     /// The glucose smoothing fetch window.

@@ -15,6 +15,7 @@ import Foundation
     }
 
     @MainActor func perform() async throws -> some ReturnsValue<StateResults> & ShowsSnippetView {
+        await TrioApp.waitForInitialization()
         let context = CoreDataStack.shared.persistentContainer.viewContext
         let stateIntent = StateIntentRequest()
 

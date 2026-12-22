@@ -110,6 +110,21 @@ public struct AlertJournal: Codable, Sendable {
         }
     }
 
+    public mutating func upsertPreservingLifecycle(_ entry: JournalAlert) {
+        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+            var merged = entry
+            let existing = entries[index]
+            merged.systemScheduledAt = entry.systemScheduledAt ?? existing.systemScheduledAt
+            merged.triggeredAt = entry.triggeredAt ?? existing.triggeredAt
+            merged.deliveredAt = entry.deliveredAt ?? existing.deliveredAt
+            merged.acknowledgedAt = entry.acknowledgedAt ?? existing.acknowledgedAt
+            merged.resolvedAt = entry.resolvedAt ?? existing.resolvedAt
+            entries[index] = merged
+        } else {
+            entries.append(entry)
+        }
+    }
+
     public mutating func acknowledge(source: String, kind: String, at date: Date) {
         for index in entries.indices where entries[index].source == source && entries[index].kind == kind {
             acknowledgeEntry(at: index, date: date)

@@ -81,4 +81,23 @@ final class MedtrumShortTempAlarmOwnershipTests: XCTestCase {
         restored.cancelled(ticket)
         XCTAssertTrue(restored.cleanupTickets.isEmpty)
     }
+
+    func testRepeatedCleanupCoalescesByCommandAndEvictsOldResolvedTombstonesBefore64Cap() throws {
+        var ledger = MedtrumShortTempAlarmOwnership()
+        for idx in 0 ..< 80 {
+            let cmd = UUID()
+            let t1 = try XCTUnwrap(ledger.reserve(commandID: cmd, deadline: Date().addingTimeInterval(Double(idx + 10))))
+            let t2 = try XCTUnwrap(ledger.reserve(commandID: cmd, deadline: Date().addingTimeInterval(Double(idx + 70))))
+            XCTAssertTrue(ledger.accept(t1))
+            XCTAssertTrue(ledger.accept(t2))
+            _ = ledger.resolve(cmd)
+            ledger.requestCleanup(t1)
+            ledger.requestCleanup(t2)
+            // Once older tickets finish cleanup, new commands beyond 64 historical resolutions must still reserve cleanly.
+            ledger.cancelled(t1)
+            ledger.cancelled(t2)
+        }
+        let activeCmd = UUID()
+        XCTAssertNotNil(ledger.reserve(commandID: activeCmd, deadline: Date().addingTimeInterval(60)))
+    }
 }

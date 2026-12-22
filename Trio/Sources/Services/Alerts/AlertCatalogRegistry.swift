@@ -13,7 +13,7 @@ import LoopKit
 enum AlertCatalogRegistry {
     static let entries: [Alert.CatalogEntry] =
         omniEntries + minimedEntries + danaEntries + medtrumEntries + tandemEntries + libreLoopEntries
-            + g7Entries + syaiEntries + trioAlgorithmEntries + tidepoolEntries + trioProfileEntries
+            + g7Entries + syaiEntries + ottaiEntries + trioAlgorithmEntries + tidepoolEntries + trioProfileEntries
 
     static func lookup(_ identifier: Alert.Identifier) -> Alert.CatalogEntry? {
         if let exact = entries.first(where: { $0.identifier == identifier }) {
@@ -404,7 +404,7 @@ private extension AlertCatalogRegistry {
     ]
 }
 
-// MARK: - Syai (Ultra)
+// MARK: - Syai (Ultra) & Ottai
 
 private extension AlertCatalogRegistry {
     static let syaiEntries: [Alert.CatalogEntry] = [
@@ -412,6 +412,13 @@ private extension AlertCatalogRegistry {
         addEntry("SyaiCGMManager", "syai.expired", .timeSensitive, "Sensor Expired", "Sensor", .cgmExpired),
         addEntry("SyaiCGMManager", "syai.failed", .timeSensitive, "Sensor Malfunction", "Sensor", .cgmReplacementNeeded),
         addEntry("SyaiCGMManager", "syai.unactivated", .timeSensitive, "Sensor Not Activated", "Sensor", .cgmReplacementNeeded)
+    ]
+
+    static let ottaiEntries: [Alert.CatalogEntry] = [
+        addEntry("OttaiCGMManager", "syai.signalLost", .timeSensitive, "Signal Loss", "Connectivity", .cgmReconnectNeeded),
+        addEntry("OttaiCGMManager", "syai.expired", .timeSensitive, "Sensor Expired", "Sensor", .cgmExpired),
+        addEntry("OttaiCGMManager", "syai.failed", .timeSensitive, "Sensor Malfunction", "Sensor", .cgmReplacementNeeded),
+        addEntry("OttaiCGMManager", "syai.unactivated", .timeSensitive, "Sensor Not Activated", "Sensor", .cgmReplacementNeeded)
     ]
 }
 

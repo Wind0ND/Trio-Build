@@ -235,14 +235,6 @@
             </uniquenessConstraint>
         </uniquenessConstraints>
         <attribute name="isSimulated" optional="YES" attributeType="Boolean" usesScalarValueType="NO" />
-        <uniquenessConstraints>
-            <uniquenessConstraint>
-                <constraint value="id" />
-            </uniquenessConstraint>
-            <uniquenessConstraint>
-                <constraint value="syncIdentifier" />
-            </uniquenessConstraint>
-        </uniquenessConstraints>
     </entity>
     <entity name="PumpStatusStored" representedClassName="PumpStatusStored" syncable="YES">
         <attribute name="basalDeliveryState" optional="YES" attributeType="String" />

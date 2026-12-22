@@ -26,8 +26,9 @@ class MedtrumBasePacket {
 extension MedtrumBasePacketProtocol {
     func encode(sequenceNumber: UInt8) -> [Data] {
         let content = getRequestBytes()
+        let framedLength = min(Int(UInt8.max), content.count + 5)
         var header = Data([
-            UInt8(content.count + 5),
+            UInt8(framedLength),
             commandType,
             sequenceNumber,
             0 // pkgIndex
@@ -79,6 +80,9 @@ extension MedtrumBasePacketProtocol {
             totalData = data.subdata(in: 0 ..< data.count - 1)
             dataSize = data[0]
             sequenceNumber = data[3]
+            if totalData.count > Int(dataSize) {
+                failed = true
+            }
 
             responseCode = UInt16(data.subdata(in: 4 ..< 6).toUInt64())
 
@@ -96,7 +100,10 @@ extension MedtrumBasePacketProtocol {
         }
 
         totalData.append(data[4 ..< data.count - 1])
-        sequenceNumber += 1
+        sequenceNumber &+= 1
+        if totalData.count > Int(dataSize) {
+            failed = true
+        }
 
         let newCrc = Crc8.calculate(data[0 ..< data.count - 1])
         if newCrc[0] != data[data.count - 1] {
@@ -108,7 +115,7 @@ extension MedtrumBasePacketProtocol {
     }
 
     var isComplete: Bool {
-        totalData.count == dataSize
+        failed || totalData.count >= Int(dataSize)
     }
 
     var hasEnoughData: Bool {

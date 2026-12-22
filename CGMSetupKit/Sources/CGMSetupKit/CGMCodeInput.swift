@@ -1,6 +1,7 @@
 #if os(iOS)
 import AVFoundation
 import Foundation
+import ImageIO
 import PhotosUI
 import SwiftUI
 import Vision
@@ -85,7 +86,19 @@ public struct CGMCodeInput: View {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr, .dataMatrix]
         do {
-            try VNImageRequestHandler(data: data).perform([request])
+            let downsampledOptions: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048
+            ]
+            if let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, downsampledOptions as CFDictionary)
+            {
+                try VNImageRequestHandler(cgImage: thumbnail).perform([request])
+            } else {
+                try VNImageRequestHandler(data: data).perform([request])
+            }
             return request.results?.compactMap(\.payloadStringValue)
         } catch {
             return nil

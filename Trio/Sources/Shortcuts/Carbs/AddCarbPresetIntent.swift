@@ -70,6 +70,7 @@ struct AddCarbPresetIntent: AppIntent {
     }
 
     @MainActor func perform() async throws -> some ProvidesDialog {
+        await TrioApp.waitForInitialization()
         do {
             let quantityCarbs: Int
             if let cq = carbQuantity {

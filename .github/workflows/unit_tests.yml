@@ -126,9 +126,11 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
         run: |
           set -e
-          for package in HiroCore AiDEXKit BackgroundKeepAliveKit CGMSetupKit PrivacyKit; do
-            swift test --package-path "$package" --scratch-path "$RUNNER_TEMP/trio-package-tests/$package"
+          for package in HiroCore AiDEXKit BackgroundKeepAliveKit CGMSetupKit PrivacyKit HiroSibionicsKit/SibionicsCore; do
+            swift test --package-path "$package" --scratch-path "$RUNNER_TEMP/trio-package-tests/$(basename "$package")"
           done
+          python3 HiroExtensionsTests/run.py
+          python3 OttaiActivationTests/run.py
 
       - name: Build privacy iOS targets
         if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'

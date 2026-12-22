@@ -174,6 +174,7 @@ import UIKit
         pump.reportBasalPulseCompanionFailure = { [weak self] command in
             Task { @MainActor in await self?.failure(command, companion: true) }
         }
+        pump.markShortTempAlarmsAttached()
         reconcile()
     }
 
@@ -322,10 +323,12 @@ import UIKit
 
         if let pump = manager {
             let scope = Self.scope(pump)
-            for command in saved.ownership.commandIDs where !saved.ownership.isResolved(command) && saved.scopes[command] == scope {
+            for command in saved.ownership.commandIDs where !saved.ownership.isResolved(command) {
+                let sameScope = saved.scopes[command] == scope
                 if !preparing.contains(command),
                    !requests.contains(where: { $0.commandID == command }),
-                   pump.canRetireOrphanShortAlarm(command) {
+                   (sameScope ? pump.canRetireOrphanShortAlarm(command) : !pump.status.deliveryIsUncertain)
+                {
                     resolve(command)
                 }
             }

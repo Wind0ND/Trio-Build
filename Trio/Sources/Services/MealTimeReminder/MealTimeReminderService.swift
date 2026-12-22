@@ -162,14 +162,14 @@ protocol MealTimeReminderService: AnyObject {
     }
 
     @MainActor func cancelPendingReminders() {
-        operationRevision &+= 1
-        ringTask?.cancel(); ringTask = nil
-        // Must run before setPendingReminder(nil), which is what scheduledAlarmID mirrors.
+        // Must run before cancelling ringTask or clearing scheduledAlarmID so a failed stop keeps its ring timeout.
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *), let alarmID = scheduledAlarmID {
                 guard cancelAlarm(alarmID) else { return }
             }
         #endif
+        operationRevision &+= 1
+        ringTask?.cancel(); ringTask = nil
 
         setPendingReminder(nil)
         trioAlertManager.retractAlert(identifier: Self.alertIdentifier)

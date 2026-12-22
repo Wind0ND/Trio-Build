@@ -12,6 +12,15 @@ enum KeepAliveClock {
         return ProcessInfo.processInfo.systemUptime
 #endif
     }
+
+    /// Monotonic CPU active time excluding deep device sleep (for active audio runtime accounting).
+    static func activeSeconds() -> TimeInterval {
+#if canImport(Darwin)
+        return TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000
+#else
+        return ProcessInfo.processInfo.systemUptime
+#endif
+    }
 }
 
 private let freshnessStorageLock = NSLock()

@@ -9,6 +9,7 @@ final class HiroDeliveryConfirmationWindow {
     static let shared = HiroDeliveryConfirmationWindow()
     static let markerKey = "hiro.deliveryConfirmation.pump"
     static let duration: TimeInterval = 10
+    static let maxEpisodeAge: TimeInterval = 15 * 60
     private let defaults: UserDefaults
     private let key = "hiro.deliveryConfirmation.episode.v1"
     private let lock = NSLock()
@@ -22,10 +23,25 @@ final class HiroDeliveryConfirmationWindow {
 
     func begin(pump: String, now: Date) throws -> Episode {
         try lock.withLock {
-            if let existing = try currentLocked(), existing.pump == pump { return existing }
+            if let existing = try currentLocked(),
+               existing.pump == pump,
+               now >= existing.startedAt,
+               now.timeIntervalSince(existing.startedAt) <= Self.maxEpisodeAge
+            {
+                return existing
+            }
             let episode = Episode(pump: pump, startedAt: now, deadline: now.addingTimeInterval(Self.duration))
             try saveLocked(episode)
             return episode
+        }
+    }
+
+    func clear(pump: String? = nil) {
+        lock.withLock {
+            if let pump {
+                guard let existing = try? currentLocked(), existing.pump == pump else { return }
+            }
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -51,11 +67,14 @@ final class HiroDeliveryConfirmationWindow {
 
     private func currentLocked() throws -> Episode? {
         guard let stored = defaults.object(forKey: key) else { return nil }
-        guard let data = stored as? Data else { throw StorageError.invalidEpisode }
-        let episode = try JSONDecoder().decode(Episode.self, from: data)
-        guard !episode.pump.isEmpty, episode.deadline >= episode.startedAt,
-              episode.deadline <= episode.startedAt.addingTimeInterval(Self.duration) else {
-            throw StorageError.invalidEpisode
+        guard let data = stored as? Data,
+              let episode = try? JSONDecoder().decode(Episode.self, from: data),
+              !episode.pump.isEmpty,
+              episode.deadline >= episode.startedAt,
+              episode.deadline <= episode.startedAt.addingTimeInterval(Self.duration)
+        else {
+            defaults.removeObject(forKey: key)
+            return nil
         }
         return episode
     }

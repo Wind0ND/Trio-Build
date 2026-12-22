@@ -147,6 +147,19 @@ enum WatchBolusSteps {
         amount.isFinite && amount > 0 && amount <= limit && units(for: count(for: amount, step: step), step: step) == amount
     }
 
+    /// Chooses an ergonomic Watch crown step (`>= minimum`, default `0.05 U`) that is always an
+    /// exact positive integer multiple of the pump's supported `step` (e.g. `0.02 U -> 0.06 U`,
+    /// `0.025 U -> 0.05 U`, `0.01 U -> 0.05 U`), so every Watch bolus selection passes exact-step validation.
+    static func crownStep(for step: Decimal, minimum: Decimal = Decimal(string: "0.05")!) -> Decimal {
+        guard step.isFinite, step > 0 else { return 0 }
+        guard step < minimum else { return step }
+        var quotient = minimum / step
+        var multiplier = Decimal.zero
+        NSDecimalRound(&multiplier, &quotient, 0, .up)
+        let steps = max(1, NSDecimalNumber(decimal: multiplier).intValue)
+        return Decimal(steps) * step
+    }
+
     static func label(_ amount: Decimal) -> String {
         amount.formatted(.number.grouping(.never).precision(.fractionLength(2 ... 6)))
     }

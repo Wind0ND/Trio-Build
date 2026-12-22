@@ -125,7 +125,7 @@ public final class BackgroundKeepAlive: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if name == Notification.Name.AVAudioEngineConfigurationChange,
-                       engineID != self.audio.engineIdentifier || self.audio.isRunning || self.audioStartInFlight || self.alertOwnsAudio {
+                       engineID != self.audio.engineIdentifier || self.audioStartInFlight || self.alertOwnsAudio {
                         return
                     }
                     self.audioGeneration &+= 1
@@ -139,6 +139,26 @@ public final class BackgroundKeepAlive: ObservableObject {
                 }
             })
         }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+            Task { @MainActor [weak self] in
+                guard let self, self.playing, !self.audioStartInFlight, !self.alertOwnsAudio else { return }
+                let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason)
+                if reason == .oldDeviceUnavailable || !self.audio.isRunning {
+                    self.audioGeneration &+= 1
+                    self.audioTask?.cancel()
+                    self.audioTask = nil
+                    self.audio.reset()
+                    self.playing = false
+                    self.record(.audio, .reset)
+                    self.reevaluate()
+                }
+            }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: Self.sourceActivity, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.noteSourceActivity() }
         })
@@ -267,7 +287,7 @@ public final class BackgroundKeepAlive: ObservableObject {
 
         let clockNow = KeepAliveClock.continuousSeconds()
         accountMissedWindows(uptime: clockNow)
-        accountAudio(until: clockNow)
+        accountAudio(until: KeepAliveClock.activeSeconds())
         let periodicKey = "\(configuration.mode.rawValue)|\(configuration.cycleInterval)|\(configuration.audioInterval)"
         if periodicConfiguration != periodicKey {
             periodicConfiguration = periodicKey
@@ -347,7 +367,7 @@ public final class BackgroundKeepAlive: ObservableObject {
             }
             self.playing = true
             self.audioStarts += 1
-            self.audioAccountedAt = clockNow
+            self.audioAccountedAt = KeepAliveClock.activeSeconds()
             self.record(.audioStarts, .sampled, count: self.audioStarts, force: true)
             if configuration.mode == .periodic {
                 self.accountMissedWindows(uptime: clockNow, started: true)
@@ -627,7 +647,7 @@ public final class BackgroundKeepAlive: ObservableObject {
         audioTask?.cancel()
         audioTask = nil
         audioStartInFlight = false
-        accountAudio(until: KeepAliveClock.continuousSeconds())
+        accountAudio(until: KeepAliveClock.activeSeconds())
         audioAccountedAt = nil
         audio.stop(notifyOthers: notifyOthers)
         if playing { record(.audioMinutes, .sampled, count: Int(audioSessionSeconds / 60), force: true) }

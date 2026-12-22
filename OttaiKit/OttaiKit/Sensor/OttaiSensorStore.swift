@@ -396,8 +396,25 @@ public struct OttaiLifetimeActivationIntent: Equatable, Sendable, RawRepresentab
 /// silently replaced with a new activation intent.
 public struct OttaiLifetimeActivationStore {
     private let fileURL: URL
-    public init(fileURL: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("ottai/ottai_pending_lifetime.plist")) { self.fileURL = fileURL }
+    private let legacyDocumentsURL: URL?
+
+    public static func defaultFileURL() -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ottai/ottai_pending_lifetime.plist")
+    }
+
+    private static func legacyExposedFileURL() -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ottai/ottai_pending_lifetime.plist")
+    }
+
+    public init(fileURL: URL = Self.defaultFileURL()) {
+        self.fileURL = fileURL
+        let defaultURL = Self.defaultFileURL()
+        let legacyURL = Self.legacyExposedFileURL()
+        self.legacyDocumentsURL = (fileURL.path == defaultURL.path && legacyURL.path != defaultURL.path) ? legacyURL : nil
+    }
+
     public enum StoreError: Error, LocalizedError {
         case corruptIntent
         case activationMayHaveStarted
@@ -408,18 +425,60 @@ public struct OttaiLifetimeActivationStore {
             }
         }
     }
+
+    private func migrateLegacyFileIfNeeded() {
+        guard let legacyDocumentsURL,
+              !FileManager.default.fileExists(atPath: fileURL.path),
+              FileManager.default.fileExists(atPath: legacyDocumentsURL.path)
+        else { return }
+        let folder = fileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        protect(url: folder)
+        if (try? FileManager.default.copyItem(at: legacyDocumentsURL, to: fileURL)) != nil {
+            protect(url: fileURL)
+            try? FileManager.default.removeItem(at: legacyDocumentsURL)
+        }
+    }
+
+    private func protect(url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: url.path
+        )
+    }
+
     public func load() throws -> OttaiLifetimeActivationIntent? {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-        let data = try Data(contentsOf: fileURL)
+        migrateLegacyFileIfNeeded()
+        let candidateURL: URL
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            candidateURL = fileURL
+        } else if let legacyDocumentsURL, FileManager.default.fileExists(atPath: legacyDocumentsURL.path) {
+            candidateURL = legacyDocumentsURL
+        } else {
+            return nil
+        }
+        let data = try Data(contentsOf: candidateURL)
         guard let raw = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
               let intent = OttaiLifetimeActivationIntent(rawValue: raw) else { throw StoreError.corruptIntent }
         return intent
     }
+
     public func save(_ intent: OttaiLifetimeActivationIntent) throws {
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let folder = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        protect(url: folder)
         let data = try PropertyListSerialization.data(fromPropertyList: intent.rawValue, format: .binary, options: 0)
         try data.write(to: fileURL, options: .atomic)
+        protect(url: fileURL)
+        if let legacyDocumentsURL, FileManager.default.fileExists(atPath: legacyDocumentsURL.path) {
+            try? FileManager.default.removeItem(at: legacyDocumentsURL)
+        }
     }
+
     /// Explicit local abandonment is safe only before any RTC/activate attempt.
     /// Never erase an ambiguous command merely to permit another same-MAC write.
     @discardableResult public func abandonUnstarted(mac: String) throws -> Bool {
@@ -428,7 +487,11 @@ public struct OttaiLifetimeActivationStore {
         try clear()
         return true
     }
+
     public func clear() throws {
         if FileManager.default.fileExists(atPath: fileURL.path) { try FileManager.default.removeItem(at: fileURL) }
+        if let legacyDocumentsURL, FileManager.default.fileExists(atPath: legacyDocumentsURL.path) {
+            try FileManager.default.removeItem(at: legacyDocumentsURL)
+        }
     }
 }

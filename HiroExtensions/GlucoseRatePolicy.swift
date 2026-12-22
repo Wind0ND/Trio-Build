@@ -5,7 +5,17 @@ struct HiroGlucoseRatePolicy {
     enum Direction: String, Codable, CaseIterable { case rise, fall }
     struct Sample: Equatable { let date: Date; let mgDL: Double }
     struct Signal: Equatable { let direction: Direction; let rateMgDLPerMinute: Double; let sample: Sample }
-    struct Update { let signal: Signal? }
+    struct Update: Equatable {
+        let signal: Signal?
+        let isCollecting: Bool
+        let latestDeltaMgDL: Double?
+
+        init(signal: Signal?, isCollecting: Bool = false, latestDeltaMgDL: Double? = nil) {
+            self.signal = signal
+            self.isCollecting = isCollecting
+            self.latestDeltaMgDL = latestDeltaMgDL
+        }
+    }
     private var samples: [Sample] = []
     private var owner: String?
     private(set) var lastProcessedAt: Date?
@@ -15,10 +25,12 @@ struct HiroGlucoseRatePolicy {
                          riseThreshold: Double = 3.6, fallThreshold: Double = 3.6,
                          riseGlucoseMinimum: Double? = nil, fallGlucoseMaximum: Double? = nil) -> Update? {
         let declaredCadence = expectedInterval.isFinite && expectedInterval > 0 ? max(45, expectedInterval) : 60
-        let observedCadence = owner == source ? zip(samples, samples.dropFirst()).map {
-            $1.date.timeIntervalSince($0.date)
-        }.min() : nil
-        // A driver's nominal five-minute cadence must never throttle real minute samples.
+        let intervals: [TimeInterval] = owner == source ? zip(samples, samples.dropFirst()).map {
+            max(45, $1.date.timeIntervalSince($0.date))
+        } : []
+        // A driver's nominal five-minute cadence must never throttle real minute samples,
+        // while a single jitter packet on a five-minute sensor must not collapse maxGap.
+        let observedCadence = intervals.count >= 2 ? intervals.max() : nil
         let cadence = min(declaredCadence, observedCadence ?? declaredCadence)
         let maxGap = cadence * 2.5
         guard sample.mgDL.isFinite, sample.mgDL > 0,
@@ -32,8 +44,11 @@ struct HiroGlucoseRatePolicy {
             // Packet bursts and duplicate timestamps cannot create extra minute evidence.
             else if interval < 30 { return nil }
         }
+        let deltaFromPrevious = samples.last.map { sample.mgDL - $0.mgDL }
         samples.append(sample); samples = Array(samples.suffix(4)); lastProcessedAt = sample.date
-        guard samples.count == 4 else { return Update(signal: nil) }
+        guard samples.count == 4 else {
+            return Update(signal: nil, isCollecting: true, latestDeltaMgDL: deltaFromPrevious)
+        }
         let rates = zip(samples, samples.dropFirst()).map {
             ($1.mgDL - $0.mgDL) / ($1.date.timeIntervalSince($0.date) / 60)
         }
@@ -45,6 +60,10 @@ struct HiroGlucoseRatePolicy {
         let fall = (fallGlucoseMaximum.map { sample.mgDL < $0 } ?? true) && fallThreshold > 0 && -mean + epsilon >= fallThreshold && rates.last! < 0
             && rates.filter { -$0 + epsilon >= fallThreshold }.count >= 2
         let direction: Direction? = rise ? .rise : (fall ? .fall : nil)
-        return Update(signal: direction.map { Signal(direction: $0, rateMgDLPerMinute: mean, sample: sample) })
+        return Update(
+            signal: direction.map { Signal(direction: $0, rateMgDLPerMinute: mean, sample: sample) },
+            isCollecting: false,
+            latestDeltaMgDL: deltaFromPrevious
+        )
     }
 }

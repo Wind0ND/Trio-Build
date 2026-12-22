@@ -185,18 +185,39 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     private func playCriticalAudioFallbackIfNeeded(_ alert: Alert, presentationAlreadyScheduled: Bool = false) {
         guard alert.hiroOverridesFocus, let soundName = alert.sound?.filename else { return }
         Task { @MainActor in
-            guard self.isCurrentOccurrence(alert) else { return }
+            var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+            func finishBackgroundLease() {
+                guard backgroundTaskID != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(backgroundTaskID)
+                backgroundTaskID = .invalid
+            }
+            backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Critical Alert AlarmKit Handoff") {
+                MainActor.assumeIsolated { finishBackgroundLease() }
+            }
+            guard self.isCurrentOccurrence(alert) else {
+                finishBackgroundLease()
+                return
+            }
             // Provider-owned repeating plans retain their OS repeat/timer contract.
             if case .repeating = alert.trigger {
-                let accepted = self.alarmScheduler.scheduleAlarm(for: alert, onScheduleFailure: { [weak self] in
+                let accepted = self.alarmScheduler.scheduleAlarm(for: alert, onScheduled: {
+                    Task { @MainActor in finishBackgroundLease() }
+                }, onScheduleFailure: { [weak self] in
+                    defer { Task { @MainActor in finishBackgroundLease() } }
                     guard let self, self.isCurrentOccurrence(alert) else { return }
                     self.playAudioFallback(soundNamed: soundName, for: alert)
                 })
-                if !accepted { self.playAudioFallback(soundNamed: soundName, for: alert) }
+                if !accepted {
+                    self.playAudioFallback(soundNamed: soundName, for: alert)
+                    finishBackgroundLease()
+                }
                 return
             }
             if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
-               self.delayedAlarmOccurrences[alert.identifier] == occurrence { return }
+               self.delayedAlarmOccurrences[alert.identifier] == occurrence {
+                finishBackgroundLease()
+                return
+            }
             HiroAlarmHandoff.start(schedule: { success, failure in
                 let accepted = self.alarmScheduler.scheduleAlarm(for: alert, onScheduled: success,
                     onScheduleFailure: failure)
@@ -205,6 +226,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 }
                 return accepted
             }, isCurrent: { self.isCurrentOccurrence(alert) }, confirmed: {
+                defer { finishBackgroundLease() }
                 let shouldClear = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
                 guard shouldClear else { return }
                 if let raw = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String,
@@ -212,6 +234,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
                 self.modalScheduler.unschedule(identifier: alert.identifier)
                 self.userNotificationScheduler.unschedule(identifier: alert.identifier)
             }, fallback: {
+                defer { finishBackgroundLease() }
                 let shouldFallback = self.stateLock.withLock { self.isCurrentOccurrenceLocked(alert) }
                 guard shouldFallback else { return }
                 self.delayedAlarmOccurrences.removeValue(forKey: alert.identifier)
@@ -403,11 +426,10 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
         switch effective.trigger {
         case .immediate:
             HiroAlertJournal.shared.triggered(id: occurrence)
+            modalScheduler.schedule(effective)
+            userNotificationScheduler.schedule(effective, soundURL: soundURL, onFailure: handleFailure)
             if criticalTone {
-                playCriticalAudioFallbackIfNeeded(effective)
-            } else {
-                modalScheduler.schedule(effective)
-                userNotificationScheduler.schedule(effective, soundURL: soundURL)
+                playCriticalAudioFallbackIfNeeded(effective, presentationAlreadyScheduled: true)
             }
         case .delayed where criticalTone:
             modalScheduler.schedule(effective)
@@ -493,6 +515,9 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     private func retractAlertLocked(identifier: Alert.Identifier) {
+        if identifier == HiroPumpDeliveryConfirmation.identifier {
+            HiroDeliveryConfirmationWindow.shared.clear()
+        }
         HiroAlertJournal.shared.resolve(source: identifier.managerIdentifier, kind: identifier.alertIdentifier)
         liveAlerts.removeValue(forKey: identifier)
         modalScheduler.unschedule(identifier: identifier)
@@ -569,8 +594,11 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     private func acknowledgeLocked(identifier: Alert.Identifier, pauseUntil: Date?, bannerOccurrence: UUID?) {
-        if bannerOccurrence == nil, HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
-                                                 alertIdentifier: identifier.alertIdentifier),
+        if identifier == HiroPumpDeliveryConfirmation.identifier {
+            HiroDeliveryConfirmationWindow.shared.clear()
+        }
+        if HiroLowGlucoseAlarmPolicy.isCurrentLow(managerIdentifier: identifier.managerIdentifier,
+                                                  alertIdentifier: identifier.alertIdentifier),
            let type = GlucoseAlertType(slug: identifier.alertIdentifier) {
             let now = Date()
             let until = pauseUntil ?? now.addingTimeInterval(HiroLowGlucoseAlarmPolicy.pauseDuration)

@@ -42,6 +42,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     private let matcher: AiDEXSerialMatcher
     private let material: AiDEXNativeCrypto.Material
+    private let restorationEnabled: Bool
     private var savedPairKey: Data?
     private var selectedID: UUID?
     private var central: CBCentralManager?
@@ -83,15 +84,18 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     var lifetimeOpcode: UInt8?
     var lifetimeAllACKs = false
     var preparingActivationLifetime = false
+    private var consecutiveDataTimeouts = 0
     var lifetimeBusy: Bool { lifetimePhase != nil && lifetimePhase != .ready }
 
     public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil,
                  activateNewSensor: Bool = false, activationAttemptedAt: Date? = nil, expectedStart: Date? = nil,
-                 activationLifetimeExtraDays: Int = 0, lifetimePreparationStarted: Bool = false) {
+                 activationLifetimeExtraDays: Int = 0, lifetimePreparationStarted: Bool = false,
+                 restorationEnabled: Bool = true) {
         guard let matcher = AiDEXSerialMatcher(serial: serial),
               let material = AiDEXNativeCrypto.material(serial: matcher.serial) else { return nil }
         self.matcher = matcher
         self.material = material
+        self.restorationEnabled = restorationEnabled
         selectedID = peripheralID
         savedPairKey = pairKey?.count == 16 ? pairKey : nil
         activationSession = AiDEXActivationSession(activateNewSensor: activateNewSensor,
@@ -105,10 +109,12 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         guard !running else { return }
         running = true
         retryPolicy.reset()
-        central = CBCentralManager(delegate: self, queue: .main, options: [
-            CBCentralManagerOptionRestoreIdentifierKey: "hiro.aidex.native",
-            CBCentralManagerOptionShowPowerAlertKey: false
-        ])
+        var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: false]
+        if restorationEnabled {
+            let hashPrefix = SHA256.hash(data: Data(matcher.serial.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+            options[CBCentralManagerOptionRestoreIdentifierKey] = "hiro.aidex.native." + hashPrefix
+        }
+        central = CBCentralManager(delegate: self, queue: .main, options: options)
         for name in [UIApplication.didBecomeActiveNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(discoveryVisibilityChanged), name: name, object: nil)
         }
@@ -179,7 +185,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         pendingCommand = nil; commands.removeAll(); queuedWrite = nil; startDate = nil
         sessionMaximumMinutes = AiDEXProtocol.maximumActiveMinutes
         startupQueued = false; streamingQueued = false; credentialPublished = false
-        clockConfirmationAttempts = 0
+        clockConfirmationAttempts = 0; consecutiveDataTimeouts = 0
     }
 
     private func connectSelected() {
@@ -221,8 +227,9 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         peripheral = device
         device.delegate = self
         setState(.connecting)
+        // Keep central.connect registered continuously in bluetoothd without a pre-connect cancellation timer
+        // so iOS wakes the suspended app as soon as an out-of-range sensor returns.
         central?.connect(device, options: nil)
-        armWatchdog()
     }
 
     private func armWatchdog() {
@@ -246,6 +253,14 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
                     self.fail(.disconnected, block: false)
                 }
                 else if opcode == 0x21 { self.beginStreamingCommands() }
+                else if opcode == 0x11 {
+                    self.consecutiveDataTimeouts += 1
+                    if self.consecutiveDataTimeouts >= 2 {
+                        self.fail(.disconnected, block: false)
+                    } else {
+                        self.sendNextCommand()
+                    }
+                }
                 else { self.sendNextCommand() } // optional metadata/control replies never refresh a reading
             }
         }
@@ -496,6 +511,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
             }
             fail(.disconnected, block: false); return
         }
+        consecutiveDataTimeouts = 0
         switch characteristic.uuid {
         case Self.serialNumber:
             guard let serial = String(data: value, encoding: .utf8),
@@ -566,6 +582,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     public nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         MainActor.assumeIsolated {
             guard central === self.central, peripheral === self.peripheral, running else { return }
+            armWatchdog()
             discover(peripheral)
         }
     }
@@ -580,14 +597,22 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     private nonisolated func disconnected(_ central: CBCentralManager, peripheral: CBPeripheral) {
         MainActor.assumeIsolated {
             guard central === self.central, peripheral === self.peripheral else { return }
+            let hadAuthenticatedSession = sessionKey != nil
             self.peripheral = nil
             generation = UUID()
             watchdog?.cancel()
             resetLink()
             guard running, !blocked else { return }
-            guard let delay = retryPolicy.connectionFailed() else { return }
             setState(.disconnected)
             reconnectTask?.cancel()
+            // When an established session drops (e.g. walking out of range) or while backgrounded with a known peripheral,
+            // immediately re-register central.connect with bluetoothd so iOS wakes Trio on sensor return without a Task.sleep gap.
+            if selectedID != nil && (hadAuthenticatedSession || UIApplication.shared.applicationState == .background) {
+                if hadAuthenticatedSession { retryPolicy.reset() }
+                connectSelected()
+                return
+            }
+            guard let delay = retryPolicy.connectionFailed() else { return }
             reconnectTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard !Task.isCancelled else { return }

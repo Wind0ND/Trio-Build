@@ -61,6 +61,11 @@ import Testing
             #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.low.a") == 120)
             defaults.set(2,forKey:HiroAlarmControls.key(.high,"ringMode"))
             #expect(controls.ringDuration(manager:"Trio",identifier:"glucose.high.a") == nil)
+
+            // Timed mode with unset seconds key uses defaultRingDuration (120s) even when global default is Until Stopped.
+            defaults.set(HiroAlarmControls.RingMode.untilStopped.rawValue, forKey: HiroAlarmControls.defaultRingModeKey)
+            defaults.set(HiroAlarmControls.RingMode.timed.rawValue, forKey: HiroAlarmControls.key(.carbs, "ringMode"))
+            #expect(controls.ringDuration(manager: "Trio", identifier: "glucose.carbsRequired.a") == 120)
         }
     }
     @Test("Off preserves visual occurrences and repeat timing, including after relaunch")

@@ -116,7 +116,7 @@ public enum AiDEXNativeProtocol {
             guard case let .success(reading) = AiDEXFrameDecoder.decode(
                 manufacturerData: Data([0x59, 0]) + payload,
                 maximumActiveMinutes: maximumActiveMinutes
-            ) else { return nil }
+            ), reading.activeMinutes > 0, (20 ... 500).contains(reading.glucoseMgdL) else { return nil }
             return AiDEXNativeReading(elapsedMinutes: reading.activeMinutes, glucoseMgdL: Double(reading.glucoseMgdL))
         }
         let p = [UInt8](payload)

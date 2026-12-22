@@ -61,6 +61,7 @@ struct BolusIntent: AppIntent {
     }
 
     @MainActor func perform() async throws -> some ProvidesDialog {
+        await TrioApp.waitForInitialization()
         do {
             let amount: Double = bolusQuantity
 

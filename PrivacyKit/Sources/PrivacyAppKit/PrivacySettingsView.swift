@@ -190,7 +190,7 @@ public struct PrivacySettingsView: View {
             }
 
             Section(privacyText("Viewing lock")) {
-                Picker(privacyText("Unlock method"), selection: $method) {
+                Picker(privacyText("Unlock method"), selection: unlockMethodBinding) {
                     Text(privacyText("4-digit PIN")).tag(PrivacyLockMethod.pin)
                     Text(privacyText("Pattern")).tag(PrivacyLockMethod.pattern)
                 }
@@ -288,6 +288,23 @@ public struct PrivacySettingsView: View {
         PrivacyCoverMode.resolvedPreset(mode: resolvedCoverMode, selected: selectedCoverPreset, seed: coverSeed)
     }
     private var previewCoverData: Data? { resolvedCoverMode == .photo ? cover : nil }
+
+    private var unlockMethodBinding: Binding<PrivacyLockMethod> {
+        Binding(
+            get: { method },
+            set: { newMethod in
+                guard newMethod != method else { return }
+                if lock.configured {
+                    lock.requireAuthentication {
+                        method = newMethod
+                        showSetup = true
+                    }
+                } else {
+                    method = newMethod
+                }
+            }
+        )
+    }
 
     private func protected<Value>(_ binding: Binding<Value>) -> Binding<Value> {
         Binding(get: { binding.wrappedValue }, set: { value in

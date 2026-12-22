@@ -165,4 +165,32 @@ final class MedtrumExtendedLifePolicyTests: XCTestCase {
             extended: false, activeSession: false, sessionID: session, activatedAt: now, now: now
         ), .noActiveSession)
     }
+
+    func testTransientForwardWallClockJumpDoesNotPermanentlyLatchYoungHardwarePatch() {
+        var policy = MedtrumExtendedLifePolicy()
+        let activated = now.addingTimeInterval(-3600) // 1h old
+        policy.observe(age: 3600, sessionID: session, at: now, monotonicAt: 1000)
+
+        // Phone wall-clock jumps +10 days ahead, while monotonic boot time only advanced 60s.
+        let jumpedNow = now.addingTimeInterval(10 * 86_400)
+        XCTAssertEqual(
+            policy.evaluate(
+                extended: true,
+                activeSession: true,
+                sessionID: session,
+                activatedAt: activated,
+                now: jumpedNow,
+                monotonicNow: 1060
+            ),
+            .none
+        )
+        XCTAssertFalse(
+            policy.isWithinPulseWindow(
+                sessionID: session,
+                activatedAt: activated,
+                now: jumpedNow,
+                monotonicNow: 1060
+            )
+        )
+    }
 }

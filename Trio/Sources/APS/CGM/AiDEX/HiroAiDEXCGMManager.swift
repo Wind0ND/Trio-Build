@@ -260,6 +260,7 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
 
     func delete() async {
         locked { deleted = true; pendingSample = nil }
+        SecItemDelete(credentialQuery as CFDictionary)
         await MainActor.run { self.connection?.stop(); self.connection = nil }
         await cgmManagerDelegate?.cgmManagerWantsDeletion(self)
     }
@@ -269,11 +270,13 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
         #if !targetEnvironment(simulator)
         let snapshot = locked { (selectedPeripheralID, activateNewSensor && timeline == nil, activationAttemptedAt, timeline?.startedAt, standardLifetimeActivation) }
         let attempted = snapshot.2 ?? readActivationAttempt()
+        let allowRestoration = cgmManagerDelegate != nil
         guard let native = AiDEXNativeConnection(serial: serial, peripheralID: snapshot.0, pairKey: readPairKey(),
                                                  activateNewSensor: snapshot.1, activationAttemptedAt: attempted,
                                                  expectedStart: snapshot.3,
                                                  activationLifetimeExtraDays: snapshot.1 && !snapshot.4 ? AiDEXActivationLifetimePreference.extraDays() : 0,
-                                                 lifetimePreparationStarted: hasLifetimePreparationAttempt()) else { return }
+                                                 lifetimePreparationStarted: hasLifetimePreparationAttempt(),
+                                                 restorationEnabled: allowRestoration) else { return }
         connection = native
         native.persistActivationAttempt = { [weak self] date in self?.saveActivationAttempt(date) ?? false }
         native.preserveLifetimeOriginal = { [weak self] table in self?.preserveLifetimeOriginal(table) ?? false }

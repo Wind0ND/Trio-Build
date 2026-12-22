@@ -70,6 +70,10 @@ import Testing
             ("G7CGMManager", "sessionEnded"),
             ("G7CGMManager", "connectionRefused"),
             ("G7CGMManager", "signalLoss"),
+            ("OttaiCGMManager", "syai.signalLost"),
+            ("OttaiCGMManager", "syai.expired"),
+            ("OttaiCGMManager", "syai.failed"),
+            ("OttaiCGMManager", "syai.unactivated"),
             ("trio.aps", "glucoseDataStale"),
             ("trio.therapyProfiles", "scheduledSwitch.pending"),
             ("trio.therapyProfiles", "scheduledSwitch.failed")
@@ -267,5 +271,20 @@ import Testing
     ) func trioProfileConcepts(alertID: String, expected: Alert.CatalogConcept) {
         #expect(AlertCatalogRegistry.lookup(id("trio.therapyProfiles", alertID))?.concept == expected)
         #expect(AlertCatalogRegistry.lookup(id("trio.therapyProfiles", alertID))?.category == "Profiles")
+    }
+
+    @Test("every Ottai lifecycle alert has a .timeSensitive catalog entry") func ottaiEntriesAreComplete() {
+        let expected: [(String, String, Alert.CatalogConcept)] = [
+            ("syai.signalLost", "Connectivity", .cgmReconnectNeeded),
+            ("syai.expired", "Sensor", .cgmExpired),
+            ("syai.failed", "Sensor", .cgmReplacementNeeded),
+            ("syai.unactivated", "Sensor", .cgmReplacementNeeded)
+        ]
+        for (alertID, category, concept) in expected {
+            let entry = AlertCatalogRegistry.lookup(id("OttaiCGMManager", alertID))
+            #expect(entry?.interruptionLevel == .timeSensitive)
+            #expect(entry?.category == category)
+            #expect(entry?.concept == concept)
+        }
     }
 }

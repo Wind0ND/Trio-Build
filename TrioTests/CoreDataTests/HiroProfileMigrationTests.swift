@@ -6,7 +6,9 @@ import Testing
 
 @Suite("Hiro profile schema migration") struct HiroProfileMigrationTests {
     @Test("Historical stores migrate without losing glucose provenance", arguments: [
-        "TrioCoreDataPersistentContainer", "TrioCoreDataPersistentContainerV2"
+        "TrioCoreDataPersistentContainer",
+        "TrioCoreDataPersistentContainerV2",
+        "TrioCoreDataPersistentContainerUpstream110"
     ]) func migratesHistoricalStore(version: String) throws {
         let bundle = Bundle(for: CoreDataStack.self)
         let directory = try #require(bundle.url(forResource: "TrioCoreDataPersistentContainer", withExtension: "momd"))
@@ -33,6 +35,11 @@ import Testing
                 sample.setValue(true, forKey: "isSimulated")
                 sample.setValue(2, forKey: "noise")
             }
+            if oldModel.entitiesByName["TherapyProfileStored"] != nil {
+                let profile = NSEntityDescription.insertNewObject(forEntityName: "TherapyProfileStored", into: oldContext)
+                profile.setValue(id, forKey: "id")
+                profile.setValue("Upstream Default", forKey: "name")
+            }
             try oldContext.save()
             oldContext.reset()
         }
@@ -55,6 +62,13 @@ import Testing
             if version.hasSuffix("V2") {
                 #expect((row.value(forKey: "isSimulated") as? NSNumber)?.boolValue == true)
                 #expect((row.value(forKey: "noise") as? NSNumber)?.intValue == 2)
+            }
+            if version.hasSuffix("Upstream110") {
+                #expect(row.value(forKey: "isSimulated") == nil)
+                let profileReq = NSFetchRequest<NSManagedObject>(entityName: "TherapyProfileStored")
+                let profiles = try context.fetch(profileReq)
+                #expect(profiles.count == 1)
+                #expect(profiles.first?.value(forKey: "name") as? String == "Upstream Default")
             }
         }
     }

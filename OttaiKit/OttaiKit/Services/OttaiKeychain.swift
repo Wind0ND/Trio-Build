@@ -19,14 +19,26 @@ public enum OttaiKeychain {
     private static let installDeviceIdKey = "syai.install.deviceId"
 
     public static func loadOrCreateInstallDeviceId() -> String {
-        if let data = load(account: installDeviceIdKey),
-           let existing = String(data: data, encoding: .utf8), !existing.isEmpty
-        {
+        if let existing = peekInstallDeviceId() {
             return existing
         }
         let fresh = makeInstallDeviceId()
         save(Data(fresh.utf8), account: installDeviceIdKey)
         return fresh
+    }
+
+    public static func peekInstallDeviceId() -> String? {
+        guard let data = load(account: installDeviceIdKey),
+              let existing = String(data: data, encoding: .utf8), !existing.isEmpty
+        else {
+            return nil
+        }
+        return existing
+    }
+
+    public static func peekInstallUUID() -> String? {
+        guard let full = peekInstallDeviceId() else { return nil }
+        return full.components(separatedBy: ":").last ?? full
     }
 
     /// `"Syai Tag:i:n:<uuid>"`, the same self-chosen shape the official app uses on
@@ -51,36 +63,50 @@ public enum OttaiKeychain {
         return full.components(separatedBy: ":").last ?? full
     }
 
+    private static let defaultNamespace = "OttaiCGMManager"
+
     /// Keychain slot for one manager type. Syai Ultra and Ottai are separate
     /// accounts on separate backends and must not overwrite each other's session.
     private static func accountKey(_ namespace: String) -> String {
-        namespace.isEmpty ? accountSessionKey : "\(accountSessionKey).\(namespace)"
+        let effective = namespace.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = effective.isEmpty ? defaultNamespace : effective
+        return "\(accountSessionKey).\(resolved)"
     }
 
-    public static func saveAccount(_ session: OttaiAccountSession, namespace: String = "") {
+    public static func saveAccount(_ session: OttaiAccountSession, namespace: String = "OttaiCGMManager") {
         guard let data = try? JSONEncoder().encode(session) else { return }
         save(data, account: accountKey(namespace))
     }
 
-    public static func loadAccount(namespace: String = "") -> OttaiAccountSession? {
+    public static func loadAccount(namespace: String = "OttaiCGMManager") -> OttaiAccountSession? {
         guard let data = load(account: accountKey(namespace)) else { return nil }
         return try? JSONDecoder().decode(OttaiAccountSession.self, from: data)
     }
 
-    public static func deleteAccount(namespace: String = "") {
+    public static func deleteAccount(namespace: String = "OttaiCGMManager") {
         delete(account: accountKey(namespace))
     }
 
     private static func save(_ data: Data, account: String) {
-        delete(account: account)
-        let query: [String: Any] = [
+        let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+            kSecAttrAccount as String: account
         ]
-        SecItemAdd(query as CFDictionary, nil)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return
+        }
+        if updateStatus != errSecItemNotFound {
+            // Upgrade legacy items whose accessibility class prevents in-place attribute mutation.
+            SecItemDelete(baseQuery as CFDictionary)
+        }
+        let addQuery = baseQuery.merging(attributes) { _, new in new }
+        SecItemAdd(addQuery as CFDictionary, nil)
     }
 
     private static func load(account: String) -> Data? {

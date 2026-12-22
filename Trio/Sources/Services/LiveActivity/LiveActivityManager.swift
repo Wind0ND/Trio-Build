@@ -445,10 +445,20 @@ final class LiveActivityData: ObservableObject {
         }()
         let content = ActivityContent(state: state, staleDate: staleDate)
 
+        var startedRecreationInForeground = false
+        var recreationBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+        defer {
+            if recreationBackgroundTaskID != .invalid {
+                endBackgroundTaskSafely(&recreationBackgroundTaskID, taskName: "Recreate Live Activity")
+            }
+        }
+
         if let active = currentActivity,
            active.needsRecreation(updatingPrivateContent: state.privacy != nil),
            UIApplication.shared.applicationState == .active
         {
+            startedRecreationInForeground = true
+            recreationBackgroundTaskID = startBackgroundTask(withName: "Recreate Live Activity")
             debug(.liveActivity, "Recreating Live Activity \(active.activity.id)")
             await endActivity(isAuthorized: isAuthorized)
             for _ in 0 ..< 10 {
@@ -477,7 +487,7 @@ final class LiveActivityData: ObservableObject {
             lastPublished = (stillCurrent.activity.id, state, staleDate)
             recordPublication()
         } else {
-            guard allowBackgroundRequest || UIApplication.shared.applicationState == .active else {
+            guard allowBackgroundRequest || startedRecreationInForeground || UIApplication.shared.applicationState == .active else {
                 debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
                 return
             }
@@ -496,7 +506,7 @@ final class LiveActivityData: ObservableObject {
                       (state.privacy != nil) == PrivacyPreference.displayEnabled,
                       currentActivity == nil
                 else { return }
-                guard allowBackgroundRequest || UIApplication.shared.applicationState == .active else {
+                guard allowBackgroundRequest || startedRecreationInForeground || UIApplication.shared.applicationState == .active else {
                     debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
                     return
                 }
@@ -565,46 +575,98 @@ final class LiveActivityData: ObservableObject {
         }
     }
 
-    /// Restarts the live activity from a Live Activity Intent.
-    @MainActor func restartActivityFromLiveActivityIntent() async {
-        await pushTask?.value
-        guard let authorized = await prepareActivity() else { return }
-        await endActivity(isAuthorized: authorized)
+    enum RestartError: LocalizedError {
+        case disabledOrUnauthorized
+        case noFreshGlucose
+        case startFailed
 
-        for _ in 0 ..< 10 {
-            guard authorized(), !Task.isCancelled else { return }
-            if (currentActivity == nil || currentActivity?.activity.activityState == .ended) &&
-                !Activity<LiveActivityAttributes>.activities.contains(where: { $0.activityState != .ended && $0.activityState != .dismissed })
-            {
-                break
+        var errorDescription: String? {
+            switch self {
+            case .disabledOrUnauthorized:
+                return String(localized: "Live Activities are disabled or not authorized.")
+            case .noFreshGlucose:
+                return String(localized: "No recent glucose data available to start Live Activity.")
+            case .startFailed:
+                return String(localized: "Live Activity could not be started.")
             }
-            debug(.liveActivity, "Waiting for Live Activity to end")
-            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// Restarts the live activity from a Live Activity Intent, serializing with `pushTask`
+    /// and prefetching snapshot data before tearing down the existing Live Activity.
+    @MainActor func restartActivityFromLiveActivityIntent() async throws {
+        while let existing = pushTask {
+            await existing.value
         }
 
-        // Wait only the remaining teardown cooldown so iOS has released the previous slot.
-        let remaining = LiveActivityLifecycle.cooldownRemaining(
-            since: lastActivityEndedAt,
-            cooldown: Self.springBoardTeardownCooldown
-        )
-        if remaining > 0 {
-            debug(.liveActivity, "Waiting \(String(format: "%.2f", remaining))s for iOS to clean up the ended Live Activity")
-            try? await Task.sleep(for: .seconds(remaining))
-        }
+        var capturedError: Error?
+        let restartTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                guard let authorized = await self.prepareActivity() else {
+                    throw RestartError.disabledOrUnauthorized
+                }
+                await self.loadGlucose(schedule: false)
+                await self.loadDetermination(schedule: false)
+                await self.loadOverrides(schedule: false)
+                await self.loadTempTarget(schedule: false)
+                self.data.iob = self.iobService.currentIOB
+                self.data.widgetItems = UserDefaults.standard.loadLiveActivityOrderFromUserDefaults()
+                    ?? LiveActivityAttributes.LiveActivityItem.defaultItems
 
-        guard authorized(), !Task.isCancelled else { return }
-        await loadGlucose(schedule: false)
-        await loadDetermination(schedule: false)
-        if data.override == nil { await loadOverrides(schedule: false) }
-        if data.tempTarget == nil { await loadTempTarget(schedule: false) }
-        if data.widgetItems == nil {
-            data.widgetItems = UserDefaults.standard.loadLiveActivityOrderFromUserDefaults()
-                ?? LiveActivityAttributes.LiveActivityItem.defaultItems
-        }
-        guard authorized(), !Task.isCancelled else { return }
-        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized, allowBackgroundRequest: true)
+                guard PrivacyPreference.displayEnabled || !(self.data.glucoseFromPersistence?.isEmpty ?? true) else {
+                    throw RestartError.noFreshGlucose
+                }
+                guard authorized(), !Task.isCancelled else {
+                    throw RestartError.disabledOrUnauthorized
+                }
 
-        info(.liveActivity, "Restarted Live Activity from shortcut")
+                await self.endActivity(isAuthorized: authorized)
+
+                for _ in 0 ..< 10 {
+                    guard authorized(), !Task.isCancelled else { return }
+                    if (self.currentActivity == nil || self.currentActivity?.activity.activityState == .ended) &&
+                        !Activity<LiveActivityAttributes>.activities.contains(where: { $0.activityState != .ended && $0.activityState != .dismissed })
+                    {
+                        break
+                    }
+                    debug(.liveActivity, "Waiting for Live Activity to end")
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+
+                // Wait only the remaining teardown cooldown so iOS has released the previous slot.
+                let remaining = LiveActivityLifecycle.cooldownRemaining(
+                    since: self.lastActivityEndedAt,
+                    cooldown: Self.springBoardTeardownCooldown
+                )
+                if remaining > 0 {
+                    debug(.liveActivity, "Waiting \(String(format: "%.2f", remaining))s for iOS to clean up the ended Live Activity")
+                    try? await Task.sleep(for: .seconds(remaining))
+                }
+
+                guard authorized(), !Task.isCancelled else {
+                    throw RestartError.disabledOrUnauthorized
+                }
+                await self.pushContent(glucose: self.data.glucoseFromPersistence, isAuthorized: authorized, allowBackgroundRequest: true)
+                guard self.currentActivity != nil else {
+                    throw RestartError.startFailed
+                }
+                info(.liveActivity, "Restarted Live Activity from shortcut")
+            } catch {
+                capturedError = error
+            }
+        }
+        pushTask = restartTask
+        await restartTask.value
+        if pushTask == restartTask {
+            pushTask = nil
+            if hasPendingPush && !Task.isCancelled {
+                schedulePush(immediate: pendingImmediate)
+            }
+        }
+        if let capturedError {
+            throw capturedError
+        }
     }
 }
 

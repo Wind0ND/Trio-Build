@@ -35,7 +35,8 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "hiro.core.diagnostics.sqlite", qos: .utility)
-    private let database: HiroSQLiteDatabase?
+    private let databaseURL: URL?
+    private var database: HiroSQLiteDatabase?
     private let retention: TimeInterval
     private let maxEvents: Int
     private let now: @Sendable () -> Date
@@ -49,13 +50,28 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
         maxEvents: Int = 4000,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
+        self.databaseURL = databaseURL
         self.retention = retention
         self.maxEvents = maxEvents
         self.now = now
-        let db = try? HiroSQLiteDatabase(url: databaseURL)
-        self.database = db
-        if let db {
-            try? db.execute("""
+        self.database = Self.openConfiguredDatabase(at: databaseURL)
+        if database != nil {
+            pruneLocked(at: now())
+        }
+    }
+
+    private func ensureDatabaseLocked() -> HiroSQLiteDatabase? {
+        if let database { return database }
+        guard let databaseURL else { return nil }
+        let opened = Self.openConfiguredDatabase(at: databaseURL)
+        database = opened
+        return opened
+    }
+
+    private static func openConfiguredDatabase(at databaseURL: URL?) -> HiroSQLiteDatabase? {
+        guard let db = try? HiroSQLiteDatabase(url: databaseURL) else { return nil }
+        do {
+            try db.execute("""
                 CREATE TABLE IF NOT EXISTS diagnostic_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     timestamp REAL NOT NULL,
@@ -67,12 +83,15 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
                 );
                 CREATE INDEX IF NOT EXISTS idx_diag_ts ON diagnostic_events(timestamp);
             """)
-            pruneLocked(at: now())
+            return db
+        } catch {
+            return nil
         }
     }
 
     public func enqueue(_ record: HiroDiagnosticRecord) {
         queue.async { [self] in
+            guard ensureDatabaseLocked() != nil else { return }
             insertLocked(record)
             cachedRowCount += 1
             insertsSincePrune += 1
@@ -86,7 +105,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     public func insertBatchSync(_ records: [HiroDiagnosticRecord]) {
         guard !records.isEmpty else { return }
         queue.sync {
-            guard let database else { return }
+            guard let database = ensureDatabaseLocked() else { return }
             try? database.transaction {
                 for record in records {
                     insertLocked(record)
@@ -98,7 +117,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
 
     public func query(in window: DateInterval?) -> [HiroDiagnosticRecord] {
         queue.sync { () -> [HiroDiagnosticRecord] in
-            guard let database else { return [] }
+            guard let database = ensureDatabaseLocked() else { return [] }
             let cutoff = now().addingTimeInterval(-retention).timeIntervalSince1970
             let lower = window.map { max(cutoff, $0.start.timeIntervalSince1970) } ?? cutoff
             let upper = window?.end.timeIntervalSince1970
@@ -149,7 +168,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
     }
 
     private func insertLocked(_ record: HiroDiagnosticRecord) {
-        guard let database else { return }
+        guard let database = ensureDatabaseLocked() else { return }
         _ = try? database.withStatement("""
             INSERT INTO diagnostic_events(timestamp, feature, stage, outcome, attempt, count)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6);
@@ -160,16 +179,16 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
             HiroSQLiteDatabase.bindText(stmt, index: 4, value: record.outcome)
             HiroSQLiteDatabase.bindInt(stmt, index: 5, value: record.attempt)
             HiroSQLiteDatabase.bindInt(stmt, index: 6, value: record.count)
-            _ = sqlite3_step(stmt)
+            try database.stepDone(stmt)
         }
     }
 
     private func pruneLocked(at date: Date) {
-        guard let database else { return }
+        guard let database = ensureDatabaseLocked() else { return }
         let cutoff = date.addingTimeInterval(-retention).timeIntervalSince1970
         _ = try? database.withStatement("DELETE FROM diagnostic_events WHERE timestamp < ?1;") { stmt in
             sqlite3_bind_double(stmt, 1, cutoff)
-            _ = sqlite3_step(stmt)
+            try database.stepDone(stmt)
         }
 
         let total: Int = (try? database.withStatement("SELECT COUNT(*) FROM diagnostic_events;") { stmt -> Int in
@@ -222,7 +241,7 @@ public final class HiroDiagnosticSQLiteStore: @unchecked Sendable {
                 for id in toDelete {
                     sqlite3_reset(stmt)
                     sqlite3_bind_int64(stmt, 1, id)
-                    _ = sqlite3_step(stmt)
+                    try database.stepDone(stmt)
                 }
             }
         }

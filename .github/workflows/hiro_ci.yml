@@ -3,7 +3,10 @@ name: Hiro CI
 on:
   push:
     branches:
+      - 'dev'
       - 'refactor/hiro-v2-*'
+      - 'fix/**'
+      - 'feat/**'
   workflow_dispatch:
     inputs:
       run_watch:
@@ -107,6 +110,12 @@ jobs:
 
       - name: Test HiroExtensionsTests
         run: '"$RUNNER_TEMP/run_logged.sh" HiroExtensionsTests python3 HiroExtensionsTests/run.py'
+
+      - name: Test OttaiActivationTests
+        run: '"$RUNNER_TEMP/run_logged.sh" OttaiActivationTests python3 OttaiActivationTests/run.py'
+
+      - name: Test SibionicsCore
+        run: '"$RUNNER_TEMP/run_logged.sh" SibionicsCore swift test --package-path HiroSibionicsKit/SibionicsCore --scratch-path "$RUNNER_TEMP/spm-tests/SibionicsCore"'
 
       - name: Build iOS simulator targets for core packages
         run: |
@@ -226,6 +235,21 @@ jobs:
           assert s.get("passedTests", 0) > 0, s
           assert s.get("failedTests", 0) == 0, s
           PY
+
+      - name: Trim DerivedData before caching
+        if: always() && github.event_name == 'push' && steps.dd-restore.outputs.cache-hit != 'true'
+        run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          find "$DD" -type d -name 'Logs' -prune -exec rm -rf {} + 2>/dev/null || true
+          find "$DD" -name '*.xcactivitylog' -delete 2>/dev/null || true
+          find "$DD" -type d -name 'Index.noindex' -prune -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Save DerivedData
+        if: always() && github.event_name == 'push' && steps.dd-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-hiro-ci-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-${{ github.sha }}
 
       - name: Upload CI verification artifacts
         if: always()

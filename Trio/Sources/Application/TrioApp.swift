@@ -53,6 +53,12 @@ extension Notification.Name {
     }
 
     static let resolver = makeResolver()
+    @MainActor private static var initializationTask: Task<Void, Never>?
+
+    /// Awaits asynchronous Core Data and service graph initialization when launched cold by an AppIntent.
+    @MainActor static func waitForInitialization() async {
+        await initializationTask?.value
+    }
 
     /// Swinject passes the synchronized resolver to every factory as `r`, so stored resolvers are locked too.
     /// `extra` goes last so its registrations replace the app's; tests use it to swap in their CoreData stack.
@@ -201,7 +207,7 @@ extension Notification.Name {
     /// Performs CoreDataStack initialization asynchronously and notifies the UI
     /// of completion or errors via notifications.
     private func deferredInitialization() {
-        Task {
+        let task = Task {
             do {
                 try await coreDataStack.initializeStack()
 
@@ -254,6 +260,11 @@ extension Notification.Name {
                     Foundation.NotificationCenter.default.post(name: .initializationError, object: nil)
                 }
             }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { Self.initializationTask = task }
+        } else {
+            Task { @MainActor in Self.initializationTask = task }
         }
     }
 

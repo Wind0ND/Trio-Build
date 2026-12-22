@@ -6,7 +6,8 @@ extension Date {
     }
 
     func toMedtrumSeconds() -> Data {
-        let data = UInt64(timeIntervalSince1970 - baseUnix)
+        let clamped = max(0, min(Double(UInt32.max), timeIntervalSince1970 - baseUnix))
+        let data = UInt64(clamped)
         return data.toData(length: 4)
     }
 }

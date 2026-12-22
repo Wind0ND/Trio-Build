@@ -109,9 +109,15 @@ import Testing
             ),
             (
                 "OttaiCGMManager",
-                ["sensors": ["activeMAC": "AABBCCDDEE04", "pendingBind": ["mac": "AABBCCDDEE05"]]],
-                "activeMAC: AABBCCDDEE04 pendingBind: AABBCCDDEE05",
-                "activeMAC: <device-1> pendingBind: <device-2>"
+                ["sensors": ["activeMAC": "AA:BB:CC:DD:EE:04", "pendingBind": ["mac": "AABBCCDDEE05", "serial": "OTTSYN0005"]]],
+                "activeMAC: AA:BB:CC:DD:EE:04 bare AABBCCDDEE04 pendingBind: AABBCCDDEE05 serial OTTSYN0005",
+                "activeMAC: <device-1> bare <device-2> pendingBind: <device-3> serial <cgm-serial-1>"
+            ),
+            (
+                "AiDEXCGMManager",
+                ["serial": "260120188D", "peripheralID": "8C1D2E3F-0000-4000-8000-00000000CD34"],
+                "AiDEX serial 260120188D peripheral 8C1D2E3F-0000-4000-8000-00000000CD34",
+                "AiDEX serial <cgm-serial-1> peripheral <device-1>"
             ),
             (
                 "EversenseKit",

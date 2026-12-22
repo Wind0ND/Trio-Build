@@ -50,15 +50,22 @@ import AppIntents
 enum HiroMealAlarmActions {
     static let changed = Notification.Name("hiro.mealAlarm.stopped")
     static let key = "hiro.mealAlarm.stop.v1"
+    private static let lock = NSLock()
+
     static func stopped(id: UUID, at date: Date = Date()) {
-        UserDefaults.standard.set(["id": id.uuidString, "at": date], forKey: key)
+        lock.withLock {
+            UserDefaults.standard.set(["id": id.uuidString, "at": date], forKey: key)
+        }
         Foundation.NotificationCenter.default.post(name: changed, object: nil)
     }
+
     static func take(for id: UUID, now: Date = Date()) -> Date? {
-        guard let saved = UserDefaults.standard.dictionary(forKey: key), saved["id"] as? String == id.uuidString,
-              let date = saved["at"] as? Date else { return nil }
-        UserDefaults.standard.removeObject(forKey: key)
-        return date <= now.addingTimeInterval(30) && now.timeIntervalSince(date) < 360 * 60 ? min(date, now) : nil
+        lock.withLock {
+            guard let saved = UserDefaults.standard.dictionary(forKey: key), saved["id"] as? String == id.uuidString,
+                  let date = saved["at"] as? Date else { return nil }
+            UserDefaults.standard.removeObject(forKey: key)
+            return date <= now.addingTimeInterval(30) && now.timeIntervalSince(date) < 360 * 60 ? min(date, now) : nil
+        }
     }
 }
 /// A tap on a live presentation acts on that occurrence only. Opening the
@@ -202,7 +209,7 @@ extension HiroHighRepeatPolicy {
                 windows[alarm.id] = window(for: alarm.id, at: now, defaults: defaults)
             }
         }
-        guard let start = windows.values.map(\.issued).min(), let end = windows.values.map(\.through).max() else { return [] }
+        guard let start = windows.values.map(\.lowerBound).min(), let end = windows.values.map(\.through).max() else { return [] }
         let context = stack.newTaskContext()
         do {
             let doses = try await context.perform { () throws -> [Date] in

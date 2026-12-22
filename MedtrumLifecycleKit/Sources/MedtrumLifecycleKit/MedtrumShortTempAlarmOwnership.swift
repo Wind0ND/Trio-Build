@@ -20,7 +20,18 @@ public struct MedtrumShortTempAlarmOwnership: Codable {
     public init() {}
     public mutating func reserve(commandID: UUID, deadline: Date) -> Ticket? {
         guard !closed.contains(commandID),
-              cleanupTickets.count < 32, records.count < 64 else { return nil }
+              cleanupTickets.count < 32 else { return nil }
+        if !records.contains(where: { $0.commandID == commandID && !$0.resolved }), records.count >= 64 {
+            // Evict oldest resolved tombstones that have no pending cleanup tickets left,
+            // or cap resolved tombstones FIFO so active pulses never permanently lock out at 64 records.
+            records.removeAll { $0.resolved && $0.tickets.isEmpty }
+            if records.count >= 64, let oldestResolved = records.firstIndex(where: \.resolved) {
+                records.remove(at: oldestResolved)
+            }
+        }
+        guard records.count < 64 || records.contains(where: { $0.commandID == commandID && !$0.resolved }) else {
+            return nil
+        }
         if !records.contains(where: { $0.commandID == commandID && !$0.resolved }) {
             records.append(Record(commandID: commandID, generation: UUID()))
         }
@@ -39,7 +50,11 @@ public struct MedtrumShortTempAlarmOwnership: Codable {
         if !records.contains(where: { $0.tickets.contains(where: { $0.id == ticket.id }) }) {
             var late = ticket
             late.accepted = true
-            records.append(Record(commandID: ticket.commandID, generation: ticket.generation, resolved: true, tickets: [late]))
+            if let existingResolved = records.firstIndex(where: { $0.commandID == ticket.commandID && $0.resolved }) {
+                records[existingResolved].tickets.append(late)
+            } else {
+                records.append(Record(commandID: ticket.commandID, generation: ticket.generation, resolved: true, tickets: [late]))
+            }
         }
         return false
     }
@@ -58,7 +73,11 @@ public struct MedtrumShortTempAlarmOwnership: Codable {
     public mutating func requestCleanup(_ ticket: Ticket) {
         for index in records.indices { records[index].tickets.removeAll { $0.id == ticket.id } }
         records.removeAll { $0.resolved && $0.tickets.isEmpty }
-        records.append(Record(commandID: ticket.commandID, generation: ticket.generation, resolved: true, tickets: [ticket]))
+        if let existingIndex = records.firstIndex(where: { $0.commandID == ticket.commandID && $0.resolved }) {
+            records[existingIndex].tickets.append(ticket)
+        } else {
+            records.append(Record(commandID: ticket.commandID, generation: ticket.generation, resolved: true, tickets: [ticket]))
+        }
     }
     public mutating func recordStop(_ commandID: UUID, until: Date) {
         for index in records.indices where records[index].commandID == commandID && !records[index].resolved {

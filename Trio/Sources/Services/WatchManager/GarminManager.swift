@@ -472,7 +472,12 @@ final class BaseGarminManager: NSObject, GarminManager, Injectable {
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: GlucoseStored.self,
             onContext: context,
-            predicate: glucoseStorage.activeReadings(matching: NSPredicate.glucose),
+            predicate: glucoseStorage.activeReadings(
+                matching: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    .glucose,
+                    .validDisplayGlucose
+                ])
+            ),
             key: "date",
             ascending: false,
             fetchLimit: limit

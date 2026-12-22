@@ -9,9 +9,12 @@ enum HiroRapidGlucosePreferences {
     static func thresholdKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".threshold" }
     static func glucoseLimitKey(_ direction: Direction) -> String { "hiro.rapidGlucose." + direction.rawValue + ".glucoseLimit" }
 
+    static let glucoseLimitRangeMmolL: ClosedRange<Double> = 2.0 ... 25.0
+
     static func glucoseLimitMgDL(_ direction: Direction, defaults: UserDefaults) -> Double? {
         let mmolL = defaults.double(forKey: glucoseLimitKey(direction))
-        return mmolL > 0 && (mmolL * 18).isFinite ? mmolL * 18 : nil
+        guard mmolL.isFinite, glucoseLimitRangeMmolL.contains(mmolL), (mmolL * 18).isFinite else { return nil }
+        return mmolL * 18
     }
 
     static func identifier(_ direction: Direction) -> Alert.Identifier {
@@ -99,18 +102,22 @@ final class HiroRapidGlucoseAlarms {
             let sessionStart = latest.sessionStartDate ?? latest.activationDate
             let sessionOwner = source + "|" + (sessionStart.map { String($0.timeIntervalSince1970) } ?? "unknown")
                 + "|" + (latest.transmitterID ?? "unknown")
-            // Legacy remote sources may have no manager cadence; use their observed elapsed time.
-            let observedInterval = policy.lastProcessedAt.map { latest.dateString.timeIntervalSince($0) } ?? 60
+            // Legacy remote sources may have no manager cadence; bootstrap at 300s so 5-min cloud transit delays are accepted,
+            // then adapt to observed elapsed intervals on subsequent samples.
+            let observedInterval = policy.lastProcessedAt.map { latest.dateString.timeIntervalSince($0) } ?? 300
             let cadence = expectedInterval ?? max(45, min(300, observedInterval))
+            let riseMinimum = HiroRapidGlucosePreferences.glucoseLimitMgDL(.rise, defaults: defaults)
+            let fallMaximum = HiroRapidGlucosePreferences.glucoseLimitMgDL(.fall, defaults: defaults)
+            let latestMgDL = Double(glucose)
             guard let update = policy.ingest(
-                .init(date: latest.dateString, mgDL: Double(glucose)),
+                .init(date: latest.dateString, mgDL: latestMgDL),
                 source: sessionOwner,
                 now: now,
                 expectedInterval: cadence,
                 riseThreshold: HiroRapidGlucosePreferences.threshold(.rise, defaults: defaults) * 18,
                 fallThreshold: HiroRapidGlucosePreferences.threshold(.fall, defaults: defaults) * 18,
-                riseGlucoseMinimum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.rise, defaults: defaults),
-                fallGlucoseMaximum: HiroRapidGlucosePreferences.glucoseLimitMgDL(.fall, defaults: defaults)
+                riseGlucoseMinimum: riseMinimum,
+                fallGlucoseMaximum: fallMaximum
             ) else {
                 return ([], [])
             }
@@ -126,10 +133,25 @@ final class HiroRapidGlucoseAlarms {
                     identifier: identifier.alertIdentifier,
                     at: now
                 )
+                let isEnabled = HiroRapidGlucosePreferences.enabled(direction, defaults: defaults)
                 guard let signal = update.signal,
                       signal.direction == direction,
                       !paused,
-                      HiroRapidGlucosePreferences.enabled(direction, defaults: defaults) else {
+                      isEnabled else {
+                    if firing.contains(direction), update.isCollecting, !paused, isEnabled {
+                        let withinLimit: Bool = direction == .rise
+                            ? (riseMinimum.map { latestMgDL > $0 } ?? true)
+                            : (fallMaximum.map { latestMgDL < $0 } ?? true)
+                        let trendReversed: Bool = {
+                            guard let delta = update.latestDeltaMgDL else { return false }
+                            return direction == .rise ? delta <= 0 : delta >= 0
+                        }()
+                        if withinLimit && !trendReversed {
+                            // Keep an actively ringing rapid alarm alive across a brief BLE gap
+                            // while new post-gap readings continue in the hazardous range.
+                            continue
+                        }
+                    }
                     if firing.remove(direction) != nil {
                         retractions.append(identifier)
                     }

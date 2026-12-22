@@ -159,6 +159,7 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
     public private(set) var colorMode: String?
     public private(set) var showBaseline: Bool?
     public private(set) var coverPreset: String?
+    public private(set) var palettePreset: String?
 
     public init(
         readings: [PrivacyReading],
@@ -175,8 +176,10 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         self.colorMode = colorMode == .perPoint ? nil : colorMode.rawValue
         self.showBaseline = showBaseline ? nil : false
         self.coverPreset = coverPreset.flatMap { $0 == .vinylDark ? nil : $0.rawValue }
-        // A future or invalid reading cannot become the color/freshness anchor.
-        let valid = readings.filter { $0.mgDL.isFinite && $0.mgDL > 0 && $0.mgDL <= 1000 && $0.date <= now }
+        self.palettePreset = palette.preset == .quiet ? nil : palette.preset.rawValue
+        // A future (> +120 s skew) or invalid reading cannot become the color/freshness anchor.
+        let horizon = now.addingTimeInterval(120)
+        let valid = readings.filter { $0.mgDL.isFinite && $0.mgDL > 0 && $0.mgDL <= 1000 && $0.date <= horizon }
             .sorted { $0.date > $1.date }
         measuredAt = valid.first?.date
         // Only a validated current-grid receipt may extend presentation. Arbitrary old history is not freshened.
@@ -225,6 +228,7 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
     public var resolvedColorMode: PrivacyColorMode { PrivacyColorMode.resolved(rawValue: colorMode) }
     public var resolvedShowBaseline: Bool { showBaseline ?? true }
     public var resolvedCoverPreset: PrivacyCoverPreset { PrivacyCoverPreset.resolved(rawValue: coverPreset) }
+    public var resolvedPalettePreset: PrivacyPalettePreset { PrivacyPalettePreset.resolved(rawValue: palettePreset) }
 
     public var waveformHeights: [Double?] { heights }
     public var wideWaveformHeights: [Double?] {
@@ -266,12 +270,16 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
     public func replacingAppearance(
         meterStyle: PrivacyMeterStyle,
         colorMode: PrivacyColorMode,
-        showBaseline: Bool
+        showBaseline: Bool,
+        palettePreset: PrivacyPalettePreset? = nil
     ) -> Self {
         var copy = self
         copy.meterStyle = meterStyle == .bars ? nil : meterStyle.rawValue
         copy.colorMode = colorMode == .perPoint ? nil : colorMode.rawValue
         copy.showBaseline = showBaseline ? nil : false
+        if let palettePreset {
+            copy.palettePreset = palettePreset == .quiet ? nil : palettePreset.rawValue
+        }
         return copy
     }
 }

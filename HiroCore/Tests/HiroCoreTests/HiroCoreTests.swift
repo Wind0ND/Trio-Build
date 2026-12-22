@@ -161,4 +161,47 @@ final class HiroCoreTests: XCTestCase {
         XCTAssertEqual(rows.first?.count, 5)
         XCTAssertEqual(rows.last?.count, 14)
     }
+
+    func testNonCorruptionOpenErrorDoesNotRenameDirectoryOrValidDatabase() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hiro-db-noncorrupt-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Passing a directory path forces SQLITE_CANTOPEN (non-corruption); it must NOT be renamed to .corrupt-*.
+        let invalidTarget = dir.appendingPathComponent("subdir", isDirectory: true)
+        try FileManager.default.createDirectory(at: invalidTarget, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try HiroSQLiteDatabase(url: invalidTarget))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: invalidTarget.path))
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertFalse(files.contains { $0.contains(".corrupt-") })
+    }
+
+    func testSQLitePruneSyncMatchesInMemoryCancelledPlanAndResolvedRetention() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hiro-prune-sync-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("journal.sqlite")
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let store = HiroAlertJournalSQLiteStore(databaseURL: dbURL)
+        let cancelledFuturePlan = JournalAlert(
+            source: "pump",
+            kind: "expiry",
+            title: "Plan",
+            body: "",
+            issuedAt: t0,
+            scheduledFor: t0.addingTimeInterval(7 * 86_400)
+        )
+        store.mutate(now: t0) { journal in
+            journal.issue(cancelledFuturePlan, now: t0)
+            journal.resolve(id: cancelledFuturePlan.id, at: t0.addingTimeInterval(60))
+        }
+        store.flushSync()
+
+        // 2 days after cancellation, pruneSync must delete the cancelled 7-day plan from SQLite too.
+        let t2d = t0.addingTimeInterval(2 * 86_400)
+        store.pruneSync(now: t2d)
+        let reopened = HiroAlertJournalSQLiteStore(databaseURL: dbURL)
+        XCTAssertTrue(reopened.recent(now: t2d).isEmpty)
+    }
 }

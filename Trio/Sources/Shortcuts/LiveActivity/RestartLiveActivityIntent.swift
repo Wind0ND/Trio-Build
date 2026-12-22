@@ -18,12 +18,14 @@ import Foundation
     ///
     /// - Returns: An intent result indicating success.
     @MainActor func perform() async throws -> some ReturnsValue<String> {
+        await TrioApp.waitForInitialization()
         let request = RestartLiveActivityIntentRequest()
         do {
             try await request.performRestart()
+            return .result(value: String(localized: "Trio Live Activity restarted successfully."))
         } catch {
             warning(.liveActivity, "Restarting Live Activity from shortcut failed", error: error)
+            throw error
         }
-        return .result(value: String(localized: "Trio Live Activity restarted successfully."))
     }
 }

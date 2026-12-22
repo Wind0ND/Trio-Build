@@ -391,9 +391,18 @@ public final class SibionicsCGMManager: CGMManager {
         lock.unlock()
 
         if SibionicsGS1WearExtension.applies(to: state.variant) {
+            let observerGate = NSLock()
+            var cachedEnabled = SibionicsGS1WearExtension.isEnabled()
             wearPreferenceObserver = NotificationCenter.default.addObserver(
                 forName: UserDefaults.didChangeNotification, object: nil, queue: nil
             ) { [weak self] _ in
+                let latest = SibionicsGS1WearExtension.isEnabled()
+                let didFlip: Bool = observerGate.withLock {
+                    guard latest != cachedEnabled else { return false }
+                    cachedEnabled = latest
+                    return true
+                }
+                guard didFlip else { return }
                 // Never enter the manager lock on a defaults writer's thread.
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.wearPreferenceChanged() }
             }
@@ -956,17 +965,18 @@ public final class SibionicsCGMManager: CGMManager {
     /// Returns true when a published reading changed the visible status.
     @discardableResult
     private func ingest(_ data: Data, history: Bool) -> Bool {
+        let now = now()
         guard let readings = SibionicsDecoder.readings(
             from: [UInt8](data),
             variant: state.variant,
-            history: history
+            history: history,
+            now: now
         ), !readings.isEmpty
         else { return false }
 
         // The pipeline requires ascending contiguous input; a page may arrive
         // in wire order or descending, and may repeat an index.
         let ordered = SibionicsReadingOrder.orderedUnique(readings)
-        let now = now()
         let replayActiveBefore = historyReplay != nil
         let wasRestoring = session.status == .restoringHistory
         // While the manager owns a replay, the page is history even if it

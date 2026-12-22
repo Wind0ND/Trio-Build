@@ -494,25 +494,27 @@ extension BluetoothManager {
         }
 
         let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey]
-        guard let manufacturerData = manufacturerData as? Data, manufacturerData.count >= 7 else {
-            // Simulator bypass -> 200u
-            scanCompletion?(
-                .success(
-                    peripheral: peripheral,
-                    pumpSN: Data([0x28, 0xD8, 0x12, 0x4A]),
-                    deviceType: 1,
-                    version: 1
+        guard let manufacturerData = manufacturerData as? Data, manufacturerData.count >= 8 else {
+            #if targetEnvironment(simulator)
+                // Simulator bypass -> 200u
+                scanCompletion?(
+                    .success(
+                        peripheral: peripheral,
+                        pumpSN: Data([0x28, 0xD8, 0x12, 0x4A]),
+                        deviceType: 1,
+                        version: 1
+                    )
                 )
-            )
-            // Simulator bypass -> 300u
-            scanCompletion?(
-                .success(
-                    peripheral: peripheral,
-                    pumpSN: Data([0x14, 0x16, 0xDF, 0x52]),
-                    deviceType: 1,
-                    version: 1
+                // Simulator bypass -> 300u
+                scanCompletion?(
+                    .success(
+                        peripheral: peripheral,
+                        pumpSN: Data([0x14, 0x16, 0xDF, 0x52]),
+                        deviceType: 1,
+                        version: 1
+                    )
                 )
-            )
+            #endif
             return
         }
 
@@ -521,12 +523,13 @@ extension BluetoothManager {
         // 2-5 -> PumpSN
         // 6 -> Device type
         // 7 -> Version
+        let base = manufacturerData.startIndex
         scanCompletion?(
             .success(
                 peripheral: peripheral,
-                pumpSN: manufacturerData[2 ..< 6],
-                deviceType: manufacturerData[6],
-                version: manufacturerData[7]
+                pumpSN: Data(manufacturerData[base + 2 ..< base + 6]),
+                deviceType: manufacturerData[base + 6],
+                version: manufacturerData[base + 7]
             )
         )
     }

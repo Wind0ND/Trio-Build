@@ -60,6 +60,8 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
         updateSubject.eraseToAnyPublisher()
     }
 
+    static let maxFutureClockSkew: TimeInterval = 120
+
     private enum Config {
         static let filterTime: TimeInterval = 3.5 * 60
         static let minimumGlucose: Int = 39
@@ -174,7 +176,7 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
         _ glucose: [BloodGlucose],
         in context: NSManagedObjectContext
     ) throws -> [BloodGlucose] {
-        let sanityLimit = Date().addingTimeInterval(300)
+        let sanityLimit = Date().addingTimeInterval(Self.maxFutureClockSkew)
         let futureDated = glucose.filter { $0.dateString > sanityLimit }
         if !futureDated.isEmpty {
             debug(.cgm, "Dropping \(futureDated.count) future-dated glucose reading(s)")
@@ -263,7 +265,7 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
         // live CGM, backfill, Nightscout import all reach here). Enforcing the clock
         // invariant here means no caller can put a future-dated row in the database,
         // and every reader below inherits the guarantee without its own filter.
-        let horizon = Date().addingTimeInterval(120)
+        let horizon = Date().addingTimeInterval(Self.maxFutureClockSkew)
         let plausible = glucose.filter { $0.dateString <= horizon }
         if plausible.count != glucose.count {
             debug(.cgm, "Refused \(glucose.count - plausible.count) future-dated glucose reading(s) at the store choke point")
@@ -390,15 +392,18 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
         let context = makeContext()
         context.name = "addManualGlucose"
 
+        let simulated = settingsManager.settings.cgm == .simulator && mockPumpConnected != false
+
         context.perform {
             let newItem = GlucoseStored(context: context)
             newItem.id = UUID()
             newItem.date = Date()
             newItem.glucose = Int16(glucose)
             newItem.isManual = true
-            newItem.isUploadedToNS = false
-            newItem.isUploadedToHealth = false
-            newItem.isUploadedToTidepool = false
+            newItem.isSimulated = NSNumber(value: simulated)
+            newItem.isUploadedToNS = simulated
+            newItem.isUploadedToHealth = simulated
+            newItem.isUploadedToTidepool = simulated
 
             do {
                 guard context.hasChanges else { return }

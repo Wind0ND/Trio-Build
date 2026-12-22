@@ -306,7 +306,12 @@ enum StateSyncer {
 
         if provenSession, !syncResponse.invalidPayload, !syncResponse.truncated, !state.patchSessionEnded,
            let age = syncResponse.patchAge {
-            state.extendedLifePolicy.observe(age: TimeInterval(age), sessionID: state.patchId, at: syncDate)
+            state.extendedLifePolicy.observe(
+                age: TimeInterval(age),
+                sessionID: state.patchId,
+                at: syncDate,
+                monotonicAt: abs(syncDate.timeIntervalSinceNow) < 5 ? MedtrumClock.bootTime() : nil
+            )
         }
 
         // A full snapshot includes the last completed dose even when idle.
@@ -455,10 +460,10 @@ enum StateSyncer {
                 return
             }
 
-            pumpManager.state.pumpTime = timeResponse.time
-            pumpManager.state.pumpTimeSyncedAt = Date.now
             pumpManager.deliveryLock.withLock {
                 let ended = Date()
+                pumpManager.state.pumpTime = timeResponse.time
+                pumpManager.state.pumpTimeSyncedAt = ended
                 if let activation = session.1, !pumpManager.state.patchSessionEnded,
                    session.0 == pumpManager.state.patchId, activation == pumpManager.state.patchActivatedAt,
                    ended.timeIntervalSince(started) >= 0, ended.timeIntervalSince(started) <= 1 {

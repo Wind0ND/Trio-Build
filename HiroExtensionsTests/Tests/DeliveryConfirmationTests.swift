@@ -17,6 +17,14 @@ import Testing
             #expect(first.deadline == now.addingTimeInterval(10))
             #expect(try policy.begin(pump: "pump-a", now: now.addingTimeInterval(5)) == first)
             #expect(try policy.begin(pump: "pump-a", now: now.addingTimeInterval(20)) == first)
+            // Stale unresolved episodes or clock rollback start a fresh ten-second confirmation window.
+            let stale = try policy.begin(pump: "pump-a", now: now.addingTimeInterval(3600))
+            #expect(stale.startedAt == now.addingTimeInterval(3600))
+            let rolledBack = try policy.begin(pump: "pump-a", now: now.addingTimeInterval(1800))
+            #expect(rolledBack.startedAt == now.addingTimeInterval(1800))
+            // Corrupt bytes heal cleanly instead of wedging future boluses.
+            defaults.set("corrupt", forKey: "hiro.deliveryConfirmation.episode.v1")
+            #expect(try policy.current() == nil)
         }
     }
     @Test("restart preserves the original deadline") func restart() throws {

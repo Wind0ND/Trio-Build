@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Redesigned private live activity presentation with a seven-band cool-to-warm color scale, three selectable waveform styles (audio bars default, fluid wave, pulse dots), monochrome or per-reading coloring, a wider lock screen and expanded layout, and 16 built-in vector covers (8 matte dark and 8 classic vivid) with optional random rotation."
+    "whats_new": "Hardened background audio route recovery, Bluetooth reconnection stability, clock-skew tolerance, viewing lock step-up confirmation, Live Activity palette synchronization and shortcut restart reliability, storage safety before first unlock, and archive redaction."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "重做隐私实时活动视觉：升级低冷高热七段色系与 4 套风格色板，内置音频律动条（默认）、流体波浪与微光点阵 3 种形态，支持逐段 7 色与单色渐隐切换，重构展开态与锁屏宽幅布局，并新增 16 款纯矢量封面（8 暗调哑光 + 8 明快经典）与随机轮换模式。"
+    "whats_new": "加固后台音频路由切换恢复、蓝牙断连重连稳定性、跨设备时钟偏移容差、查看锁二次确认交互、实时活动色板跨进程同步与快捷指令重启可靠性、首次解锁前本地存储保护及诊断导出脱敏。"
   }
 }

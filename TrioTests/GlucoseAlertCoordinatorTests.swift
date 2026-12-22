@@ -19,6 +19,10 @@ import UserNotifications
         }
         let low = GlucoseAlertCoordinator.readingInput([(now, 39, false, 1)] + older, at: now)
         #expect(low?.level == 39)
+        let slightFutureSkew = GlucoseAlertCoordinator.readingInput([(now + 90, 52, false, 1)] + older, at: now)
+        #expect(slightFutureSkew?.level == 52)
+        let excessiveFutureSkew = GlucoseAlertCoordinator.readingInput([(now + 121, 52, false, 1)] + older, at: now)
+        #expect(excessiveFutureSkew == nil)
         let stale = GlucoseAlertCoordinator.readingInput([(now - 721, 39, false, 1)], at: now)
         #expect(stale == nil)
     }

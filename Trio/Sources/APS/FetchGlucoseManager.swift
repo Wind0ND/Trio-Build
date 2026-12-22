@@ -470,7 +470,8 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     private static func isValidStoredSample(_ sample: BloodGlucose) -> Bool {
-        sample.mbg == nil && (sample.glucose ?? 0) > 0 && (sample.noise ?? 0) < 3 && sample.dateString <= Date()
+        sample.mbg == nil && (sample.glucose ?? 0) > 0 && (sample.noise ?? 0) < 3
+            && sample.dateString <= Date().addingTimeInterval(BaseGlucoseStorage.maxFutureClockSkew)
     }
 
     func sourceInfo() -> [String: Any]? {

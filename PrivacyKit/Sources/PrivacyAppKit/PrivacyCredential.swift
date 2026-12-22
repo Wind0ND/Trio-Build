@@ -1,4 +1,7 @@
 import CommonCrypto
+#if canImport(Darwin)
+import Darwin
+#endif
 import Foundation
 import Security
 
@@ -18,36 +21,51 @@ public enum PrivacyLockMethod: String, CaseIterable, Codable, Sendable {
 }
 
 struct PrivacyCredential: Codable {
+    static let currentIterations: UInt32 = 100_000
+    static let legacyIterations: UInt32 = 20_000
+
     let version: Int
     let method: PrivacyLockMethod
     let salt: Data
     let digest: Data
+    let iterations: Int?
 
-    init(method: PrivacyLockMethod, secret: String) throws {
+    init(method: PrivacyLockMethod, secret: String, iterations: UInt32 = Self.currentIterations) throws {
         guard method.accepts(secret) else { throw PrivacyVaultError.invalidCredential }
         var salt = Data(count: 24)
         let result = salt.withUnsafeMutableBytes { bytes in
             SecRandomCopyBytes(kSecRandomDefault, bytes.count, bytes.baseAddress!)
         }
         guard result == errSecSuccess else { throw PrivacyVaultError.storage }
-        guard let derived = Self.derive(secret: secret, salt: salt) else {
+        guard let derived = Self.derive(secret: secret, salt: salt, iterations: iterations) else {
             throw PrivacyVaultError.storage
         }
-        version = 1
+        version = 2
         self.method = method
         self.salt = salt
         digest = derived
+        self.iterations = Int(iterations)
     }
 
     func accepts(_ secret: String) -> Bool {
-        guard version == 1, salt.count == 24, digest.count == 32, method.accepts(secret),
-              let candidate = Self.derive(secret: secret, salt: salt)
+        let resolvedIterations: UInt32
+        switch version {
+        case 1:
+            resolvedIterations = Self.legacyIterations
+        case 2:
+            guard let count = iterations, count >= Int(Self.legacyIterations), count <= 1_000_000 else { return false }
+            resolvedIterations = UInt32(count)
+        default:
+            return false
+        }
+        guard salt.count == 24, digest.count == 32, method.accepts(secret),
+              let candidate = Self.derive(secret: secret, salt: salt, iterations: resolvedIterations)
         else { return false }
         return zip(candidate, digest).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
     /// PBKDF2-HMAC-SHA256, one 32-byte block. The salt/digest live only in Keychain.
-    static func derive(secret: String, salt: Data) -> Data? {
+    static func derive(secret: String, salt: Data, iterations: UInt32 = Self.legacyIterations) -> Data? {
         let password = Array(secret.utf8)
         var output = Data(count: 32)
         let status = output.withUnsafeMutableBytes { outputBytes in
@@ -60,7 +78,7 @@ struct PrivacyCredential: Codable {
                         saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         salt.count,
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                        20_000,
+                        iterations,
                         outputBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         32
                     )
@@ -97,6 +115,17 @@ enum PrivacyVault {
     static let configuredKey = "privacy.lock.configured"
     static let methodKey = "privacy.lock.method"
     static let attemptsKey = "privacy.lock.attempts"
+    static let maxLockoutSeconds: TimeInterval = 900
+    private static let attemptsLock = NSLock()
+    private static var monotonicLockoutDeadline: TimeInterval = 0
+
+    private static func monotonicNow() -> TimeInterval {
+        #if canImport(Darwin)
+        return TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+        #else
+        return ProcessInfo.processInfo.systemUptime
+        #endif
+    }
 
     static var configured: Bool {
         var checkQuery = query
@@ -120,6 +149,10 @@ enum PrivacyVault {
                 defaults.removeObject(forKey: methodKey)
                 defaults.removeObject(forKey: attemptsKey)
             }
+            if defaults === UserDefaults.standard {
+                SecItemDelete(attemptsQuery as CFDictionary)
+                attemptsLock.withLock { monotonicLockoutDeadline = 0 }
+            }
             return false
         default:
             return defaults.bool(forKey: configuredKey)
@@ -132,12 +165,47 @@ enum PrivacyVault {
 
     static var attempts: PrivacyAttemptState {
         get {
+            var readQuery = attemptsQuery
+            readQuery[kSecReturnData as String] = true
+            readQuery[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: CFTypeRef?
+            if SecItemCopyMatching(readQuery as CFDictionary, &result) == errSecSuccess,
+               let data = result as? Data,
+               let value = try? JSONDecoder().decode(PrivacyAttemptState.self, from: data)
+            {
+                return value
+            }
             guard let data = UserDefaults.standard.data(forKey: attemptsKey),
                   let value = try? JSONDecoder().decode(PrivacyAttemptState.self, from: data)
             else { return PrivacyAttemptState() }
             return value
         }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: attemptsKey) }
+        set {
+            if newValue.failures == 0 && newValue.retryAfter == .distantPast {
+                SecItemDelete(attemptsQuery as CFDictionary)
+                UserDefaults.standard.removeObject(forKey: attemptsKey)
+                attemptsLock.withLock { monotonicLockoutDeadline = 0 }
+                return
+            }
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            let attributes: [String: Any] = [
+                kSecValueData as String: data,
+                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            ]
+            let status = SecItemUpdate(attemptsQuery as CFDictionary, attributes as CFDictionary)
+            if status == errSecItemNotFound {
+                let added = SecItemAdd(attemptsQuery.merging(attributes) { _, new in new } as CFDictionary, nil)
+                if added == errSecSuccess {
+                    UserDefaults.standard.removeObject(forKey: attemptsKey)
+                } else {
+                    UserDefaults.standard.set(data, forKey: attemptsKey)
+                }
+            } else if status == errSecSuccess {
+                UserDefaults.standard.removeObject(forKey: attemptsKey)
+            } else {
+                UserDefaults.standard.set(data, forKey: attemptsKey)
+            }
+        }
     }
 
     private static var query: [String: Any] {
@@ -145,6 +213,14 @@ enum PrivacyVault {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "Trio") + ".privacy-lock",
             kSecAttrAccount as String: "viewing-lock"
+        ]
+    }
+
+    private static var attemptsQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "Trio") + ".privacy-lock",
+            kSecAttrAccount as String: "viewing-lock-attempts"
         ]
     }
 
@@ -168,10 +244,37 @@ enum PrivacyVault {
         attempts = PrivacyAttemptState()
     }
 
+    static func effectiveRetryAfter(
+        storedRetryAfter: Date,
+        monotonicRemaining: TimeInterval,
+        now: Date
+    ) -> Date {
+        let clampedWall = storedRetryAfter == .distantPast
+            ? Date.distantPast
+            : min(storedRetryAfter, now.addingTimeInterval(maxLockoutSeconds))
+        let monotonicWall = monotonicRemaining > 0
+            ? now.addingTimeInterval(min(maxLockoutSeconds, monotonicRemaining))
+            : Date.distantPast
+        return max(clampedWall, monotonicWall)
+    }
+
     static func verify(_ secret: String, now: Date = Date()) throws -> PrivacyVerifyResult {
-        let currentAttempts = attempts
-        guard now >= currentAttempts.retryAfter else {
-            return .lockedOut(retryAfter: currentAttempts.retryAfter)
+        var currentAttempts = attempts
+        let monoNow = monotonicNow()
+        let monoRemaining: TimeInterval = attemptsLock.withLock {
+            max(0, monotonicLockoutDeadline - monoNow)
+        }
+        let activeRetryAfter = effectiveRetryAfter(
+            storedRetryAfter: currentAttempts.retryAfter,
+            monotonicRemaining: abs(now.timeIntervalSinceNow) < 5 ? monoRemaining : 0,
+            now: now
+        )
+        if currentAttempts.retryAfter > now.addingTimeInterval(maxLockoutSeconds) {
+            currentAttempts.retryAfter = activeRetryAfter
+            attempts = currentAttempts
+        }
+        guard now >= activeRetryAfter else {
+            return .lockedOut(retryAfter: activeRetryAfter)
         }
         var readQuery = query
         readQuery[kSecReturnData as String] = true
@@ -189,6 +292,12 @@ enum PrivacyVault {
         var nextAttempts = currentAttempts
         nextAttempts.failed(at: now)
         attempts = nextAttempts
+        let lockoutDuration = max(0, min(maxLockoutSeconds, nextAttempts.retryAfter.timeIntervalSince(now)))
+        if lockoutDuration > 0 {
+            attemptsLock.withLock {
+                monotonicLockoutDeadline = max(monotonicLockoutDeadline, monoNow + lockoutDuration)
+            }
+        }
         return .mismatched(retryAfter: nextAttempts.retryAfter > now ? nextAttempts.retryAfter : nil)
     }
 

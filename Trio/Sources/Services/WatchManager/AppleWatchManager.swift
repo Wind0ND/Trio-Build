@@ -39,6 +39,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     @Injected() private var apsManager: APSManager!
     @Injected() private var settingsManager: SettingsManager!
     @Injected() private var fileStorage: FileStorage!
+    @Injected() private var carbsStorage: CarbsStorage!
     @Injected() private var glucoseStorage: GlucoseStorage!
     @Injected() private var determinationStorage: DeterminationStorage!
     @Injected() private var overrideStorage: OverrideStorage!
@@ -519,7 +520,12 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: GlucoseStored.self,
             onContext: context,
-            predicate: glucoseStorage.activeReadings(matching: NSPredicate.glucose),
+            predicate: glucoseStorage.activeReadings(
+                matching: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    .glucose,
+                    .validDisplayGlucose
+                ])
+            ),
             key: "date",
             ascending: false
         )
@@ -1153,53 +1159,32 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     private func handleCarbsRequest(_ amount: Int, _ date: Date, requestID: String?) {
         guard isWatchActionAllowed(\.allowsTreatments, action: "carbs", requestID: requestID) else { return }
         Task {
-            let context = CoreDataStack.shared.newTaskContext()
+            let carbsDecimal = Decimal(amount)
+            guard self.permitsWatchMeal(carbsDecimal, requestID: requestID) else { return }
+            var entry = self.carbsStorage.makeCarbEntry(carbs: carbsDecimal, date: date)
+            entry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
 
-            await context.perform {
-                guard self.permitsWatchMeal(Decimal(amount), requestID: requestID) else { return }
-                let carbEntry = CarbEntryStored(context: context)
-                carbEntry.id = UUID()
-                carbEntry.carbs = Double(truncating: amount as NSNumber)
-                carbEntry.date = date
-                carbEntry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
-                carbEntry.isFPU = false // set this to false to ensure watch-entered carbs are displayed in main chart
-                carbEntry.isUploadedToNS = false
-                carbEntry.isUploadedToHealth = false
-                carbEntry.isUploadedToTidepool = false
+            do {
+                try await self.carbsStorage.storeCarbs([entry], areFetchedFromRemote: false)
+                debug(.treatments, "Saved \(amount) g carbs from watch")
 
-                do {
-                    guard context.hasChanges else {
-                        // Acknowledge failure
-                        self.sendAcknowledgment(
-                            toWatch: false,
-                            message: String(localized: "Error! Something went wrong when processing your request."),
-                            ackCode: .genericFailure,
-                            requestID: requestID
-                        )
-                        return
-                    }
-                    try context.save()
-                    debug(.treatments, "Saved \(amount) g carbs from watch")
+                self.sendAcknowledgment(
+                    toWatch: true,
+                    message: String(
+                        localized: "Carbs logged successfully.",
+                        comment: "Success message sent to watch when carbs are logged successfully"
+                    ),
+                    ackCode: .carbsLogged,
+                    requestID: requestID
+                )
+                await self.apsManager.determineBasalSync()
+            } catch let saveError {
+                error(.treatments, "Saving carbs from watch failed", error: saveError)
 
-                    // Acknowledge success
-                    self.sendAcknowledgment(
-                        toWatch: true,
-                        message: String(
-                            localized: "Carbs logged successfully.",
-                            comment: "Success message sent to watch when carbs are logged successfully"
-                        ),
-                        ackCode: .carbsLogged,
-                        requestID: requestID
-                    )
-                } catch let saveError {
-                    error(.treatments, "Saving carbs from watch failed", error: saveError)
-
-                    // Acknowledge failure
-                    self.sendAcknowledgment(
-                        toWatch: false, message: String(localized: "Error logging carbs"),
-                        ackCode: .genericFailure, requestID: requestID
-                    )
-                }
+                self.sendAcknowledgment(
+                    toWatch: false, message: String(localized: "Error logging carbs"),
+                    ackCode: .genericFailure, requestID: requestID
+                )
             }
         }
     }
@@ -1219,9 +1204,8 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     ) {
         guard isWatchActionAllowed(\.allowsTreatments, action: "meal bolus", requestID: requestID) else { return }
         Task {
-            let context = CoreDataStack.shared.newTaskContext()
-
             do {
+                guard self.permitsWatchMeal(carbsAmount, requestID: requestID) else { return }
                 // Notify Watch: "Saving carbs..."
                 self.sendAcknowledgment(
                     toWatch: true,
@@ -1233,27 +1217,16 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     requestID: requestID
                 )
 
-                // Save carbs entry in Core Data
-                let saved = try await context.perform { () throws -> Bool in
-                    guard self.permitsWatchMeal(carbsAmount, requestID: requestID) else { return false }
-                    let carbEntry = CarbEntryStored(context: context)
-                    carbEntry.id = UUID()
-                    carbEntry.carbs = NSDecimalNumber(decimal: carbsAmount).doubleValue
-                    carbEntry.date = date
-                    carbEntry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
-                    carbEntry.isFPU = false // set this to false to ensure watch-entered carbs are displayed in main chart
-                    carbEntry.isUploadedToNS = false
-                    carbEntry.isUploadedToHealth = false
-                    carbEntry.isUploadedToTidepool = false
-
-                    try context.save()
-                    debug(.treatments, "Saved \(carbsAmount) g carbs from watch")
-                    return true
-                }
-                guard saved else { return }
+                var entry = self.carbsStorage.makeCarbEntry(carbs: carbsAmount, date: date)
+                entry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+                try await self.carbsStorage.storeCarbs([entry], areFetchedFromRemote: false)
+                debug(.treatments, "Saved \(carbsAmount) g carbs from watch")
 
                 // The carbs stay logged if the bolus is blocked or needs the user to confirm it
-                guard passesBolusSafetyChecks(bolusAmount, overriding: overriding, requestID: requestID, mealSaved: true) else { return }
+                guard passesBolusSafetyChecks(bolusAmount, overriding: overriding, requestID: requestID, mealSaved: true) else {
+                    await self.apsManager.determineBasalSync()
+                    return
+                }
 
                 // Notify Watch: "Enacting bolus..."
                 sendAcknowledgment(

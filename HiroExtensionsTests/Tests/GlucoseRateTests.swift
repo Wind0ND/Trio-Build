@@ -60,6 +60,16 @@ import Testing
     @Test("native slower samples use real elapsed minutes rather than invented minute points") func slowSensor() throws {
         #expect(try #require(replay([6.0, 7.0, 8.0, 9.0], interval: 300)).direction == .rise)
         #expect(replay([6.0, 6.3, 6.6, 6.9], interval: 300) == nil)
+
+        // A single jitter interval on a 5-minute sensor does not collapse maxGap and drop the next 5-minute reading.
+        var policy = HiroGlucoseRatePolicy()
+        _ = policy.ingest(.init(date: now, mgDL: 6.0 * 18), source: "s5", now: now, expectedInterval: 300)
+        let u2 = policy.ingest(.init(date: now.addingTimeInterval(40), mgDL: 7.0 * 18), source: "s5", now: now.addingTimeInterval(40), expectedInterval: 300)
+        #expect(u2?.isCollecting == true)
+        let u3 = policy.ingest(.init(date: now.addingTimeInterval(340), mgDL: 8.0 * 18), source: "s5", now: now.addingTimeInterval(340), expectedInterval: 300)
+        #expect(u3?.isCollecting == true)
+        let u4 = policy.ingest(.init(date: now.addingTimeInterval(640), mgDL: 10.5 * 18), source: "s5", now: now.addingTimeInterval(640), expectedInterval: 300)
+        #expect(u4?.signal?.direction == .rise && u4?.isCollecting == false)
     }
 }
 

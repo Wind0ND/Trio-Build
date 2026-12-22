@@ -86,7 +86,7 @@ final class PrivacyPolicyTests: XCTestCase {
     func testExistingSnapshotsWithoutNewFieldsStillDecode() throws {
         let original = PrivacyActivityState(readings: [.init(mgDL: 99, date: now)], now: now)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
-        for key in ["recoveredAt", "wideHeights", "wideHexColors", "progressFraction", "colorMode", "showBaseline", "coverPreset"] {
+        for key in ["recoveredAt", "wideHeights", "wideHexColors", "progressFraction", "colorMode", "showBaseline", "coverPreset", "palettePreset"] {
             json.removeValue(forKey: key)
         }
         let decoded = try JSONDecoder().decode(PrivacyActivityState.self, from: JSONSerialization.data(withJSONObject: json))
@@ -97,7 +97,17 @@ final class PrivacyPolicyTests: XCTestCase {
         XCTAssertEqual(decoded.resolvedColorMode, .perPoint)
         XCTAssertTrue(decoded.resolvedShowBaseline)
         XCTAssertEqual(decoded.resolvedCoverPreset, .vinylDark)
+        XCTAssertEqual(decoded.resolvedPalettePreset, .quiet)
         XCTAssertEqual(decoded.wideWaveformHeights, decoded.heights)
+
+        let cinemaState = PrivacyActivityState(
+            readings: [.init(mgDL: 99, date: now)],
+            now: now,
+            palette: PrivacyPalette(preset: .cinema)
+        )
+        XCTAssertEqual(cinemaState.resolvedPalettePreset, .cinema)
+        let switched = cinemaState.replacingAppearance(meterStyle: .wave, colorMode: .perPoint, showBaseline: true, palettePreset: .clarity)
+        XCTAssertEqual(switched.resolvedPalettePreset, .clarity)
     }
 
     func testFocusedHeightUsesTwoPointFiveToElevenPointFiveRange() {

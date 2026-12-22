@@ -12,7 +12,17 @@ final class HiroAlertJournal: @unchecked Sendable {
 
     private let store: HiroAlertJournalSQLiteStore
     private let diagnosticRecorder: (String, String, String) -> Void
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
+    private static let protectionLock = NSLock()
+    private static var protectedDataAvailable = true
+
+    private static func isProtectedDataAccessible() -> Bool {
+        protectionLock.withLock { protectedDataAvailable }
+    }
+
+    private static func setProtectedDataAccessible(_ value: Bool) {
+        protectionLock.withLock { protectedDataAvailable = value }
+    }
 
     var unavailable: Bool { store.isUnavailable }
 
@@ -27,22 +37,36 @@ final class HiroAlertJournal: @unchecked Sendable {
     }
 
     private convenience init() {
+        if Thread.isMainThread {
+            let initial = MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable }
+            Self.setProtectedDataAccessible(initial)
+        }
         self.init(store: HiroAlertJournalSQLiteStore(
             databaseURL: HiroAlertJournalSQLiteStore.defaultDatabaseURL(),
-            legacyJSONURL: HiroAlertJournalSQLiteStore.defaultLegacyJSONURL()
+            legacyJSONURL: HiroAlertJournalSQLiteStore.defaultLegacyJSONURL(),
+            canOpenStorage: { Self.isProtectedDataAccessible() }
         ))
-        observer = Foundation.NotificationCenter.default.addObserver(
+        let center = Foundation.NotificationCenter.default
+        observers.append(center.addObserver(
             forName: UIApplication.protectedDataDidBecomeAvailableNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            Self.setProtectedDataAccessible(true)
             self?.store.retry()
             self?.notify()
-        }
+        })
+        observers.append(center.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Self.setProtectedDataAccessible(false)
+        })
     }
 
     deinit {
-        if let observer {
+        for observer in observers {
             Foundation.NotificationCenter.default.removeObserver(observer)
         }
     }

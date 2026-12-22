@@ -42,12 +42,13 @@ public enum SibionicsDecoder {
     public static func readings(
         from payload: [UInt8],
         variant: SibionicsVariant,
-        history: Bool
+        history: Bool,
+        now: Date = Date()
     ) -> [SibionicsReading]? {
         let decoded: [SibionicsReading]
-        if variant == .chinese, let chinese = chineseReadings(payload) {
+        if variant == .chinese, let chinese = chineseReadings(payload, now: now) {
             decoded = chinese
-        } else if let v120 = v120Readings(payload) {
+        } else if let v120 = v120Readings(payload, now: now) {
             decoded = v120
         } else {
             return nil
@@ -56,8 +57,8 @@ public enum SibionicsDecoder {
         return history ? decoded.sorted { $0.index < $1.index } : decoded
     }
 
-    private static func chineseReadings(_ payload: [UInt8]) -> [SibionicsReading]? {
-        guard case .glucoseData(let readings) = SibionicsPackets.decode(payload) else {
+    private static func chineseReadings(_ payload: [UInt8], now: Date) -> [SibionicsReading]? {
+        guard case .glucoseData(let readings) = SibionicsPackets.decode(payload, now: now) else {
             return nil
         }
         return readings
@@ -66,7 +67,7 @@ public enum SibionicsDecoder {
     /// Decrypt, require the V120 glucose opcode, enforce the declared length,
     /// strip `[length, opcode]` and hand the payload to `SibionicsPackets`
     /// through its AA55 entry point.
-    private static func v120Readings(_ encrypted: [UInt8]) -> [SibionicsReading]? {
+    private static func v120Readings(_ encrypted: [UInt8], now: Date) -> [SibionicsReading]? {
         let plaintext = SibionicsKeys.decrypt(encrypted)
         guard plaintext.count > 9,
               Int(plaintext[0]) == plaintext.count - 1,
@@ -79,7 +80,7 @@ public enum SibionicsDecoder {
         let payload = Array(plaintext[2 ..< (plaintext.count - 1)])
         let envelope = SibionicsFraming.aa55(command: opcode, payload: payload)
 
-        guard case .glucoseData(let readings) = SibionicsPackets.decode(envelope) else {
+        guard case .glucoseData(let readings) = SibionicsPackets.decode(envelope, now: now) else {
             return nil
         }
         return readings
