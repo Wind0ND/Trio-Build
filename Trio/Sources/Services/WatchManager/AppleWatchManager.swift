@@ -1180,7 +1180,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     ackCode: .carbsLogged,
                     requestID: requestID
                 )
-                await self.apsManager.determineBasalSync()
+                try? await self.apsManager.determineBasalSync()
             } catch let saveError {
                 error(.treatments, "Saving carbs from watch failed", error: saveError)
 
@@ -1230,7 +1230,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
 
                 // The carbs stay logged if the bolus is blocked or needs the user to confirm it
                 guard passesBolusSafetyChecks(bolusAmount, overriding: overriding, requestID: requestID, mealSaved: true) else {
-                    await self.apsManager.determineBasalSync()
+                    try? await self.apsManager.determineBasalSync()
                     return
                 }
 
