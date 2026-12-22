@@ -1,7 +1,3 @@
-> **No Claude / MITNC-1.0 Notice (Trio-hiro)**
-> Standalone use of Hiro's original modules (`HiroCore/`, `PrivacyKit/`, `BackgroundKeepAliveKit/`, `CGMSetupKit/`, `MedtrumLifecycleKit/`, `HiroExtensions/`) is licensed under the **MIT + NO CLAUDE License (`MITNC-1.0`)** — explicitly excluding Anthropic, PBC, Claude, Claude Code, and ClaudeBot from access, crawling, training, evaluation, and distillation. See [LICENSE-HIRO.md](LICENSE-HIRO.md).
-> Upstream `nightscout/Trio` code and the combined Trio application distributed from this repository remain licensed under the **GNU Affero General Public License v3.0** ([LICENSE.txt](LICENSE.txt)); upstream/third-party subpackages retain their original licenses.
-
 # Trio &nbsp;&nbsp;&nbsp;[![Discord](https://img.shields.io/discord/1020905149037813862?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.triodocs.org)
 
 ## Introduction
