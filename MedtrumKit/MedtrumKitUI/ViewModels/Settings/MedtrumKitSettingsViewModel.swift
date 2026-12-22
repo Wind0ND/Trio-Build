@@ -54,8 +54,14 @@ class MedtrumKitSettingsViewModel: PatchLifetimeFormatting, ObservableObject, Pu
     @Published var hasAcknowledgedBasalHistory = false
     @Published var canChooseBasalRecovery = false
     @Published var isResumingUnverifiedBasal = false
+    @Published var needsBolusRecovery = false
+    @Published var bolusRecoverySummary: String?
+    @Published var hasAcknowledgedBolusHistory = false
+    @Published var canChooseBolusRecovery = false
+    @Published var isResumingUnverifiedBolus = false
     @Published var userRecoveryError: String?
     private var userRecoveryToken: String?
+    private var userBolusRecoveryToken: String?
 
     @Published var useSilentTones = false {
         didSet {
@@ -253,6 +259,35 @@ class MedtrumKitSettingsViewModel: PatchLifetimeFormatting, ObservableObject, Pu
         }
     }
 
+    func prepareUserBolusRecovery() -> Bool {
+        userBolusRecoveryToken = pumpManager?.bolusRecoveryDecisionToken
+        return userBolusRecoveryToken != nil
+    }
+
+    func resumeUnverifiedBolus() {
+        guard let pumpManager, let token = userBolusRecoveryToken else { return }
+        isResumingUnverifiedBolus = true
+        userRecoveryError = nil
+        AuthorizeBiometrics.authenticate { allowed in
+            guard allowed else {
+                DispatchQueue.main.async { self.isResumingUnverifiedBolus = false }
+                return
+            }
+            pumpManager.userResumeUnverifiedBolus(expectedToken: token) { error in
+                DispatchQueue.main.async {
+                    self.isResumingUnverifiedBolus = false
+                    self.userRecoveryError = error?.localizedDescription
+                    self.needsBolusRecovery = pumpManager.bolusRecoveryNeedsAttention
+                    self.bolusRecoverySummary = pumpManager.bolusRecoveryPendingSummary
+                    self.hasAcknowledgedBolusHistory = pumpManager.hasUserAcknowledgedBolusHistory
+                    self.canChooseBolusRecovery = pumpManager.bolusRecoveryDecisionToken != nil
+                    self.needsBasalRecovery = pumpManager.basalRecoveryNeedsAttention
+                    self.canChooseBasalRecovery = pumpManager.basalRecoveryDecisionToken != nil
+                }
+            }
+        }
+    }
+
     func clearAlert(_ alertType: AlertType) {
         guard let pumpManager else {
             return
@@ -428,6 +463,10 @@ extension MedtrumKitSettingsViewModel {
         basalRecoverySummary = pumpManager?.basalRecoveryPendingSummary
         hasAcknowledgedBasalHistory = pumpManager?.hasUserAcknowledgedBasalHistory ?? false
         canChooseBasalRecovery = pumpManager?.basalRecoveryDecisionToken != nil
+        needsBolusRecovery = pumpManager?.bolusRecoveryNeedsAttention ?? false
+        bolusRecoverySummary = pumpManager?.bolusRecoveryPendingSummary
+        hasAcknowledgedBolusHistory = pumpManager?.hasUserAcknowledgedBolusHistory ?? false
+        canChooseBolusRecovery = pumpManager?.bolusRecoveryDecisionToken != nil
         model = state.model
         switch model {
         case "MD8301":

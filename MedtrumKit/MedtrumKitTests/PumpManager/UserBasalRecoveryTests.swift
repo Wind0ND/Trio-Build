@@ -100,4 +100,77 @@ final class UserBasalRecoveryTests: XCTestCase {
             activation: try XCTUnwrap(manager.state.patchActivatedAt), sampledAt: request.startDate.addingTimeInterval(1), offset: 0)
         XCTAssertNil(try XCTUnwrap(manager.captureBasalRecoveryCheckpoint(for: request)).clockMapping)
     }
+
+    func testExplicitBolusRecoveryClearsUncertaintyAndAudits() throws {
+        let (manager, _, response) = fixture()
+        manager.state.basalDeliveryUncertain = false
+        manager.state.pendingTempBasal = nil
+        manager.state.bolusDeliveryUncertain = true
+        let dose = UnfinalizedDose(decisionId: UUID(), units: 0.25, duration: 10,
+            activationType: .automatic, insulinType: nil)
+        manager.state.bolusDose = dose
+        let query = manager.captureBasalSyncContext()
+        manager.userBasalRecoveryOwner = query.generation
+        manager.basalRecoveryInProgress = true
+
+        var status = response
+        status.bolus = BolusData(type: 0, completed: true, delivered: 0.15)
+
+        // Reject active in-progress bolus
+        var activeStatus = response
+        activeStatus.bolus = BolusData(type: 0, completed: false, delivered: 0.05)
+        manager.persistBasalRecovery = { transaction in try transaction { _ in XCTFail("Must not save") } }
+        XCTAssertThrowsError(try manager.commitUserBolusRecovery(query: query, status: activeStatus, observedAt: Date()))
+        XCTAssertTrue(manager.state.bolusDeliveryUncertain)
+
+        // Reject stale observation
+        XCTAssertThrowsError(try manager.commitUserBolusRecovery(query: query, status: status, observedAt: Date().addingTimeInterval(-300)))
+        XCTAssertTrue(manager.state.bolusDeliveryUncertain)
+
+        // Disk failure preserves protection
+        manager.persistBasalRecovery = { transaction in try transaction { _ in throw CocoaError(.fileWriteUnknown) } }
+        XCTAssertThrowsError(try manager.commitUserBolusRecovery(query: query, status: status, observedAt: Date()))
+        XCTAssertTrue(manager.state.bolusDeliveryUncertain)
+        XCTAssertTrue(manager.state.bolusDose === dose)
+
+        // Changed session rejects override
+        let savedPatch = manager.state.patchId
+        manager.state.patchId = UInt64(866).toData(length: 4)
+        manager.persistBasalRecovery = { transaction in try transaction { _ in XCTFail("Must not save") } }
+        XCTAssertThrowsError(try manager.commitUserBolusRecovery(query: query, status: status, observedAt: Date()))
+        manager.state.patchId = savedPatch
+
+        // Success clears uncertainty atomically and records audit
+        var disk: MedtrumPumpState?
+        manager.persistBasalRecovery = { transaction in
+            try transaction { candidate in
+                XCTAssertTrue(manager.state.bolusDeliveryUncertain)
+                disk = MedtrumPumpState(rawValue: candidate)
+            }
+        }
+        try manager.commitUserBolusRecovery(query: query, status: status, observedAt: Date())
+        XCTAssertFalse(manager.state.bolusDeliveryUncertain)
+        XCTAssertNil(manager.state.bolusDose)
+        XCTAssertFalse(manager.status.deliveryIsUncertain)
+        let audit = try XCTUnwrap(disk?.userBasalRecoveryAudit.last)
+        XCTAssertEqual(audit["action"] as? String, "user_resumed_unverified_bolus")
+        XCTAssertEqual(audit["historyVerified"] as? Bool, false)
+        XCTAssertNotNil(audit["bolus"])
+        XCTAssertTrue(manager.hasUserAcknowledgedBolusHistory)
+    }
+
+    func testBolusRecoveryTokenTracksDoseAndPersistsWhenKeepingProtection() {
+        let (manager, _, _) = fixture()
+        manager.state.basalDeliveryUncertain = false
+        manager.state.pendingTempBasal = nil
+        manager.state.bolusDeliveryUncertain = true
+        manager.state.bolusDose = UnfinalizedDose(decisionId: nil, units: 0.25, duration: 10,
+            activationType: .automatic, insulinType: nil)
+        let token = manager.bolusRecoveryDecisionToken
+        XCTAssertNotNil(token)
+        XCTAssertEqual(manager.bolusRecoveryDecisionToken, token)
+        manager.state.bolusDose = UnfinalizedDose(decisionId: nil, units: 0.5, duration: 20,
+            activationType: .automatic, insulinType: nil)
+        XCTAssertNotEqual(manager.bolusRecoveryDecisionToken, token)
+    }
 }

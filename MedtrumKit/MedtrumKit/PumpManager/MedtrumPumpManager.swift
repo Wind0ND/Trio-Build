@@ -1559,6 +1559,8 @@ public extension MedtrumPumpManager {
         state.sessionToken = Data()
         state.initialReservoir = nil
         state.patchSessionEnded = true
+        state.bolusDeliveryUncertain = false
+        state.awaitingBolusReply = false
         state.lastSync = Date.now
         state.basalState = .suspended
         notifyStateDidChange()

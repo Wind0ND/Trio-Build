@@ -6,6 +6,7 @@ struct MedtrumKitSettings: View {
     @State private var showingTimeSyncConfirmation: Bool = false
     @State private var isSharePresented: Bool = false
     @State private var showingUserRecoveryConfirmation = false
+    @State private var showingUserBolusRecoveryConfirmation = false
     @ObservedObject var viewModel: MedtrumKitSettingsViewModel
 
     @Environment(\.dismissAction) private var dismiss
@@ -57,6 +58,20 @@ struct MedtrumKitSettings: View {
     var body: some View {
         List {
             Section {
+                if viewModel.needsBolusRecovery {
+                    Text(String(localized: "Bolus delivery status is not verified.", bundle: Bundle(for: MedtrumPumpManager.self)))
+                        .foregroundStyle(.orange)
+                    if let summary = viewModel.bolusRecoverySummary { Text(summary).font(.footnote) }
+                    Text(String(localized: "You can keep protection or choose to resume. Keeping protection does not remove this option.", bundle: Bundle(for: MedtrumPumpManager.self)))
+                        .font(.footnote)
+                    Button(String(localized: "Read pump status and history", bundle: Bundle(for: MedtrumPumpManager.self))) {
+                        viewModel.syncData()
+                    }.disabled(viewModel.isUpdatingPumpState || viewModel.isResumingUnverifiedBolus || viewModel.isResumingUnverifiedBasal)
+                    Button(String(localized: "Resolve bolus uncertainty", bundle: Bundle(for: MedtrumPumpManager.self))) {
+                        if viewModel.prepareUserBolusRecovery() { showingUserBolusRecoveryConfirmation = true }
+                    }.disabled(!viewModel.canChooseBolusRecovery || viewModel.isUpdatingPumpState || viewModel.isResumingUnverifiedBolus || viewModel.isResumingUnverifiedBasal)
+                    if viewModel.isResumingUnverifiedBolus || viewModel.isUpdatingPumpState { ProgressView() }
+                }
                 if viewModel.needsBasalRecovery {
                     Text(String(localized: "Basal delivery history is not verified.", bundle: Bundle(for: MedtrumPumpManager.self)))
                         .foregroundStyle(.orange)
@@ -65,22 +80,27 @@ struct MedtrumKitSettings: View {
                         .font(.footnote)
                     Button(String(localized: "Read pump status and history", bundle: Bundle(for: MedtrumPumpManager.self))) {
                         viewModel.syncData()
-                    }.disabled(viewModel.isUpdatingPumpState || viewModel.isResumingUnverifiedBasal)
+                    }.disabled(viewModel.isUpdatingPumpState || viewModel.isResumingUnverifiedBasal || viewModel.isResumingUnverifiedBolus)
                     Button(String(localized: "Choose how to resume", bundle: Bundle(for: MedtrumPumpManager.self))) {
                         if viewModel.prepareUserBasalRecovery() { showingUserRecoveryConfirmation = true }
-                    }.disabled(!viewModel.canChooseBasalRecovery || viewModel.isUpdatingPumpState || viewModel.isResumingUnverifiedBasal)
+                    }.disabled(!viewModel.canChooseBasalRecovery || viewModel.isUpdatingPumpState || viewModel.isResumingUnverifiedBasal || viewModel.isResumingUnverifiedBolus)
                     if !viewModel.canChooseBasalRecovery {
                         Text(String(localized: "Another delivery is pending or unverified. This action only resolves an ordinary automatic basal error.", bundle: Bundle(for: MedtrumPumpManager.self)))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if viewModel.isResumingUnverifiedBasal || viewModel.isUpdatingPumpState { ProgressView() }
-                } else {
+                }
+                if !viewModel.needsBasalRecovery && !viewModel.needsBolusRecovery {
                     Text(String(localized: "No unresolved basal delivery error", bundle: Bundle(for: MedtrumPumpManager.self)))
                         .foregroundStyle(.secondary)
-                    if viewModel.hasAcknowledgedBasalHistory {
-                        Text(String(localized: "A manual resume with unverified history has been recorded.", bundle: Bundle(for: MedtrumPumpManager.self)))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                }
+                if viewModel.hasAcknowledgedBasalHistory {
+                    Text(String(localized: "A manual resume with unverified history has been recorded.", bundle: Bundle(for: MedtrumPumpManager.self)))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if viewModel.hasAcknowledgedBolusHistory {
+                    Text(String(localized: "A manual resume with unverified bolus status has been recorded.", bundle: Bundle(for: MedtrumPumpManager.self)))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 if let error = viewModel.userRecoveryError { Text(error).font(.footnote).foregroundStyle(.red) }
             } header: {
@@ -93,6 +113,14 @@ struct MedtrumKitSettings: View {
                 }
             } message: {
                 Text(String(localized: "History is still unverified and insulin-on-board estimates may be incomplete. This choice permits automatic insulin delivery if your current loop mode enables it. A running temporary basal will be ended first. The original error and your choice will be saved; the old dose command will not be resent.", bundle: Bundle(for: MedtrumPumpManager.self)))
+            }
+            .alert(String(localized: "Resume with unverified bolus?", bundle: Bundle(for: MedtrumPumpManager.self)), isPresented: $showingUserBolusRecoveryConfirmation) {
+                Button(String(localized: "Keep protection", bundle: Bundle(for: MedtrumPumpManager.self)), role: .cancel) {}
+                Button(String(localized: "I understand. Resume current mode", bundle: Bundle(for: MedtrumPumpManager.self)), role: .destructive) {
+                    viewModel.resumeUnverifiedBolus()
+                }
+            } message: {
+                Text(String(localized: "Bolus delivery could not be verified and insulin-on-board estimates may be incomplete. This choice permits automatic insulin delivery if your current loop mode enables it. Any active bolus will be cancelled first. The original error and your choice will be saved; the old bolus command will not be resent.", bundle: Bundle(for: MedtrumPumpManager.self)))
             }
             Section {
                 VStack {

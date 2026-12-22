@@ -95,6 +95,16 @@ enum StateSyncer {
             pumpManager.notifyStateDidChange()
             return
         }
+        if rebasePatchActivationIfClockShifted(
+            syncResponse: syncResponse,
+            state: state,
+            pumpManager: pumpManager,
+            syncDate: syncDate,
+            fullSync: fullSync,
+            maxDrift: 300
+        ) {
+            return
+        }
         if let knownStart = state.patchActivatedAt, let incomingStart = syncResponse.startTime,
            !state.patchSessionEnded, !state.pumpState.isSetup, incomingStart != knownStart {
             pumpManager.invalidateBasalObservation()
@@ -477,6 +487,51 @@ enum StateSyncer {
         }
     }
 
+    private static func rebasePatchActivationIfClockShifted(
+        syncResponse: SynchronizePacketResponse,
+        state: MedtrumPumpState,
+        pumpManager: MedtrumPumpManager,
+        syncDate: Date,
+        fullSync: Bool,
+        maxDrift: TimeInterval
+    ) -> Bool {
+        guard fullSync,
+              !state.patchSessionEnded, !state.pumpState.isSetup, !state.patchActivationIsProvisional,
+              !syncResponse.invalidPayload, !syncResponse.truncated, syncResponse.state.isRunning,
+              let knownStart = state.patchActivatedAt, let incomingStart = syncResponse.startTime,
+              incomingStart != knownStart,
+              let storage = syncResponse.storage, let basal = syncResponse.basal else {
+            return false
+        }
+        let expectedID = state.patchId.toUInt64()
+        guard expectedID > 0,
+              storage.patchId == Double(expectedID),
+              basal.patchId == storage.patchId,
+              state.pendingTempBasal == nil, !state.basalDeliveryUncertain, !state.awaitingBasalReply,
+              state.shortTempBasal == nil, state.basalPulseContinuation == nil, !pumpManager.submittingDelivery else {
+            return false
+        }
+        let shift = incomingStart.timeIntervalSince(knownStart)
+        if maxDrift.isFinite {
+            guard abs(shift) <= maxDrift,
+                  let patchAge = syncResponse.patchAge, patchAge > 0 else {
+                return false
+            }
+            let expectedAge = syncDate.timeIntervalSince(knownStart)
+            guard expectedAge >= 0, abs(TimeInterval(patchAge) - expectedAge) <= 3600 else {
+                return false
+            }
+        }
+        state.patchActivatedAt = incomingStart
+        if state.lastBasalPulseSessionID == state.patchId && state.lastBasalPulseSessionStart == knownStart {
+            state.lastBasalPulseSessionStart = incomingStart
+        }
+        pumpManager.invalidateBasalObservation()
+        logger.warning("Rebased patch activation timestamp after pump clock shift (\(Int(shift))s)")
+        pumpManager.notifyStateDidChange()
+        return true
+    }
+
     public static func syncTime(pumpManager: MedtrumPumpManager) {
         pumpManager.deliveryLock.withLock { pumpManager.verifiedClockMapping = nil }
         let timeData = pumpManager.bluetooth.write(SetTimePacket(date: Date.now))
@@ -497,6 +552,24 @@ enum StateSyncer {
             return
         default:
             StateSyncer.fetchPatchTime(pumpManager: pumpManager)
+            let hasActivePatch = pumpManager.deliveryLock.withLock {
+                !pumpManager.state.patchSessionEnded && !pumpManager.state.pumpState.isSetup && !pumpManager.state.patchId.isEmpty
+            }
+            if hasActivePatch {
+                let syncResult = pumpManager.bluetooth.write(SynchronizePacket())
+                if case let .success(data) = syncResult, let syncResponse = data as? SynchronizePacketResponse {
+                    pumpManager.deliveryLock.withLock {
+                        _ = rebasePatchActivationIfClockShifted(
+                            syncResponse: syncResponse,
+                            state: pumpManager.state,
+                            pumpManager: pumpManager,
+                            syncDate: Date.now,
+                            fullSync: true,
+                            maxDrift: .infinity
+                        )
+                    }
+                }
+            }
         }
     }
 

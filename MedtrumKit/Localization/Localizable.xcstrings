@@ -27,6 +27,13 @@
         }
       }
     },
+    "Bolus delivery status is not verified." : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"大剂量输注状态尚未核实。"}}}},
+    "Pending bolus status is unverified." : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"待确认大剂量状态尚未核实。"}}}},
+    "Original bolus: %@, %.2f U (confirmed %.2f U)" : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"原大剂量：%@，%.2f U（已确认 %.2f U）"}}}},
+    "Resolve bolus uncertainty" : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"解除大剂量不确定保护"}}}},
+    "Resume with unverified bolus?" : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"大剂量未核实，是否仍恢复？"}}}},
+    "Bolus delivery could not be verified and insulin-on-board estimates may be incomplete. This choice permits automatic insulin delivery if your current loop mode enables it. Any active bolus will be cancelled first. The original error and your choice will be saved; the old bolus command will not be resent." : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"大剂量输注未能核实，体内活性胰岛素（IOB）估算可能不完整。若当前为闭环模式，确认后将允许恢复自动输注。若泵上仍有正在输注的大剂量，将先尝试取消。原始异常与本次确认会保存记录，不会重发旧的大剂量指令。"}}}},
+    "A manual resume with unverified bolus status has been recorded." : {"extractionState":"manual","localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"已记录一次大剂量未核实下的手动恢复。"}}}},
     "Basal delivery history is not verified." : {
       "localizations" : {
         "zh-Hans" : {

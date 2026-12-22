@@ -654,4 +654,55 @@ final class DeliveryRecoveryTests: XCTestCase {
             XCTAssertEqual(manager.state.patchId, UInt64(256).toData(length: 4))
         }
     }
+
+    func testSamePatchSmallClockShiftRebasesActivationAndResumesSync() throws {
+        let (manager, basal) = fixture()
+        manager.state.basalDeliveryUncertain = false
+        manager.state.pendingTempBasal = nil
+        manager.state.bolusDeliveryUncertain = true
+        let oldSync = Date().addingTimeInterval(-3600)
+        manager.state.lastSync = oldSync
+        let originalStart = try XCTUnwrap(manager.state.patchActivatedAt)
+        let shiftedStart = originalStart.addingTimeInterval(-5)
+        var packet = response(manager, basal)
+        packet.startTime = shiftedStart
+        packet.patchAge = 7200
+        packet.reservoir = 188.8
+        sync(manager, packet)
+        XCTAssertEqual(manager.state.patchActivatedAt, shiftedStart)
+        XCTAssertTrue(manager.state.bolusDeliveryUncertain, "Clock-shift rebase must never clear bolus uncertainty")
+        // Second sync with the rebased activation resumes normal state/lastSync updates.
+        sync(manager, packet)
+        XCTAssertEqual(manager.state.reservoir, 188.8)
+        XCTAssertGreaterThan(manager.state.lastSync, oldSync)
+        XCTAssertTrue(manager.state.bolusDeliveryUncertain)
+    }
+
+    func testLargeOrUnverifiedClockShiftStillRejected() throws {
+        for condition in 0..<4 {
+            let (manager, basal) = fixture()
+            let originalStart = try XCTUnwrap(manager.state.patchActivatedAt)
+            if condition != 3 {
+                manager.state.basalDeliveryUncertain = false
+                manager.state.pendingTempBasal = nil
+            }
+            var packet = response(manager, basal)
+            switch condition {
+            case 0:
+                packet.startTime = originalStart.addingTimeInterval(-301)
+                packet.patchAge = 7200
+            case 1:
+                packet.startTime = originalStart.addingTimeInterval(-5)
+                packet.patchAge = nil
+            case 2:
+                packet.startTime = originalStart.addingTimeInterval(-5)
+                packet.patchAge = 100
+            default:
+                packet.startTime = originalStart.addingTimeInterval(-5)
+                packet.patchAge = 7200
+            }
+            sync(manager, packet)
+            XCTAssertEqual(manager.state.patchActivatedAt, originalStart, "condition \(condition)")
+        }
+    }
 }

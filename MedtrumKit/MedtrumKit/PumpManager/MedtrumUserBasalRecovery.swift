@@ -152,4 +152,148 @@ extension MedtrumPumpManager {
         }
         completion(error)
     }
+
+    public var bolusRecoveryNeedsAttention: Bool {
+        deliveryLock.withLock { state.bolusDeliveryUncertain }
+    }
+
+    public var hasUserAcknowledgedBolusHistory: Bool {
+        deliveryLock.withLock {
+            state.userBasalRecoveryAudit.contains { $0["action"] as? String == "user_resumed_unverified_bolus" }
+        }
+    }
+
+    public var bolusRecoveryPendingSummary: String? {
+        deliveryLock.withLock {
+            guard state.bolusDeliveryUncertain else { return nil }
+            guard let dose = state.bolusDose else {
+                return String(localized: "Pending bolus status is unverified.", bundle: Bundle(for: Self.self))
+            }
+            let date = dose.startDate.formatted(date: .abbreviated, time: .standard)
+            return String(
+                format: String(localized: "Original bolus: %@, %.2f U (confirmed %.2f U)", bundle: Bundle(for: Self.self)),
+                date, dose.value, dose.deliveredUnits
+            )
+        }
+    }
+
+    private var userBolusRecoveryEligible: Bool {
+        state.bolusDeliveryUncertain && !state.awaitingBolusReply && !state.awaitingBasalReply &&
+            !state.patchSessionEnded && state.patchActivatedAt != nil && !state.patchId.isEmpty && !submittingDelivery
+    }
+
+    public var bolusRecoveryDecisionToken: String? {
+        deliveryLock.withLock {
+            guard userBolusRecoveryEligible, let activation = state.patchActivatedAt else { return nil }
+            let dosePart: String
+            if let dose = state.bolusDose {
+                dosePart = "\(dose.decisionId?.uuidString ?? "none"):\(dose.startDate.timeIntervalSinceReferenceDate):\(dose.value):\(dose.deliveredUnits)"
+            } else {
+                dosePart = "none"
+            }
+            let value = "bolus:\(state.pumpSN.hexEncodedString()):\(state.patchId.hexEncodedString()):\(activation):\(dosePart)"
+            return SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// Explicit user choice, never called by automatic reconciliation. Captured UI token must still match.
+    public func userResumeUnverifiedBolus(expectedToken: String, completion: @escaping (Error?) -> Void) {
+        let query: MedtrumBasalSyncContext? = deliveryLock.withLock {
+            guard userBolusRecoveryEligible, !basalRecoveryInProgress, bolusRecoveryDecisionToken == expectedToken else { return nil }
+            deliveryGeneration = UUID()
+            let query = captureBasalSyncContext()
+            basalRecoveryInProgress = true
+            userBasalRecoveryOwner = query.generation
+            var audit: [String: Any] = ["id": query.generation.uuidString, "date": Date(),
+                "action": "user_requested_bolus_resume", "historyVerified": false, "patchID": state.patchId,
+                "activation": state.patchActivatedAt!]
+            audit["bolus"] = state.bolusDose?.rawValue
+            state.userBasalRecoveryAudit.append(audit)
+            return query
+        }
+        guard let query else { completion(MedtrumUserBasalRecoveryError.changed); return }
+        do { try checkpointDelivery() }
+        catch { finishUserRecovery(query: query, error: error, completion: completion); return }
+        ensureConnectedAndActive { error in
+            if let error { self.finishUserRecovery(query: query, error: error, completion: completion); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    var (status, observedAt) = try self.userBolusRecoveryRead(query: query)
+                    if status.bolus?.completed == false {
+                        _ = self.bluetooth.write(CancelBolusPacket(), validation: {
+                            self.deliveryLock.withLock { query.matches(self) && self.userBolusRecoveryEligible &&
+                                self.userBasalRecoveryOwner == query.generation }
+                        })
+                        (status, observedAt) = try self.userBolusRecoveryRead(query: query)
+                    }
+                    try self.commitUserBolusRecovery(query: query, status: status, observedAt: observedAt)
+                    self.finishUserRecovery(query: query, error: nil, completion: completion)
+                } catch { self.finishUserRecovery(query: query, error: error, completion: completion) }
+            }
+        }
+    }
+
+    private func userBolusRecoveryRead(query: MedtrumBasalSyncContext) throws -> (SynchronizePacketResponse, Date) {
+        guard deliveryLock.withLock({ query.matches(self) && userBolusRecoveryEligible && userBasalRecoveryOwner == query.generation }),
+              let bluetooth else { throw MedtrumUserBasalRecoveryError.changed }
+        let started = Date()
+        guard case let .success(data) = bluetooth.write(SynchronizePacket()), let response = data as? SynchronizePacketResponse,
+              deliveryLock.withLock({ query.matches(self) && StateSyncer.basalRecoverySessionIsCurrent(response, state: state, requiresDelivery: false) })
+        else { throw MedtrumUserBasalRecoveryError.unavailable }
+        return (response, started)
+    }
+
+    func commitUserBolusRecovery(query: MedtrumBasalSyncContext, status: SynchronizePacketResponse, observedAt: Date) throws {
+        guard let persistBasalRecovery else { throw CocoaError(.fileWriteUnknown) }
+        var finalizedBolusEvent: NewPumpEvent?
+        try persistBasalRecovery { save in
+            try self.deliveryLock.withLock {
+                let age = Date().timeIntervalSince(observedAt)
+                guard query.matches(self), self.userBolusRecoveryEligible,
+                      self.userBasalRecoveryOwner == query.generation,
+                      StateSyncer.basalRecoverySessionIsCurrent(status, state: self.state, requiresDelivery: false),
+                      status.bolus?.completed != false,
+                      age >= 0, age <= Self.loopSyncFreshnessInterval,
+                      let activation = self.state.patchActivatedAt else {
+                    throw MedtrumUserBasalRecoveryError.changed
+                }
+                var audit = self.state.userBasalRecoveryAudit
+                var entry: [String: Any] = ["id": query.generation.uuidString, "date": Date(),
+                    "action": "user_resumed_unverified_bolus", "historyVerified": false,
+                    "patchID": self.state.patchId, "activation": activation, "observedAt": observedAt]
+                entry["bolus"] = self.state.bolusDose?.rawValue
+                entry["currentNativeBolus"] = try status.bolus.map { try JSONEncoder().encode($0) }
+                audit.append(entry)
+                var candidate = self.state.rawValue
+                candidate["userBasalRecoveryAudit"] = audit
+                candidate.removeValue(forKey: "bolusDose")
+                candidate["bolusDeliveryUncertain"] = false
+                candidate["awaitingBolusReply"] = false
+                candidate["pumpState"] = status.state.rawValue
+                candidate["lastSync"] = observedAt
+                try save(candidate)
+                if let dose = self.state.bolusDose, dose.deliveredUnits > 0 {
+                    finalizedBolusEvent = NewPumpEvent.bolus(dose: dose.toDoseEntry(isMutable: false, useEstimatedEndDate: true))
+                }
+                self.state.userBasalRecoveryAudit = audit
+                self.state.bolusDose = nil
+                self.state.bolusDeliveryUncertain = false
+                self.state.awaitingBolusReply = false
+                self.state.cancelingBolusSince = nil
+                self.state.pumpState = status.state
+                self.state.lastSync = observedAt
+                if status.state.isDelivering {
+                    self.verifiedPumpObservation = MedtrumVerifiedPumpObservation(sessionID: self.state.patchId,
+                        sessionStart: activation, date: observedAt)
+                    if !self.state.basalDeliveryUncertain, let basal = status.basal, basal.type == .STANDARD {
+                        self.verifiedBasalBaseline = MedtrumBasalRecoveryBaseline(segment: basal, sessionID: self.state.patchId,
+                            sessionStartedAt: activation, observedAt: observedAt)
+                    }
+                }
+                self.deliveryGeneration = UUID()
+            }
+        }
+        emitPumpEvents(finalizedBolusEvent.map { [$0] } ?? [], replacePendingEvents: true)
+        historyRecoveryDiagnostic("user_bolus_override", index: 0)
+    }
 }
