@@ -101,6 +101,7 @@ final class CriticalAlertAlarmScheduler {
     private var scheduledAlarms: [UUID: (fireDate: Date, title: String, soundName: String?)] = [:]
     private var burstStops = HiroBurstStopRegistry()
     private var occurrenceMap = HiroScheduledOccurrenceMap()
+    private var lastAlertingIDs: Set<UUID> = []
 
     init(observeSystemUpdates: Bool = false) {
         guard observeSystemUpdates else { return }
@@ -110,9 +111,14 @@ final class CriticalAlertAlarmScheduler {
                     for await alarms in AlarmManager.shared.alarmUpdates {
                         guard !Task.isCancelled, let self else { return }
                         let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
+                        let endedAlerting = !self.lastAlertingIDs.subtracting(ids).isEmpty
+                        self.lastAlertingIDs = ids
                         HiroSystemAlarmObservation.observe(alertingIDs: ids)
                         if let id = HiroDataAlarm.currentID, ids.contains(id) {
                             HiroDataAlarm.observed(id)
+                        }
+                        if endedAlerting {
+                            NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                         }
                         self.notifySystemUpdateObservers()
                     }
@@ -224,6 +230,7 @@ final class CriticalAlertAlarmScheduler {
                 return false
             }
             try AlarmManager.shared.stop(id: id)
+            NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
             return true
         #else
             return false
@@ -238,11 +245,13 @@ final class CriticalAlertAlarmScheduler {
                 guard let alarm = try AlarmManager.shared.alarms.first(where: { $0.id == id }) else { return true }
                 if alarm.state == .alerting {
                     try AlarmManager.shared.stop(id: id)
+                    NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                 } else {
                     do {
                         try AlarmManager.shared.cancel(id: id)
                     } catch {
                         try AlarmManager.shared.stop(id: id)
+                        NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                     }
                 }
                 scheduledAlarms.removeValue(forKey: id)

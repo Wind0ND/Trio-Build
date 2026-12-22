@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import LoopKit
 import Testing
@@ -67,5 +68,87 @@ import UserNotifications
         #expect(abs(date.timeIntervalSince(episode.deadline)) < 1)
         try policy.endWaiting(pump: "fixture", now: now)
         #expect(scheduler.makeRequest(alert: deferred, soundURL: nil).trigger == nil)
+    }
+
+    @Test("PluginFetchPublisher completes safely under concurrent queues without Combine Future race")
+    func pluginFetchPublisherConcurrency() async {
+        let queue = DispatchQueue(label: "test.pluginFetch.worker")
+        let caller = DispatchQueue(label: "test.pluginFetch.caller", attributes: .concurrent)
+
+        await withCheckedContinuation { (outer: CheckedContinuation<Void, Never>) in
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var finishedCount = 0
+            var cancellables = Set<AnyCancellable>()
+            let iterations = 200
+
+            for idx in 0 ..< iterations {
+                group.enter()
+                caller.async {
+                    var completed = false
+                    let pub = PluginFetchPublisher(queue: queue) { done in
+                        if idx % 3 == 0 {
+                            done()
+                        } else {
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                done()
+                            }
+                        }
+                    }
+                    let token = pub
+                        .timeout(5, scheduler: queue, options: nil, customError: nil)
+                        .replaceError(with: [])
+                        .sink(
+                            receiveCompletion: { _ in
+                                lock.lock()
+                                if !completed {
+                                    completed = true
+                                    finishedCount += 1
+                                    lock.unlock()
+                                    group.leave()
+                                } else {
+                                    lock.unlock()
+                                }
+                            },
+                            receiveValue: { values in
+                                #expect(values.isEmpty)
+                            }
+                        )
+                    lock.lock()
+                    cancellables.insert(token)
+                    lock.unlock()
+                    if idx % 7 == 0 {
+                        token.cancel()
+                        lock.lock()
+                        if !completed {
+                            completed = true
+                            finishedCount += 1
+                            lock.unlock()
+                            group.leave()
+                        } else {
+                            lock.unlock()
+                        }
+                    }
+                }
+            }
+
+            group.notify(queue: .global()) {
+                lock.lock()
+                let total = finishedCount
+                cancellables.removeAll()
+                lock.unlock()
+                #expect(total == iterations)
+                outer.resume()
+            }
+        }
+    }
+
+    @Test("Live Activity proactive recreation window aligns with 6h shortcuts at 5.5 hours")
+    @MainActor func liveActivityProactiveWindow() {
+        let now = Date()
+        #expect(LiveActivityLifecycle.proactiveRecreationAge == 5.5 * 3600)
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-5.0 * 3600), now: now))
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-5.5 * 3600), now: now))
+        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(5.5 * 3600 + 1)), now: now))
     }
 }

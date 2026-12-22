@@ -296,4 +296,233 @@ extension MedtrumPumpManager {
         emitPumpEvents(finalizedBolusEvent.map { [$0] } ?? [], replacePendingEvents: true)
         historyRecoveryDiagnostic("user_bolus_override", index: 0)
     }
+
+    public struct MedtrumEmergencyResetSummary: Equatable, Sendable {
+        public let clearedBolusUncertainty: Bool
+        public let clearedBasalUncertainty: Bool
+        public let clearedShortTempBasals: Bool
+        public let rebasedPatchActivation: Bool
+        public let syncedFromPump: Bool
+
+        public init(
+            clearedBolusUncertainty: Bool,
+            clearedBasalUncertainty: Bool,
+            clearedShortTempBasals: Bool,
+            rebasedPatchActivation: Bool,
+            syncedFromPump: Bool
+        ) {
+            self.clearedBolusUncertainty = clearedBolusUncertainty
+            self.clearedBasalUncertainty = clearedBasalUncertainty
+            self.clearedShortTempBasals = clearedShortTempBasals
+            self.rebasedPatchActivation = rebasedPatchActivation
+            self.syncedFromPump = syncedFromPump
+        }
+    }
+
+    /// Supreme user-initiated software override that clears stuck delivery uncertainty flags,
+    /// pending dose locks, and stale short temp basals, and optionally rebases a drifted patch
+    /// activation timestamp from a bounded best-effort live sync. Never sends any dosing or
+    /// cancellation command to the pump, and never runs automatically.
+    public func emergencyClearAbnormalStates(
+        completion: @escaping (Result<MedtrumEmergencyResetSummary, Error>) -> Void
+    ) {
+        let syncOnce: (@escaping (SynchronizePacketResponse?, Date?) -> Void) -> Void = { finish in
+            let lock = NSLock()
+            var finished = false
+            let completeOnce: (SynchronizePacketResponse?, Date?) -> Void = { response, observedAt in
+                lock.lock()
+                guard !finished else {
+                    lock.unlock()
+                    return
+                }
+                finished = true
+                lock.unlock()
+                finish(response, observedAt)
+            }
+
+            let hasBluetooth = self.bluetooth != nil
+            guard hasBluetooth else {
+                completeOnce(nil, nil)
+                return
+            }
+
+            let timeoutWork = DispatchWorkItem {
+                completeOnce(nil, nil)
+            }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 6.0, execute: timeoutWork)
+
+            self.ensureConnectedAndActive { error in
+                if error != nil {
+                    timeoutWork.cancel()
+                    completeOnce(nil, nil)
+                    return
+                }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let started = Date()
+                    var response: SynchronizePacketResponse?
+                    if case let .success(data) = self.bluetooth?.write(SynchronizePacket()),
+                       let sync = data as? SynchronizePacketResponse
+                    {
+                        response = sync
+                    }
+                    timeoutWork.cancel()
+                    completeOnce(response, response != nil ? started : nil)
+                }
+            }
+        }
+
+        syncOnce { syncResponse, observedAt in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let summary = try self.commitEmergencyClearAbnormalStates(
+                        syncResponse: syncResponse,
+                        observedAt: observedAt
+                    )
+                    completion(.success(summary))
+                } catch {
+                    completion(.failure(error))
+                }
+            }
+        }
+    }
+
+    func commitEmergencyClearAbnormalStates(
+        syncResponse: SynchronizePacketResponse?,
+        observedAt: Date?
+    ) throws -> MedtrumEmergencyResetSummary {
+        var summary: MedtrumEmergencyResetSummary?
+        let apply: (_ save: (PumpManager.RawStateValue) throws -> Void) throws -> Void = { save in
+            try self.deliveryLock.withLock {
+                let clearedBolus = self.state.bolusDeliveryUncertain
+                    || self.state.awaitingBolusReply
+                    || self.state.bolusDose != nil
+                    || self.state.cancelingBolusSince != nil
+                let clearedBasal = self.state.basalDeliveryUncertain
+                    || self.state.awaitingBasalReply
+                    || self.state.pendingTempBasal != nil
+                    || self.state.basalRecoveryCheckpoint != nil
+                    || self.state.lastConfirmedBasalSegment != nil
+                let clearedShort = self.state.shortTempBasal != nil
+                    || !self.state.unresolvedShortTempBasals.isEmpty
+
+                let patchMatch: Bool = {
+                    guard let syncResponse else { return false }
+                    if let storagePatch = syncResponse.storage?.patchId {
+                        return UInt64(storagePatch).toData(length: 4) == self.state.patchId
+                    }
+                    return !self.state.patchId.isEmpty
+                }()
+                let canRebase = patchMatch
+                    && syncResponse?.startTime != nil
+                    && syncResponse?.startTime != self.state.patchActivatedAt
+                let newActivation = canRebase ? syncResponse?.startTime : nil
+                let syncedAt = (syncResponse != nil ? observedAt : nil)
+
+                var audit = self.state.userBasalRecoveryAudit
+                var entry: [String: Any] = [
+                    "id": UUID().uuidString,
+                    "date": Date(),
+                    "action": "user_emergency_state_reset",
+                    "historyVerified": false,
+                    "patchID": self.state.patchId,
+                    "clearedBolus": clearedBolus,
+                    "clearedBasal": clearedBasal,
+                    "clearedShortTemp": clearedShort,
+                    "rebasedActivation": canRebase,
+                    "syncedFromPump": syncResponse != nil
+                ]
+                if let activation = self.state.patchActivatedAt {
+                    entry["previousActivation"] = activation
+                }
+                if let newActivation {
+                    entry["newActivation"] = newActivation
+                }
+                if let bolus = self.state.bolusDose {
+                    entry["bolus"] = bolus.rawValue
+                }
+                if let pending = self.state.pendingTempBasal {
+                    entry["pending"] = pending.rawValue
+                }
+                audit.append(entry)
+
+                var candidate = self.state.rawValue
+                candidate["userBasalRecoveryAudit"] = audit
+                candidate.removeValue(forKey: "bolusDose")
+                candidate.removeValue(forKey: "pendingTempBasal")
+                candidate.removeValue(forKey: "basalRecoveryCheckpoint")
+                candidate.removeValue(forKey: "lastConfirmedBasalSegment")
+                candidate.removeValue(forKey: "shortTempBasal")
+                candidate.removeValue(forKey: "unresolvedShortTempBasals")
+                candidate["bolusDeliveryUncertain"] = false
+                candidate["awaitingBolusReply"] = false
+                candidate["basalDeliveryUncertain"] = false
+                candidate["awaitingBasalReply"] = false
+                if let newActivation {
+                    candidate["patchActivatedAt"] = newActivation
+                }
+                if let syncResponse {
+                    candidate["pumpState"] = syncResponse.state.rawValue
+                }
+                if let syncedAt {
+                    candidate["lastSync"] = syncedAt
+                }
+                try save(candidate)
+
+                self.state.userBasalRecoveryAudit = audit
+                self.state.bolusDose = nil
+                self.state.bolusDeliveryUncertain = false
+                self.state.awaitingBolusReply = false
+                self.state.cancelingBolusSince = nil
+                self.state.pendingTempBasal = nil
+                self.state.basalRecoveryCheckpoint = nil
+                self.state.lastConfirmedBasalSegment = nil
+                self.state.basalDeliveryUncertain = false
+                self.state.awaitingBasalReply = false
+                self.state.shortTempBasal = nil
+                self.state.unresolvedShortTempBasals = []
+                self.submittingDelivery = false
+                self.basalRecoveryInProgress = false
+                self.userBasalRecoveryOwner = nil
+                if let newActivation {
+                    self.state.patchActivatedAt = newActivation
+                }
+                if let syncResponse {
+                    self.state.pumpState = syncResponse.state
+                }
+                if let syncedAt {
+                    self.state.lastSync = syncedAt
+                }
+                self.deliveryGeneration = UUID()
+                summary = MedtrumEmergencyResetSummary(
+                    clearedBolusUncertainty: clearedBolus,
+                    clearedBasalUncertainty: clearedBasal,
+                    clearedShortTempBasals: clearedShort,
+                    rebasedPatchActivation: canRebase,
+                    syncedFromPump: syncResponse != nil
+                )
+            }
+        }
+
+        if let persistBasalRecovery {
+            try persistBasalRecovery { save in
+                try apply(save)
+            }
+        } else {
+            try apply { _ in }
+            try? checkpointDelivery()
+        }
+
+        emitPumpEvents([], replacePendingEvents: true)
+        historyRecoveryDiagnostic("user_emergency_reset", index: 0)
+        deliveryLock.withLock {
+            notifyStateDidChange()
+        }
+        return summary ?? MedtrumEmergencyResetSummary(
+            clearedBolusUncertainty: false,
+            clearedBasalUncertainty: false,
+            clearedShortTempBasals: false,
+            rebasedPatchActivation: false,
+            syncedFromPump: syncResponse != nil
+        )
+    }
 }

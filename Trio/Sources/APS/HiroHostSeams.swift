@@ -66,6 +66,15 @@ protocol HiroPumpCapabilities: AnyObject {
     var hiroUsesUnboundedPumpTempBasal: Bool { get }
     func hiroObserveBasalPulseHistory()
     func hiroObserveBasalPulseHistory(rawState: PumpManager.RawStateValue)
+    var hiroAbnormalPumpStateSummary: [String] { get }
+    func hiroEmergencyClearAbnormalStates() async throws -> String
+}
+
+extension HiroPumpCapabilities {
+    var hiroAbnormalPumpStateSummary: [String] { [] }
+    func hiroEmergencyClearAbnormalStates() async throws -> String {
+        String(localized: "No pump-specific locks to clear.")
+    }
 }
 
 extension MedtrumPumpManager: HiroPumpCapabilities {
@@ -181,6 +190,46 @@ extension MedtrumPumpManager: HiroPumpCapabilities {
 
     func hiroObserveBasalPulseHistory(rawState: PumpManager.RawStateValue) {
         MedtrumBasalPulseHistory.shared.observe(rawState: rawState)
+    }
+
+    var hiroAbnormalPumpStateSummary: [String] {
+        deliveryLock.withLock {
+            var items: [String] = []
+            if state.bolusDeliveryUncertain {
+                items.append(String(localized: "大剂量输注状态不确定"))
+            }
+            if state.awaitingBolusReply {
+                items.append(String(localized: "正在等待大剂量回执"))
+            }
+            if state.basalDeliveryUncertain {
+                items.append(String(localized: "基础率输注状态不确定"))
+            }
+            if state.awaitingBasalReply {
+                items.append(String(localized: "正在等待基础率回执"))
+            }
+            if state.shortTempBasal != nil || !state.unresolvedShortTempBasals.isEmpty {
+                items.append(String(localized: "存在未结算的短时临时基础率"))
+            }
+            return items
+        }
+    }
+
+    func hiroEmergencyClearAbnormalStates() async throws -> String {
+        let summary = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<MedtrumPumpManager.MedtrumEmergencyResetSummary, Error>) in
+            emergencyClearAbnormalStates { result in
+                continuation.resume(with: result)
+            }
+        }
+        var parts: [String] = []
+        if summary.clearedBolusUncertainty { parts.append(String(localized: "大剂量锁定")) }
+        if summary.clearedBasalUncertainty { parts.append(String(localized: "基础率锁定")) }
+        if summary.clearedShortTempBasals { parts.append(String(localized: "短时临时基础率")) }
+        if summary.rebasedPatchActivation { parts.append(String(localized: "激活时间基线已重对齐")) }
+        if summary.syncedFromPump { parts.append(String(localized: "已实时同步泵状态")) }
+        if parts.isEmpty {
+            return String(localized: "已完成软件侧检查，未发现残留泵锁定")
+        }
+        return parts.joined(separator: "、")
     }
 }
 

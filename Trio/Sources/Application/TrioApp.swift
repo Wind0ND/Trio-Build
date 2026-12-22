@@ -146,6 +146,21 @@ extension Notification.Name {
         // survive a relaunch even when registration never completes.
         DiagnosticEventStore.shared.startObserving()
         Icon_.recordBrandingRegistration()
+        let lifecycleDefaults = UserDefaults.standard
+        let previousPhase = lifecycleDefaults.string(forKey: "hiro.lifecycle.lastPhase")
+        if let previousPhase, previousPhase != "background" {
+            info(.lifecycle, "Previous session ended unexpectedly (lastPhase=\(previousPhase))")
+            DiagnosticEventStore.shared.record(feature: "app", stage: "launch", outcome: "unclean_exit")
+        }
+        lifecycleDefaults.set("launching", forKey: "hiro.lifecycle.lastPhase")
+        Foundation.NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            warning(.lifecycle, "iOS memory warning received")
+            DiagnosticEventStore.shared.record(feature: "app", stage: "memory", outcome: "warning")
+        }
         DiagnosticEventStore.shared.record(feature: "app", stage: "launch", outcome: "started",
             count: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0)
         TrioLogger.install(AppLogStore.shared)
@@ -455,6 +470,16 @@ extension Notification.Name {
                 }
             }
             info(.lifecycle, "Scene phase changed to \(newScenePhase)")
+            switch newScenePhase {
+            case .active:
+                UserDefaults.standard.set("active", forKey: "hiro.lifecycle.lastPhase")
+            case .inactive:
+                UserDefaults.standard.set("inactive", forKey: "hiro.lifecycle.lastPhase")
+            case .background:
+                UserDefaults.standard.set("background", forKey: "hiro.lifecycle.lastPhase")
+            @unknown default:
+                break
+            }
 
             /// If the App goes to the background we should ensure that all the changes are saved from the viewContext to the Persistent Container
             if newScenePhase == .background {

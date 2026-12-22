@@ -54,12 +54,14 @@ public struct PrivacySettingsView: View {
                     .background(Color.black, in: Capsule())
                     .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
 
-                    // Lock Screen wide card live preview
-                    HStack(spacing: 12) {
-                        PrivacyCoverView(data: previewCoverData, preset: previewCoverPreset, size: 36)
-                        PrivacyWaveformView(state: previewState, stale: false, height: 36, presentation: .wide)
+                    // Lock Screen compact card live preview
+                    HStack {
+                        PrivacyCoverView(data: previewCoverData, preset: previewCoverPreset, size: 22)
+                        Spacer(minLength: 12)
+                        PrivacyWaveformView(state: previewState, stale: false, height: 22, presentation: .compact)
+                            .frame(width: 24, height: 22)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(Color(red: 0.08, green: 0.08, blue: 0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 0.7))

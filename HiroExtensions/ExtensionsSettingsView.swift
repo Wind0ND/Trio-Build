@@ -1,5 +1,6 @@
 import BackgroundKeepAliveKit
 import AiDEXKit
+import LocalAuthentication
 import OttaiKit
 import HiroSibionicsKit
 import PrivacyKit
@@ -44,6 +45,7 @@ struct HiroExtensionsSettingsView: BaseView {
         case .cgm: return ("sensor.tag.radiowaves.forward.fill", .teal)
         case .hiroDosingExtensions: return ("syringe.fill", .blue)
         case .deviceLifetimeExtensions: return ("calendar.badge.plus", .purple)
+        case .emergencyRecovery: return ("bolt.shield.fill", .red)
         case .backgroundProtection: return ("shield.lefthalf.filled", .green)
         case .iconConfig: return ("app.badge.fill", .pink)
         default: return ("slider.horizontal.3", .secondary)
@@ -59,6 +61,9 @@ struct HiroExtensionsSettingsView: BaseView {
         case .deviceLifetimeExtensions:
             let active = [ottaiWriteEnabled, aidexWriteEnabled, gs1WearEnabled].filter { $0 }.count
             return active == 0 ? String(localized: "Default lifetime") : String(format: String(localized: "%d enabled"), active)
+        case .emergencyRecovery:
+            let issues = (resolver.resolve(DeviceDataManager.self)?.pumpManager as? HiroPumpCapabilities)?.hiroAbnormalPumpStateSummary ?? []
+            return issues.isEmpty ? String(localized: "待命（未检测到异常锁定）") : String(format: String(localized: "检测到 %d 项异常锁定"), issues.count)
         case .backgroundProtection:
             switch KeepAliveMode(rawValue: keepAliveMode) ?? .smart {
             case .off: return String(localized: "Off")
@@ -101,7 +106,7 @@ struct HiroExtensionsSettingsView: BaseView {
                 }
             }
             Section {
-                ForEach(items(for: [.backgroundProtection, .iconConfig])) { item in
+                ForEach(items(for: [.emergencyRecovery, .backgroundProtection, .iconConfig])) { item in
                     rowLabel(for: item).navigationLink(to: item.view, from: self)
                 }
                 NavigationLink {
@@ -257,5 +262,202 @@ struct HiroDeviceLifetimeView: BaseView {
         }
         .modifier(HiroExtensionFormModifier(title: "Lifetime extensions"))
         .onAppear { configureView() }
+    }
+}
+
+struct HiroEmergencyRecoveryView: View {
+    let resolver: Resolver
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) private var appState
+
+    private enum PendingAction: String, Identifiable {
+        case clearAll
+        case clearPumpOnly
+        case clearAlertsOnly
+        var id: String { rawValue }
+    }
+
+    @State private var pumpIssues: [String] = []
+    @State private var pendingAction: PendingAction?
+    @State private var isWorking = false
+    @State private var statusMessage: String?
+
+    var body: some View {
+        Form {
+            Section("当前状态") {
+                if pumpIssues.isEmpty {
+                    Label("未检测到卡死的泵锁定状态", systemImage: "checkmark.shield.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    ForEach(pumpIssues, id: \.self) { issue in
+                        Label(issue, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    pendingAction = .clearAll
+                } label: {
+                    HStack {
+                        Label("一键清除全部异常状态", systemImage: "bolt.shield.fill")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        if isWorking { ProgressView() }
+                    }
+                }
+                .disabled(isWorking)
+            } header: {
+                Text("紧急最高命令")
+            } footer: {
+                Text("仅清除 hiro 软件侧异常锁死状态与滞留告警，并重建灵动岛；不会向泵发送给药或停泵指令。操作前需要身份验证，操作后请自行核对泵实际状态。")
+            }
+
+            Section("分项操作") {
+                Button(role: .destructive) {
+                    pendingAction = .clearPumpOnly
+                } label: {
+                    Label("仅清除泵异常锁定（大剂量/基础率/同步基线）", systemImage: "arrow.triangle.2.circlepath.circle")
+                }
+                .disabled(isWorking)
+
+                Button {
+                    pendingAction = .clearAlertsOnly
+                } label: {
+                    Label("仅清理滞留异常告警", systemImage: "bell.slash.circle")
+                }
+                .disabled(isWorking)
+
+                Button {
+                    rebuildLiveActivity()
+                } label: {
+                    Label("立即强制重建灵动岛", systemImage: "arrow.clockwise.circle")
+                }
+                .disabled(isWorking)
+            }
+
+            if let statusMessage {
+                Section("执行结果") {
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .modifier(HiroExtensionFormModifier(title: "紧急状态恢复"))
+        .onAppear { refreshIssues() }
+        .alert(item: $pendingAction) { action in
+            Alert(
+                title: Text(alertTitle(for: action)),
+                message: Text("仅清除 hiro 软件侧异常锁死状态与滞留告警，不会向泵发送给药或停泵指令；操作后请自行核对泵实际状态。"),
+                primaryButton: .destructive(Text("验证并执行")) {
+                    authenticateAndRun(action)
+                },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        }
+    }
+
+    private func alertTitle(for action: PendingAction) -> String {
+        switch action {
+        case .clearAll: return "确认一键清除全部异常状态？"
+        case .clearPumpOnly: return "确认清除泵异常锁定？"
+        case .clearAlertsOnly: return "确认清理滞留异常告警？"
+        }
+    }
+
+    private func refreshIssues() {
+        pumpIssues = (resolver.resolve(DeviceDataManager.self)?.pumpManager as? HiroPumpCapabilities)?.hiroAbnormalPumpStateSummary ?? []
+    }
+
+    private func authenticateAndRun(_ action: PendingAction) {
+        if PrivacyLockController.shared.configured {
+            PrivacyLockController.shared.requireAuthentication {
+                Task { @MainActor in await self.perform(action) }
+            }
+            return
+        }
+        let context = LAContext()
+        var authError: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) {
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "验证身份以执行紧急状态恢复") { success, error in
+                Task { @MainActor in
+                    if success {
+                        await self.perform(action)
+                    } else {
+                        self.statusMessage = error?.localizedDescription ?? "身份验证未通过，未执行任何操作。"
+                    }
+                }
+            }
+        } else {
+            statusMessage = "当前设备无法执行系统身份验证，请先在系统设置中开启锁屏密码或在隐私保护中设置查看锁。"
+        }
+    }
+
+    @MainActor private func perform(_ action: PendingAction) async {
+        guard !isWorking else { return }
+        isWorking = true
+        defer {
+            isWorking = false
+            refreshIssues()
+        }
+
+        var notes: [String] = []
+        if action == .clearAll || action == .clearPumpOnly {
+            if let capabilities = resolver.resolve(DeviceDataManager.self)?.pumpManager as? HiroPumpCapabilities {
+                do {
+                    let result = try await capabilities.hiroEmergencyClearAbnormalStates()
+                    notes.append("泵状态：\(result)")
+                } catch {
+                    notes.append("泵状态清除失败：\(error.localizedDescription)")
+                }
+            } else {
+                notes.append("泵状态：当前泵无需软件解锁")
+            }
+        }
+
+        if action == .clearAll || action == .clearAlertsOnly {
+            if let alertManager = resolver.resolve(TrioAlertManager.self) {
+                alertManager.retractAlert(identifier: HiroPumpDeliveryConfirmation.identifier)
+                alertManager.acknowledgeAllOutstanding()
+                notes.append("告警：已清理滞留异常告警")
+            }
+        }
+
+        if action == .clearAll {
+            if #available(iOS 16.2, *), let liveActivity = resolver.resolve(LiveActivityManager.self) {
+                do {
+                    try await liveActivity.rebuildActivityNow()
+                    notes.append("灵动岛：已强制重建")
+                } catch {
+                    notes.append("灵动岛重建跳过：\(error.localizedDescription)")
+                }
+            }
+        }
+
+        let summary = notes.joined(separator: "；")
+        statusMessage = summary
+        info(.pump, "User executed emergency state recovery (\(action.rawValue)): \(summary)")
+        DiagnosticEventStore.shared.record(feature: "recovery", stage: "emergency_reset", outcome: "executed")
+    }
+
+    private func rebuildLiveActivity() {
+        guard !isWorking else { return }
+        isWorking = true
+        statusMessage = nil
+        Task { @MainActor in
+            defer { isWorking = false }
+            if #available(iOS 16.2, *), let liveActivity = resolver.resolve(LiveActivityManager.self) {
+                do {
+                    try await liveActivity.rebuildActivityNow()
+                    statusMessage = "灵动岛已强制重建"
+                } catch {
+                    statusMessage = error.localizedDescription
+                }
+            } else {
+                statusMessage = "当前环境不支持灵动岛"
+            }
+        }
     }
 }

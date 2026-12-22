@@ -48,6 +48,7 @@ enum Screen: Identifiable, Hashable {
     case backgroundProtection
     case alertJournal
     case deviceLifetimeExtensions
+    case emergencyRecovery
     case notificationSettings
     case liveActivitySettings
     case liveActivityBottomRowSettings
@@ -183,6 +184,8 @@ extension Screen {
             HiroAlertJournalView()
         case .deviceLifetimeExtensions:
             HiroDeviceLifetimeView(resolver: resolver, state: Settings.StateModel())
+        case .emergencyRecovery:
+            HiroEmergencyRecoveryView(resolver: resolver)
         case .notificationSettings:
             NotificationsView(resolver: resolver, state: Settings.StateModel())
         case .liveActivitySettings:

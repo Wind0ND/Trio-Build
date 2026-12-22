@@ -30,9 +30,11 @@ struct LiveActivityView: View {
                 }
                 .addLiveActivityModifiers(isWatchOS: true)
             } else {
-                HStack(spacing: 12) {
-                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 36)
-                    PrivacyWaveformView(state: privacy, stale: isStale, height: 36, presentation: .wide)
+                HStack {
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 22)
+                    Spacer(minLength: 12)
+                    PrivacyWaveformView(state: privacy, stale: isStale, height: 22, presentation: .compact)
+                        .frame(width: 24, height: 22)
                 }
                 .addLiveActivityModifiers(isWatchOS: false, verticalPadding: 10)
             }

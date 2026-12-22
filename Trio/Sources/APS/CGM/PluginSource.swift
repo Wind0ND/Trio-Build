@@ -48,6 +48,89 @@ enum CGMWarmup {
     }
 }
 
+/// Thread-safe one-shot Combine publisher that invokes `action` only after downstream demand
+/// and completes without emitting a value. Avoids `Combine.Future`'s eager cross-queue race
+/// between `promise(.success([]))` and `Future.Conduit.subscribe`/`request`.
+struct PluginFetchPublisher: Publisher {
+    typealias Output = [BloodGlucose]
+    typealias Failure = Never
+
+    let queue: DispatchQueue
+    let action: (@escaping @Sendable () -> Void) -> Void
+
+    func receive<S>(subscriber: S) where S: Subscriber, Never == S.Failure, [BloodGlucose] == S.Input {
+        let subscription = PluginFetchSubscription(subscriber: subscriber, queue: queue, action: action)
+        subscriber.receive(subscription: subscription)
+    }
+
+    private final class PluginFetchSubscription<S: Subscriber>: Subscription, @unchecked Sendable
+        where S.Input == [BloodGlucose], S.Failure == Never
+    {
+        private let lock = NSLock()
+        private let queue: DispatchQueue
+        private var subscriber: S?
+        private var action: ((@escaping @Sendable () -> Void) -> Void)?
+        private var started = false
+        private var cancelled = false
+
+        init(subscriber: S, queue: DispatchQueue, action: @escaping (@escaping @Sendable () -> Void) -> Void) {
+            self.subscriber = subscriber
+            self.queue = queue
+            self.action = action
+        }
+
+        func request(_ demand: Subscribers.Demand) {
+            guard demand > .none else { return }
+            let work: ((@escaping @Sendable () -> Void) -> Void)?
+            lock.lock()
+            if started || cancelled {
+                work = nil
+            } else {
+                started = true
+                work = action
+                action = nil
+            }
+            lock.unlock()
+
+            guard let work else { return }
+            queue.async { [weak self] in
+                guard let self, !self.isCancelled() else { return }
+                work { [weak self] in
+                    self?.finish()
+                }
+            }
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            subscriber = nil
+            action = nil
+            lock.unlock()
+        }
+
+        private func isCancelled() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+
+        private func finish() {
+            let target: S?
+            lock.lock()
+            if cancelled {
+                target = nil
+            } else {
+                cancelled = true
+                target = subscriber
+                subscriber = nil
+            }
+            lock.unlock()
+            target?.receive(completion: .finished)
+        }
+    }
+}
+
 final class PluginSource: GlucoseSource {
     private let processQueue = DispatchQueue(label: "CGMPluginSource.processQueue")
     private let glucoseStorage: GlucoseStorage!
@@ -99,21 +182,16 @@ final class PluginSource: GlucoseSource {
     /// - Returns: An `AnyPublisher` that emits an array of `BloodGlucose` values or an empty array if an error occurs or the timeout is reached.
     func fetch(_: DispatchTimer?) -> AnyPublisher<[BloodGlucose], Never> {
         fetchIfNeeded()
-            .filter { !$0.isEmpty }
-            .first()
             .timeout(60 * 5, scheduler: processQueue, options: nil, customError: nil)
             .replaceError(with: [])
             .eraseToAnyPublisher()
     }
 
     func fetchIfNeeded() -> AnyPublisher<[BloodGlucose], Never> {
-        Future<[BloodGlucose], Never> { [weak self] promise in
-            guard let self else { promise(.success([])); return }
-            self.processQueue.async {
-                guard let manager = self.cgmManager else { promise(.success([])); return }
-                // Native G6 also delivers readings via the identity-checked delegate.
-                manager.fetchNewDataIfNeeded { _ in promise(.success([])) }
-            }
+        PluginFetchPublisher(queue: processQueue) { [weak self] done in
+            guard let manager = self?.cgmManager else { done(); return }
+            // Native plugin CGMs deliver readings via the identity-checked delegate.
+            manager.fetchNewDataIfNeeded { _ in done() }
         }
         .eraseToAnyPublisher()
     }

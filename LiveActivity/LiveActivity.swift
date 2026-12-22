@@ -16,8 +16,8 @@ struct LiveActivity: Widget {
             let island = DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     if let privacy = context.state.privacy {
-                        PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 32)
-                            .frame(width: 34, height: 34)
+                        PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 22)
+                            .frame(width: 24, height: 24)
                     } else {
                     LiveActivityExpandedLeadingView(
                         context: context,
@@ -27,12 +27,13 @@ struct LiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if let privacy = context.state.privacy {
-                        let isStale = context.isStale || privacy.isStale(at: Date())
-                        Circle()
-                            .fill(isStale ? Color.secondary.opacity(0.45) : privacy.color.swiftUIColor)
-                            .frame(width: 8, height: 8)
-                            .padding(.trailing, 4)
-                            .accessibilityHidden(true)
+                        PrivacyWaveformView(
+                            state: privacy,
+                            stale: context.isStale || privacy.isStale(at: Date()),
+                            height: 22,
+                            presentation: .compact
+                        )
+                        .frame(width: 24, height: 22)
                     } else {
                     LiveActivityExpandedTrailingView(
                         context: context,
@@ -41,15 +42,8 @@ struct LiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if let privacy = context.state.privacy {
-                        PrivacyWaveformView(
-                            state: privacy,
-                            stale: context.isStale || privacy.isStale(at: Date()),
-                            height: 38,
-                            presentation: .wide
-                        )
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, 2)
+                    if context.state.privacy != nil {
+                        EmptyView()
                     } else {
                         LiveActivityExpandedBottomView(context: context)
                     }

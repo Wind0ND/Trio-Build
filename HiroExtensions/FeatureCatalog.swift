@@ -16,6 +16,8 @@ enum HiroExtensionCatalog {
         SettingItem(title: "CGM extensions", view: .cgm,
                     searchContents: ["Ottai", "AiDEX X", "Sibionics", "Accepted readings"], path: ["Extensions"]),
         SettingItem(title: "Lifetime extensions", view: .deviceLifetimeExtensions, path: ["Extensions"]),
+        SettingItem(title: "Emergency State Recovery", view: .emergencyRecovery,
+                    searchContents: ["Clear abnormal state", "Bolus stuck", "Delivery uncertain", "Rebuild Live Activity", "紧急清除异常状态", "应急恢复"], path: ["Extensions"]),
         SettingItem(title: "App Icons", view: .iconConfig, path: ["Extensions"])
     ]
 

@@ -175,4 +175,85 @@ final class UserBasalRecoveryTests: XCTestCase {
             activationType: .automatic, insulinType: nil)
         XCTAssertNotEqual(manager.bolusRecoveryDecisionToken, token)
     }
+
+    func testEmergencyClearAbnormalStatesOfflineClearsAllLocksAndAudits() throws {
+        let (manager, _, _) = fixture()
+        manager.state.bolusDeliveryUncertain = true
+        manager.state.awaitingBolusReply = true
+        manager.state.awaitingBasalReply = true
+        manager.state.bolusDose = UnfinalizedDose(decisionId: UUID(), units: 0.3, duration: 15,
+            activationType: .automatic, insulinType: nil)
+        let short = try XCTUnwrap(MedtrumShortTempBasal(sessionID: manager.state.patchId,
+            sessionStartedAt: manager.state.patchActivatedAt!, commandID: UUID(),
+            rate: 1.5, minutes: 1, requestedAt: Date().addingTimeInterval(-300), automatic: true))
+        manager.state.shortTempBasal = short
+        manager.state.unresolvedShortTempBasals = [short]
+        manager.submittingDelivery = true
+
+        var disk: MedtrumPumpState?
+        manager.persistBasalRecovery = { transaction in
+            try transaction { candidate in
+                disk = MedtrumPumpState(rawValue: candidate)
+            }
+        }
+
+        let done = expectation(description: "emergency reset offline")
+        var resetResult: Result<MedtrumPumpManager.MedtrumEmergencyResetSummary, Error>?
+        manager.emergencyClearAbnormalStates { result in
+            resetResult = result
+            done.fulfill()
+        }
+        waitForExpectations(timeout: 3)
+
+        let summary = try XCTUnwrap(resetResult?.get())
+        XCTAssertTrue(summary.clearedBolusUncertainty)
+        XCTAssertTrue(summary.clearedBasalUncertainty)
+        XCTAssertTrue(summary.clearedShortTempBasals)
+        XCTAssertFalse(summary.rebasedPatchActivation)
+        XCTAssertFalse(summary.syncedFromPump)
+
+        XCTAssertFalse(manager.state.bolusDeliveryUncertain)
+        XCTAssertFalse(manager.state.basalDeliveryUncertain)
+        XCTAssertFalse(manager.state.awaitingBolusReply)
+        XCTAssertFalse(manager.state.awaitingBasalReply)
+        XCTAssertNil(manager.state.bolusDose)
+        XCTAssertNil(manager.state.pendingTempBasal)
+        XCTAssertNil(manager.state.shortTempBasal)
+        XCTAssertTrue(manager.state.unresolvedShortTempBasals.isEmpty)
+        XCTAssertFalse(manager.basalRecoveryInProgress)
+        XCTAssertFalse(manager.submittingDelivery)
+
+        let persisted = try XCTUnwrap(disk)
+        XCTAssertFalse(persisted.bolusDeliveryUncertain)
+        XCTAssertFalse(persisted.basalDeliveryUncertain)
+        XCTAssertNil(persisted.bolusDose)
+        XCTAssertNil(persisted.pendingTempBasal)
+        let audit = try XCTUnwrap(persisted.userBasalRecoveryAudit.last)
+        XCTAssertEqual(audit["action"] as? String, "user_emergency_state_reset")
+        XCTAssertEqual(audit["historyVerified"] as? Bool, false)
+    }
+
+    func testEmergencyClearAbnormalStatesRebasesDriftedPatchActivation() throws {
+        let (manager, _, baseResponse) = fixture()
+        let driftedActivation = try XCTUnwrap(manager.state.patchActivatedAt).addingTimeInterval(-5)
+        var response = baseResponse
+        response.startTime = driftedActivation
+
+        var disk: MedtrumPumpState?
+        manager.persistBasalRecovery = { transaction in
+            try transaction { candidate in
+                disk = MedtrumPumpState(rawValue: candidate)
+            }
+        }
+
+        let summary = try manager.commitEmergencyClearAbnormalStates(syncResponse: response, observedAt: Date())
+        XCTAssertTrue(summary.rebasedPatchActivation)
+        XCTAssertTrue(summary.syncedFromPump)
+        XCTAssertTrue(summary.clearedBasalUncertainty)
+        XCTAssertEqual(manager.state.patchActivatedAt, driftedActivation)
+        XCTAssertEqual(disk?.patchActivatedAt, driftedActivation)
+        let audit = try XCTUnwrap(disk?.userBasalRecoveryAudit.last)
+        XCTAssertEqual(audit["action"] as? String, "user_emergency_state_reset")
+        XCTAssertEqual(audit["rebasedActivation"] as? Bool, true)
+    }
 }
