@@ -1,6 +1,7 @@
 @testable import MedtrumKit
 import LoopKit
 import XCTest
+import MedtrumLifecycleKit
 
 final class UserBasalRecoveryTests: XCTestCase {
     func fixture() -> (MedtrumPumpManager, MedtrumBasalSyncContext, SynchronizePacketResponse) {
