@@ -433442,6 +433442,138 @@
           }
         }
       }
+    },
+    "Emergency State Recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急状态恢复"
+          }
+        }
+      }
+    },
+    "Clear abnormal state": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除异常状态"
+          }
+        }
+      }
+    },
+    "Bolus stuck": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大剂量卡死"
+          }
+        }
+      }
+    },
+    "Delivery uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输注不确定"
+          }
+        }
+      }
+    },
+    "Rebuild Live Activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重建灵动岛"
+          }
+        }
+      }
+    },
+    "Live Activity manager unavailable.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时活动管理器不可用。"
+          }
+        }
+      }
+    },
+    "Live Activities are disabled or not authorized.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时活动已关闭或未获系统授权。"
+          }
+        }
+      }
+    },
+    "No recent glucose data available to start Live Activity.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无近期血糖数据，无法启动实时活动。"
+          }
+        }
+      }
+    },
+    "Live Activity could not be started.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启动实时活动。"
+          }
+        }
+      }
+    },
+    "No pump-specific locks to clear.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前泵无需清理软件侧锁定。"
+          }
+        }
+      }
+    },
+    "128 hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "128 小时"
+          }
+        }
+      }
+    },
+    "Sibionics": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "硅基"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

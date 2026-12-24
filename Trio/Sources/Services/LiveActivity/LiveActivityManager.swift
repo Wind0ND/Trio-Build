@@ -42,7 +42,7 @@ import OttaiKit
         return ((current.map { [$0] } ?? []) + existing).filter { seen.insert(id($0)).inserted }
     }
 
-    nonisolated static let proactiveRecreationAge: TimeInterval = 5.5 * 3600
+    nonisolated static let proactiveRecreationAge: TimeInterval = 6.5 * 3600
 
     nonisolated static func needsProactiveRecreation(
         startedAt: Date,
@@ -50,6 +50,14 @@ import OttaiKit
         maxAge: TimeInterval = proactiveRecreationAge
     ) -> Bool {
         now.timeIntervalSince(startedAt) > maxAge
+    }
+
+    nonisolated static func shouldAttemptCreationAfterCooldown(
+        allowBackgroundRequest: Bool,
+        startedRecreationInForeground: Bool,
+        isAppActive: Bool
+    ) -> Bool {
+        allowBackgroundRequest || startedRecreationInForeground || isAppActive
     }
 
     static func cooldownRemaining(since endedAt: Date?, now: Date = Date(), cooldown: TimeInterval = 2.0) -> TimeInterval {
@@ -63,7 +71,7 @@ import OttaiKit
 
     /// Determines if the current activity needs to be recreated.
     ///
-    /// Stale activities are refreshed in place; proactive recreation refreshes after 2 hours on foreground visits.
+    /// Stale activities are refreshed in place; proactive recreation refreshes after 6.5 hours on foreground visits.
     func needsRecreation(updatingPrivateContent _: Bool) -> Bool {
         switch activity.activityState {
         case .dismissed,
@@ -121,7 +129,7 @@ final class LiveActivityData: ObservableObject {
     /// The current active live activity.
     static let alarmKitSessionEndedNotification = Notification.Name("hiro.alarmKit.sessionEnded")
     private static let springBoardTeardownCooldown: TimeInterval = 2.0
-    private static let proactiveForegroundGrace: Duration = .milliseconds(600)
+    private static let proactiveForegroundGrace: Duration = .milliseconds(2500)
     private var currentActivity: ActiveActivity?
     private var lastActivityEndedAt: Date?
     @MainActor private lazy var lifecycle = LiveActivityLifecycle()
@@ -524,7 +532,11 @@ final class LiveActivityData: ObservableObject {
             lastPublished = (stillCurrent.activity.id, state, staleDate)
             recordPublication()
         } else {
-            guard allowBackgroundRequest || startedRecreationInForeground || UIApplication.shared.applicationState == .active else {
+            guard LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
+                allowBackgroundRequest: allowBackgroundRequest,
+                startedRecreationInForeground: startedRecreationInForeground,
+                isAppActive: UIApplication.shared.applicationState == .active
+            ) else {
                 debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
                 return
             }
@@ -543,7 +555,11 @@ final class LiveActivityData: ObservableObject {
                       (state.privacy != nil) == PrivacyPreference.displayEnabled,
                       currentActivity == nil
                 else { return }
-                guard allowBackgroundRequest || UIApplication.shared.applicationState == .active else {
+                guard LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
+                    allowBackgroundRequest: allowBackgroundRequest,
+                    startedRecreationInForeground: startedRecreationInForeground,
+                    isAppActive: UIApplication.shared.applicationState == .active
+                ) else {
                     debug(.liveActivity, "Deferred Live Activity creation until app becomes active")
                     return
                 }

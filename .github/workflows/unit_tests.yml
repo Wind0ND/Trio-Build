@@ -268,33 +268,6 @@ jobs:
           fi
         shell: bash
 
-      # Keep the cache small so it doesn't thrash the 10 GB per-repo limit.
-      # Do NOT touch CompilationCache.noindex — that's the cross-commit cache.
-      - name: Trim DerivedData before caching
-        if: always()
-        run: |
-          DD="$HOME/Library/Developer/Xcode/DerivedData"
-          find "$DD" -type d -name 'Logs' -prune -exec rm -rf {} + 2>/dev/null || true
-          find "$DD" -name '*.xcactivitylog' -delete 2>/dev/null || true
-          find "$DD" -type d -name 'Index.noindex' -prune -exec rm -rf {} + 2>/dev/null || true
-
-      - name: Save DerivedData
-        # dev pushes only: refreshes the shared 5.4 GB baseline (and lets the
-        # compilation cache accumulate). PRs restore it warm but never re-upload
-        # it, so a PR run pays no save cost and PRs don't evict each other.
-        if: always() && github.event_name == 'push' && steps.dd-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-${{ github.sha }}
-
-      - name: Save manual regression build products
-        if: always() && github.event_name == 'workflow_dispatch'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-loop-recovery-${{ inputs.runner || 'standard' }}-${{ github.sha }}
-
       - name: Run tests
         id: run_tests
         run: |
@@ -399,6 +372,34 @@ jobs:
             xcodebuild-build.log
             xcodebuild.log
           if-no-files-found: ignore
+
+      # Keep the cache small so it doesn't thrash the 10 GB per-repo limit.
+      # Do NOT touch CompilationCache.noindex — that's the cross-commit cache.
+      # Save after tests & verification upload so test feedback is immediate.
+      - name: Trim DerivedData before caching
+        if: always()
+        run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          find "$DD" -type d -name 'Logs' -prune -exec rm -rf {} + 2>/dev/null || true
+          find "$DD" -name '*.xcactivitylog' -delete 2>/dev/null || true
+          find "$DD" -type d -name 'Index.noindex' -prune -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Save DerivedData
+        # dev pushes only: refreshes the shared 5.4 GB baseline (and lets the
+        # compilation cache accumulate). PRs restore it warm but never re-upload
+        # it, so a PR run pays no save cost and PRs don't evict each other.
+        if: always() && github.event_name == 'push' && steps.dd-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-${{ github.sha }}
+
+      - name: Save manual regression build products
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-loop-recovery-${{ inputs.runner || 'standard' }}-${{ github.sha }}
 
       # Per-phase wall-clock + cache signals, written to the run SUMMARY panel
       # (not the step log). On a failed build only the phases that ran appear.

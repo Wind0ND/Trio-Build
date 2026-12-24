@@ -289,13 +289,13 @@ import UIKit
         #expect(LiveActivityLifecycle.cooldownRemaining(since: now.addingTimeInterval(-2.5), now: now, cooldown: 2.0) == 0)
     }
 
-    @Test("Live Activity proactive recreation refreshes foreground activities after 5.5 hours")
+    @Test("Live Activity proactive recreation refreshes foreground activities after 6.5 hours")
     @MainActor func proactiveRecreationWindow() {
         let now = Date()
-        #expect(LiveActivityLifecycle.proactiveRecreationAge == 5.5 * 3600)
-        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-5.0 * 3600), now: now))
-        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-5.5 * 3600), now: now))
-        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(5.5 * 3600 + 1)), now: now))
+        #expect(LiveActivityLifecycle.proactiveRecreationAge == 6.5 * 3600)
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.0 * 3600), now: now))
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.5 * 3600), now: now))
+        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(6.5 * 3600 + 1)), now: now))
     }
 
     @Test("ContentState uses stable defaults so unchanged snapshots deduplicate")

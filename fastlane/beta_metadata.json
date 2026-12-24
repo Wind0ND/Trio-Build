@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Hardened background audio route recovery, Bluetooth reconnection stability, clock-skew tolerance, viewing lock step-up confirmation, Live Activity palette synchronization and shortcut restart reliability, storage safety before first unlock, and archive redaction."
+    "whats_new": "Improved Live Activity continuity around scheduled shortcut refreshes and quick foreground checks, completed Simplified Chinese translations for recovery and Live Activity controls, and streamlined verification caching."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "加固后台音频路由切换恢复、蓝牙断连重连稳定性、跨设备时钟偏移容差、查看锁二次确认交互、实时活动色板跨进程同步与快捷指令重启可靠性、首次解锁前本地存储保护及诊断导出脱敏。"
+    "whats_new": "优化实时活动在定时快捷指令周期与短时切前台场景下的连续性，补全应急恢复与实时活动控件的简体中文翻译，并优化验证构建缓存顺序。"
   }
 }

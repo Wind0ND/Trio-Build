@@ -143,12 +143,22 @@ import UserNotifications
         }
     }
 
-    @Test("Live Activity proactive recreation window aligns with 6h shortcuts at 5.5 hours")
+    @Test("Live Activity proactive recreation avoids 6h shortcuts at 6.5 hours and completes in-flight rebuilds")
     @MainActor func liveActivityProactiveWindow() {
         let now = Date()
-        #expect(LiveActivityLifecycle.proactiveRecreationAge == 5.5 * 3600)
-        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-5.0 * 3600), now: now))
-        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-5.5 * 3600), now: now))
-        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(5.5 * 3600 + 1)), now: now))
+        #expect(LiveActivityLifecycle.proactiveRecreationAge == 6.5 * 3600)
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.0 * 3600), now: now))
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.5 * 3600), now: now))
+        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(6.5 * 3600 + 1)), now: now))
+        #expect(LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
+            allowBackgroundRequest: false,
+            startedRecreationInForeground: true,
+            isAppActive: false
+        ))
+        #expect(!LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
+            allowBackgroundRequest: false,
+            startedRecreationInForeground: false,
+            isAppActive: false
+        ))
     }
 }
