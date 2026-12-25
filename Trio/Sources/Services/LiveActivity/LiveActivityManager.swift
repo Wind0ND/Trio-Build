@@ -174,7 +174,7 @@ final class LiveActivityData: ObservableObject {
     static let alarmKitSessionEndedNotification = Notification.Name("hiro.alarmKit.sessionEnded")
     private static let springBoardTeardownCooldown: TimeInterval = 2.0
     private static let proactiveForegroundGrace: Duration = .milliseconds(2500)
-    private static let alarmKitSettleGrace: Duration = .milliseconds(500)
+    private static let alarmKitSettleGrace: Duration = .milliseconds(1000)
     private var currentActivity: ActiveActivity?
     private var lastActivityEndedAt: Date?
     private var lastAlarmKitEndedAt: Date?
@@ -754,29 +754,6 @@ final class LiveActivityData: ObservableObject {
     /// Manually tears down and rebuilds the Live Activity from in-app Settings or Emergency Recovery.
     @MainActor func rebuildActivityNow() async throws {
         try await restartActivityFromLiveActivityIntent()
-    }
-
-    /// Re-mounts the Live Activity with a fresh Activity ID inside a LiveActivityIntent (e.g. AlarmKit Stop)
-    /// so iOS 26 SpringBoard cannot leave the prior activity hidden behind a dismissed alarm slot.
-    @MainActor func reattachAfterAlarmKitFromIntent() async {
-        guard settings.useLiveActivity, systemEnabled, activityAuthorizationInfo.areActivitiesEnabled else { return }
-        lastAlarmKitEndedAt = Date()
-        try? await Task.sleep(for: Self.alarmKitSettleGrace)
-        guard !Task.isCancelled, settings.useLiveActivity, systemEnabled, activityAuthorizationInfo.areActivitiesEnabled else {
-            return
-        }
-        var bgTaskID = startBackgroundTask(withName: "Reattach Live Activity After Alarm")
-        defer {
-            if bgTaskID != .invalid {
-                endBackgroundTaskSafely(&bgTaskID, taskName: "Reattach Live Activity After Alarm")
-            }
-        }
-        do {
-            info(.liveActivity, "Reattaching Live Activity after AlarmKit stop")
-            try await restartActivityFromLiveActivityIntent()
-        } catch {
-            warning(.liveActivity, "Reattaching Live Activity after AlarmKit stop failed", error: error)
-        }
     }
 
     /// Restarts the live activity from a Live Activity Intent, serializing with `pushTask`

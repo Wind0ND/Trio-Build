@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Automatically re-mounts the Live Activity with a fresh session after system alarm dismissals and on rapid foreground revisits to recover from hidden SpringBoard slots."
+    "whats_new": "Avoided background Live Activity teardown when stopping system alarms while keeping foreground re-mounting after alarm dismissal and rapid foreground revisits."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "优化系统闹钟退出后与短时连切前台时的实时活动自动重建挂载，解决系统槽位隐身导致的实时活动不显示问题。"
+    "whats_new": "移除后台停止系统闹钟时的实时活动销毁逻辑以防止系统权限拦截丢岛，保留前台闹钟退场后自动重挂与连切前台强制重建。"
   }
 }
