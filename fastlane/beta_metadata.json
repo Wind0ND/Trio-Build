@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Improved Live Activity continuity around scheduled shortcut refreshes and quick foreground checks, completed Simplified Chinese translations for recovery and Live Activity controls, and streamlined verification caching."
+    "whats_new": "Automatically re-mounts the Live Activity with a fresh session after system alarm dismissals and on rapid foreground revisits to recover from hidden SpringBoard slots."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "优化实时活动在定时快捷指令周期与短时切前台场景下的连续性，补全应急恢复与实时活动控件的简体中文翻译，并优化验证构建缓存顺序。"
+    "whats_new": "优化系统闹钟退出后与短时连切前台时的实时活动自动重建挂载，解决系统槽位隐身导致的实时活动不显示问题。"
   }
 }

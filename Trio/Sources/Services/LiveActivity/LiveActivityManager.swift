@@ -60,6 +60,50 @@ import OttaiKit
         allowBackgroundRequest || startedRecreationInForeground || isAppActive
     }
 
+    nonisolated static let alarmKitReattachWindow: TimeInterval = 30 * 60
+    nonisolated static let alarmKitReattachMinActivityAge: TimeInterval = 10
+    nonisolated static let rapidRevisitMinInterval: TimeInterval = 2.5
+    nonisolated static let rapidRevisitMaxInterval: TimeInterval = 20.0
+    nonisolated static let rapidRevisitMinActivityAge: TimeInterval = 15.0
+
+    nonisolated static func needsReattachAfterAlarmKit(
+        alarmEndedAt: Date?,
+        activityStartedAt: Date?,
+        now: Date = Date(),
+        maxWindow: TimeInterval = alarmKitReattachWindow,
+        minActivityAge: TimeInterval = alarmKitReattachMinActivityAge
+    ) -> Bool {
+        guard let alarmEndedAt, let activityStartedAt else { return false }
+        let elapsedSinceAlarm = now.timeIntervalSince(alarmEndedAt)
+        guard elapsedSinceAlarm >= 0, elapsedSinceAlarm <= maxWindow else { return false }
+        guard now.timeIntervalSince(activityStartedAt) >= minActivityAge else { return false }
+        return activityStartedAt <= alarmEndedAt
+    }
+
+    nonisolated static func shouldForceRecreateOnRapidForegroundRevisit(
+        previousActivationAt: Date?,
+        currentActivationAt: Date,
+        activityStartedAt: Date?,
+        lastForcedRecreationAt: Date?
+    ) -> Bool {
+        guard let previousActivationAt else { return false }
+        let revisitGap = currentActivationAt.timeIntervalSince(previousActivationAt)
+        guard revisitGap >= rapidRevisitMinInterval, revisitGap <= rapidRevisitMaxInterval else {
+            return false
+        }
+        if let activityStartedAt,
+           currentActivationAt.timeIntervalSince(activityStartedAt) < rapidRevisitMinActivityAge
+        {
+            return false
+        }
+        if let lastForcedRecreationAt,
+           currentActivationAt.timeIntervalSince(lastForcedRecreationAt) < rapidRevisitMaxInterval
+        {
+            return false
+        }
+        return true
+    }
+
     static func cooldownRemaining(since endedAt: Date?, now: Date = Date(), cooldown: TimeInterval = 2.0) -> TimeInterval {
         guard let endedAt else { return 0 }
         return max(0, cooldown - now.timeIntervalSince(endedAt))
@@ -130,13 +174,18 @@ final class LiveActivityData: ObservableObject {
     static let alarmKitSessionEndedNotification = Notification.Name("hiro.alarmKit.sessionEnded")
     private static let springBoardTeardownCooldown: TimeInterval = 2.0
     private static let proactiveForegroundGrace: Duration = .milliseconds(2500)
+    private static let alarmKitSettleGrace: Duration = .milliseconds(500)
     private var currentActivity: ActiveActivity?
     private var lastActivityEndedAt: Date?
+    private var lastAlarmKitEndedAt: Date?
+    private var lastForegroundActivationAt: Date?
+    private var lastForcedRecreationAt: Date?
     @MainActor private lazy var lifecycle = LiveActivityLifecycle()
     private var pushTask: Task<Void, Never>?
     private var hasPendingPush = false
     private var pendingImmediate = false
     private var pendingForceRefresh = false
+    private var pendingForceRecreate = false
     private var stateObserverTask: Task<Void, Never>?
     private var lastPublished: (activityID: String, state: LiveActivityAttributes.ContentState, staleDate: Date?)?
 
@@ -203,13 +252,27 @@ final class LiveActivityData: ObservableObject {
         notificationCenter
             .addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
                 Task { @MainActor in
-                    self?.schedulePush(immediate: true, forceRefresh: true)
+                    guard let self else { return }
+                    let now = Date()
+                    let forceRecreate = LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
+                        previousActivationAt: self.lastForegroundActivationAt,
+                        currentActivationAt: now,
+                        activityStartedAt: self.currentActivity?.activity.attributes.startDate,
+                        lastForcedRecreationAt: self.lastForcedRecreationAt
+                    )
+                    self.lastForegroundActivationAt = now
+                    if forceRecreate {
+                        info(.liveActivity, "Rapid foreground revisit detected; scheduling Live Activity recreation")
+                    }
+                    self.schedulePush(immediate: true, forceRefresh: true, forceRecreate: forceRecreate)
                 }
             }
         notificationCenter
             .addObserver(forName: Self.alarmKitSessionEndedNotification, object: nil, queue: nil) { [weak self] _ in
                 Task { @MainActor in
-                    self?.schedulePush(immediate: false, forceRefresh: true)
+                    guard let self else { return }
+                    self.lastAlarmKitEndedAt = Date()
+                    self.schedulePush(immediate: false, forceRefresh: true)
                 }
             }
         notificationCenter.addObserver(
@@ -241,10 +304,15 @@ final class LiveActivityData: ObservableObject {
     }
 
     /// Coalesces bursts into one serialized `@MainActor` publication pass.
-    @MainActor private func schedulePush(immediate: Bool, forceRefresh: Bool = false) {
+    @MainActor private func schedulePush(
+        immediate: Bool,
+        forceRefresh: Bool = false,
+        forceRecreate: Bool = false
+    ) {
         hasPendingPush = true
         if immediate { pendingImmediate = true }
         if forceRefresh { pendingForceRefresh = true }
+        if forceRecreate { pendingForceRecreate = true }
         guard pushTask == nil else { return }
         pushTask = Task { @MainActor [weak self] in
             await self?.drainPushQueue()
@@ -255,29 +323,37 @@ final class LiveActivityData: ObservableObject {
         defer {
             pushTask = nil
             if hasPendingPush && !Task.isCancelled {
-                schedulePush(immediate: pendingImmediate, forceRefresh: pendingForceRefresh)
+                schedulePush(
+                    immediate: pendingImmediate,
+                    forceRefresh: pendingForceRefresh,
+                    forceRecreate: pendingForceRecreate
+                )
             }
         }
         while hasPendingPush && !Task.isCancelled {
             let immediate = pendingImmediate
             let forceRefresh = pendingForceRefresh
+            let forceRecreate = pendingForceRecreate
             hasPendingPush = false
             pendingImmediate = false
             pendingForceRefresh = false
+            pendingForceRecreate = false
             if !immediate {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled else { return }
                 // Absorb updates arriving during debounce.
                 if hasPendingPush {
                     let nextForce = forceRefresh || pendingForceRefresh
+                    let nextRecreate = forceRecreate || pendingForceRecreate
                     hasPendingPush = false
                     pendingImmediate = false
                     pendingForceRefresh = false
-                    await pushCurrentContent(forceRefresh: nextForce)
+                    pendingForceRecreate = false
+                    await pushCurrentContent(forceRefresh: nextForce, forceRecreate: nextRecreate)
                     continue
                 }
             }
-            await pushCurrentContent(forceRefresh: forceRefresh)
+            await pushCurrentContent(forceRefresh: forceRefresh, forceRecreate: forceRecreate)
         }
     }
 
@@ -429,7 +505,8 @@ final class LiveActivityData: ObservableObject {
         _ rawState: LiveActivityAttributes.ContentState,
         isAuthorized: @escaping @MainActor () -> Bool,
         allowBackgroundRequest: Bool = false,
-        forceRefresh: Bool = false
+        forceRefresh: Bool = false,
+        forceRecreate: Bool = false
     ) async {
         guard isAuthorized() else { return }
         // Reject an older queued update after the user switches display mode.
@@ -475,44 +552,72 @@ final class LiveActivityData: ObservableObject {
         }
 
         if let active = currentActivity,
-           active.needsRecreation(updatingPrivateContent: state.privacy != nil),
            UIApplication.shared.applicationState == .active
         {
             let isTerminalState = active.activity.activityState != .active && active.activity.activityState != .stale
-            if !isTerminalState {
-                // Avoid destroying a healthy Live Activity during a brief sub-second app glance.
-                try? await Task.sleep(for: Self.proactiveForegroundGrace)
-                guard !Task.isCancelled,
-                      isAuthorized(),
-                      (state.privacy != nil) == PrivacyPreference.displayEnabled,
-                      UIApplication.shared.applicationState == .active,
-                      currentActivity?.activity.id == active.activity.id
-                else {
-                    if let stillCurrent = currentActivity,
-                       stillCurrent.activity.activityState == .active
-                    {
-                        debug(.liveActivity, "Skipped proactive Live Activity recreation after brief foreground visit")
-                        await stillCurrent.activity.update(content)
-                        if isAuthorized(), currentActivity?.activity.id == stillCurrent.activity.id {
-                            lastPublished = (stillCurrent.activity.id, state, staleDate)
-                            recordPublication()
+            let needsAlarmReattach = LiveActivityLifecycle.needsReattachAfterAlarmKit(
+                alarmEndedAt: lastAlarmKitEndedAt,
+                activityStartedAt: active.activity.attributes.startDate
+            )
+            let needsProactiveAge = active.needsRecreation(updatingPrivateContent: state.privacy != nil)
+            let recreationReason: String? = {
+                if isTerminalState { return "terminalState" }
+                if forceRecreate { return "rapidForegroundRevisit" }
+                if needsAlarmReattach { return "alarmKitReattach" }
+                if needsProactiveAge { return "proactiveAge" }
+                return nil
+            }()
+
+            if let recreationReason {
+                if recreationReason == "proactiveAge" {
+                    // Avoid destroying a healthy Live Activity during a brief app glance.
+                    try? await Task.sleep(for: Self.proactiveForegroundGrace)
+                    guard !Task.isCancelled,
+                          isAuthorized(),
+                          (state.privacy != nil) == PrivacyPreference.displayEnabled,
+                          UIApplication.shared.applicationState == .active,
+                          currentActivity?.activity.id == active.activity.id
+                    else {
+                        if let stillCurrent = currentActivity,
+                           stillCurrent.activity.activityState == .active
+                        {
+                            debug(.liveActivity, "Skipped proactive Live Activity recreation after brief foreground visit")
+                            await stillCurrent.activity.update(content)
+                            if isAuthorized(), currentActivity?.activity.id == stillCurrent.activity.id {
+                                lastPublished = (stillCurrent.activity.id, state, staleDate)
+                                recordPublication()
+                            }
                         }
+                        return
                     }
-                    return
+                } else if recreationReason == "alarmKitReattach" {
+                    // Allow SpringBoard's AlarmKit presentation teardown to finish before re-mounting.
+                    try? await Task.sleep(for: Self.alarmKitSettleGrace)
+                    guard !Task.isCancelled,
+                          isAuthorized(),
+                          (state.privacy != nil) == PrivacyPreference.displayEnabled,
+                          UIApplication.shared.applicationState == .active,
+                          currentActivity?.activity.id == active.activity.id
+                    else {
+                        return
+                    }
                 }
-            }
-            startedRecreationInForeground = true
-            recreationBackgroundTaskID = startBackgroundTask(withName: "Recreate Live Activity")
-            debug(.liveActivity, "Recreating Live Activity \(active.activity.id)")
-            await endActivity(isAuthorized: isAuthorized)
-            for _ in 0 ..< 10 {
-                guard isAuthorized(), !Task.isCancelled else { return }
-                if Activity<LiveActivityAttributes>.activities.allSatisfy({ $0.activityState == .ended || $0.activityState == .dismissed }) {
-                    break
+                if recreationReason == "rapidForegroundRevisit" {
+                    lastForcedRecreationAt = Date()
                 }
-                try? await Task.sleep(for: .milliseconds(150))
+                startedRecreationInForeground = true
+                recreationBackgroundTaskID = startBackgroundTask(withName: "Recreate Live Activity")
+                info(.liveActivity, "Recreating Live Activity \(active.activity.id) (reason: \(recreationReason))")
+                await endActivity(isAuthorized: isAuthorized)
+                for _ in 0 ..< 10 {
+                    guard isAuthorized(), !Task.isCancelled else { return }
+                    if Activity<LiveActivityAttributes>.activities.allSatisfy({ $0.activityState == .ended || $0.activityState == .dismissed }) {
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+                guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
             }
-            guard isAuthorized(), (state.privacy != nil) == PrivacyPreference.displayEnabled else { return }
         }
 
         if let stillCurrent = currentActivity {
@@ -595,6 +700,7 @@ final class LiveActivityData: ObservableObject {
                 )
                 currentActivity = ActiveActivity(activity: activity)
                 lastPublished = (activity.id, startState, staleDate)
+                lastAlarmKitEndedAt = nil
                 observeState(of: activity)
                 recordPublication()
                 info(.liveActivity, "Started Live Activity \(activity.id)")
@@ -648,6 +754,29 @@ final class LiveActivityData: ObservableObject {
     /// Manually tears down and rebuilds the Live Activity from in-app Settings or Emergency Recovery.
     @MainActor func rebuildActivityNow() async throws {
         try await restartActivityFromLiveActivityIntent()
+    }
+
+    /// Re-mounts the Live Activity with a fresh Activity ID inside a LiveActivityIntent (e.g. AlarmKit Stop)
+    /// so iOS 26 SpringBoard cannot leave the prior activity hidden behind a dismissed alarm slot.
+    @MainActor func reattachAfterAlarmKitFromIntent() async {
+        guard settings.useLiveActivity, systemEnabled, activityAuthorizationInfo.areActivitiesEnabled else { return }
+        lastAlarmKitEndedAt = Date()
+        try? await Task.sleep(for: Self.alarmKitSettleGrace)
+        guard !Task.isCancelled, settings.useLiveActivity, systemEnabled, activityAuthorizationInfo.areActivitiesEnabled else {
+            return
+        }
+        var bgTaskID = startBackgroundTask(withName: "Reattach Live Activity After Alarm")
+        defer {
+            if bgTaskID != .invalid {
+                endBackgroundTaskSafely(&bgTaskID, taskName: "Reattach Live Activity After Alarm")
+            }
+        }
+        do {
+            info(.liveActivity, "Reattaching Live Activity after AlarmKit stop")
+            try await restartActivityFromLiveActivityIntent()
+        } catch {
+            warning(.liveActivity, "Reattaching Live Activity after AlarmKit stop failed", error: error)
+        }
     }
 
     /// Restarts the live activity from a Live Activity Intent, serializing with `pushTask`
@@ -719,7 +848,11 @@ final class LiveActivityData: ObservableObject {
         if pushTask == restartTask {
             pushTask = nil
             if hasPendingPush && !Task.isCancelled {
-                schedulePush(immediate: pendingImmediate)
+                schedulePush(
+                    immediate: pendingImmediate,
+                    forceRefresh: pendingForceRefresh,
+                    forceRecreate: pendingForceRecreate
+                )
             }
         }
         if let capturedError {
@@ -739,9 +872,14 @@ final class LiveActivityData: ObservableObject {
         } catch { warning(.liveActivity, "Recovery snapshot fetch failed", error: error) }
     }
 
-    @MainActor func pushCurrentContent(forceRefresh: Bool = false) async {
+    @MainActor func pushCurrentContent(forceRefresh: Bool = false, forceRecreate: Bool = false) async {
         guard let authorized = await prepareActivity() else { return }
-        await pushContent(glucose: data.glucoseFromPersistence, isAuthorized: authorized, forceRefresh: forceRefresh)
+        await pushContent(
+            glucose: data.glucoseFromPersistence,
+            isAuthorized: authorized,
+            forceRefresh: forceRefresh,
+            forceRecreate: forceRecreate
+        )
     }
 
     /// Recovery snapshots stay local: they cannot trigger an observer-owned unguarded publication.
@@ -749,7 +887,8 @@ final class LiveActivityData: ObservableObject {
         glucose: [GlucoseData]?,
         isAuthorized: @escaping @MainActor () -> Bool,
         allowBackgroundRequest: Bool = false,
-        forceRefresh: Bool = false
+        forceRefresh: Bool = false,
+        forceRecreate: Bool = false
     ) async {
         guard isAuthorized() else { return }
         guard let glucose, let bg = glucose.first else {
@@ -759,7 +898,8 @@ final class LiveActivityData: ObservableObject {
                     .privateFallback(previous: previous, settings: settings, coverSeed: coverSessionSeed),
                     isAuthorized: isAuthorized,
                     allowBackgroundRequest: allowBackgroundRequest,
-                    forceRefresh: forceRefresh
+                    forceRefresh: forceRefresh,
+                    forceRecreate: forceRecreate
                 )
             }
             debug(.liveActivity, "Live Activity not updated, no glucose available")
@@ -791,7 +931,13 @@ final class LiveActivityData: ObservableObject {
             privateCoverSeed: coverSessionSeed
         )
 
-        await pushUpdate(content, isAuthorized: isAuthorized, allowBackgroundRequest: allowBackgroundRequest, forceRefresh: forceRefresh)
+        await pushUpdate(
+            content,
+            isAuthorized: isAuthorized,
+            allowBackgroundRequest: allowBackgroundRequest,
+            forceRefresh: forceRefresh,
+            forceRecreate: forceRecreate
+        )
     }
 
     @MainActor private func recordPublication() {

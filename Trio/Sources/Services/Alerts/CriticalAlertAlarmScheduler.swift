@@ -581,6 +581,13 @@ final class CriticalAlertAlarmScheduler {
         init() {}
     }
 
+    @available(iOS 26, *)
+    @MainActor
+    private func reattachLiveActivityAfterAlarmKitStop() async {
+        await TrioApp.waitForInitialization()
+        await TrioApp.resolver.resolve(LiveActivityManager.self)?.reattachAfterAlarmKitFromIntent()
+    }
+
     @available(iOS 26, *) struct StopCriticalAlertIntent: LiveActivityIntent {
         static var title: LocalizedStringResource = "Stop Trio Alarm"
         static var isDiscoverable: Bool = false
@@ -604,12 +611,14 @@ final class CriticalAlertAlarmScheduler {
                 let id = CriticalAlertAlarmScheduler.alarmID(for: identifier)
                 HiroAlertJournal.shared.triggered(id: id)
                 HiroAlertJournal.shared.acknowledge(id: id)
+                await reattachLiveActivityAfterAlarmKitStop()
                 return .result()
             }
             HiroSystemAlarmObservation.stopped(identifier: identifier, occurrence: occurrence)
             await CriticalAlertAcknowledgementBridge.shared.acknowledge(
                 identifier, occurrence: occurrence
             )
+            await reattachLiveActivityAfterAlarmKitStop()
             return .result()
         }
     }
@@ -740,6 +749,7 @@ final class CriticalAlertAlarmScheduler {
     init(id: UUID) { alarm = id.uuidString }
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarm) { await HiroDataAlarm.observed(id, stopped: true) }
+        await reattachLiveActivityAfterAlarmKitStop()
         return .result()
     }
 }

@@ -161,4 +161,62 @@ import UserNotifications
             isAppActive: false
         ))
     }
+
+    @Test("Live Activity reattaches with a fresh ID after AlarmKit dismissal or rapid foreground revisit")
+    @MainActor func liveActivityAlarmKitAndRapidRevisitRecovery() {
+        let now = Date()
+        let oldStart = now.addingTimeInterval(-2 * 3600)
+        let recentAlarmEnd = now.addingTimeInterval(-60)
+        #expect(LiveActivityLifecycle.needsReattachAfterAlarmKit(
+            alarmEndedAt: recentAlarmEnd,
+            activityStartedAt: oldStart,
+            now: now
+        ))
+        // A fresh activity started after AlarmKit ended must not be recreated again.
+        #expect(!LiveActivityLifecycle.needsReattachAfterAlarmKit(
+            alarmEndedAt: recentAlarmEnd,
+            activityStartedAt: recentAlarmEnd.addingTimeInterval(3),
+            now: now
+        ))
+        // An expired AlarmKit window (>30m ago) does not trigger recreation.
+        #expect(!LiveActivityLifecycle.needsReattachAfterAlarmKit(
+            alarmEndedAt: now.addingTimeInterval(-35 * 60),
+            activityStartedAt: oldStart,
+            now: now
+        ))
+
+        // Rapid revisit (e.g. 5s between two foreground entries) forces recreation for an older activity.
+        #expect(LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
+            previousActivationAt: now.addingTimeInterval(-5),
+            currentActivationAt: now,
+            activityStartedAt: oldStart,
+            lastForcedRecreationAt: nil
+        ))
+        // Normal single visit (>20s apart) or sub-2.5s system flicker does not trigger forced recreation.
+        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
+            previousActivationAt: now.addingTimeInterval(-45),
+            currentActivationAt: now,
+            activityStartedAt: oldStart,
+            lastForcedRecreationAt: nil
+        ))
+        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
+            previousActivationAt: now.addingTimeInterval(-1.0),
+            currentActivationAt: now,
+            activityStartedAt: oldStart,
+            lastForcedRecreationAt: nil
+        ))
+        // Cooldown prevents repeated forced recreations within 20s or on a freshly started activity.
+        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
+            previousActivationAt: now.addingTimeInterval(-5),
+            currentActivationAt: now,
+            activityStartedAt: now.addingTimeInterval(-8),
+            lastForcedRecreationAt: nil
+        ))
+        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
+            previousActivationAt: now.addingTimeInterval(-5),
+            currentActivationAt: now,
+            activityStartedAt: oldStart,
+            lastForcedRecreationAt: now.addingTimeInterval(-10)
+        ))
+    }
 }
