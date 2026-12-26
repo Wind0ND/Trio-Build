@@ -433574,6 +433574,26 @@
           }
         }
       }
+    },
+    "Use system AlarmKit for alerts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常规警报使用系统闹钟 (AlarmKit)"
+          }
+        }
+      }
+    },
+    "Off by default to protect Dynamic Island stability: glucose, device and data alerts pierce Silence & Focus via Critical Notifications and background audio instead. Medtrum short-temp protection and meal reminders still use system alarms.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭以保护灵动岛稳定性：高低血糖、设备与数据中断警报改用危急通知与背景音频穿透静音/专注模式，不再抢占灵动岛；Medtrum 短临基保护与餐前提醒仍保留系统闹钟。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

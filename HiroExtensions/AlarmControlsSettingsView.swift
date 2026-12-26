@@ -428,9 +428,18 @@ private struct HiroAdvancedAlarmsView: View {
     let resolver: Resolver
     let units: GlucoseUnits
     @AppStorage(HiroAlarmControls.bannersKey) private var banners = false
+    @AppStorage(HiroAlarmControls.alarmKitEnabledKey) private var alarmKitEnabled = false
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Use system AlarmKit for alerts", isOn: $alarmKitEnabled)
+                    .onChange(of: alarmKitEnabled) { _, _ in
+                        BackgroundKeepAlive.shared.settingsChanged()
+                    }
+            } footer: {
+                Text("Off by default to protect Dynamic Island stability: glucose, device and data alerts pierce Silence & Focus via Critical Notifications and background audio instead. Medtrum short-temp protection and meal reminders still use system alarms.")
+            }
             Section {
                 Toggle("Foreground alert banners", isOn: $banners)
             } footer: {

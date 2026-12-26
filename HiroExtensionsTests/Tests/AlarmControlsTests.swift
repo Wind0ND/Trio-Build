@@ -282,4 +282,24 @@ import Testing
             }
         }
     }
+
+    @Test("AlarmKit gate keeps loop watchdogs off AlarmKit and routine alerts opt-in while preserving protected alarms")
+    func alarmKitChannelGate() {
+        fixture { controls, defaults in
+            #expect(!controls.alarmKitEnabledForAlerts)
+            #expect(controls.allowsAlarmKit(manager: "Medtrum", identifier: "com.nightscout.medtrumkit.short-temp-cancel.1"))
+            #expect(controls.allowsAlarmKit(manager: "Trio.mealTimeReminder", identifier: "eatReminder"))
+            #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive"))
+            #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive.w1"))
+            #expect(!controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.high.1"))
+            #expect(!controls.allowsAlarmKit(manager: "hiro", identifier: "background-keep-alive-stall"))
+
+            defaults.set(true, forKey: HiroAlarmControls.alarmKitEnabledKey)
+            #expect(controls.alarmKitEnabledForAlerts)
+            #expect(controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.high.1"))
+            #expect(controls.allowsAlarmKit(manager: "hiro", identifier: "background-keep-alive-stall"))
+            #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive"))
+            #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive.w5"))
+        }
+    }
 }

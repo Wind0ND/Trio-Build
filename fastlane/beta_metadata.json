@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Avoided background Live Activity teardown when stopping system alarms while keeping foreground re-mounting after alarm dismissal and rapid foreground revisits."
+    "whats_new": "Rebuilt Live Activity privacy covers and meters with pure native SwiftUI vector views (eliminating offscreen Canvas rendering), simplified Live Activity lifecycle management to remove aggressive automatic teardowns, and decoupled routine alerts and background watchdogs from system AlarmKit scheduling by default to protect Dynamic Island stability."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "移除后台停止系统闹钟时的实时活动销毁逻辑以防止系统权限拦截丢岛，保留前台闹钟退场后自动重挂与连切前台强制重建。"
+    "whats_new": "使用纯原生 SwiftUI 矢量视图重构隐私模式实时活动封面与波形（彻底移除 Canvas 离屏渲染以消除黑岛），精简实时活动生命周期状态机并移除激进自动销毁补丁，同时默认将后台看门狗与常规提醒与系统闹钟通道解耦以避免抢占灵动岛槽位。"
   }
 }

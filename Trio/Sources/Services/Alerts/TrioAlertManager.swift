@@ -184,9 +184,22 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     /// needs no second audible channel when its in-app timer also fires.
     private func playCriticalAudioFallbackIfNeeded(_ alert: Alert, presentationAlreadyScheduled: Bool = false) {
         guard alert.hiroOverridesFocus, let soundName = alert.sound?.filename else { return }
+        let useAlarmKit = HiroAlarmControls.shared.allowsAlarmKit(
+            manager: alert.identifier.managerIdentifier,
+            identifier: alert.identifier.alertIdentifier
+        )
         Task { @MainActor in
             let backgroundLease = CriticalAlertBackgroundLease(name: "Critical Alert AlarmKit Handoff")
             guard self.isCurrentOccurrence(alert) else {
+                backgroundLease.end()
+                return
+            }
+            guard useAlarmKit else {
+                if !presentationAlreadyScheduled {
+                    self.modalScheduler.schedule(alert)
+                    self.userNotificationScheduler.schedule(alert, soundURL: self.soundLoader.url(for: alert))
+                }
+                self.playAudioFallback(soundNamed: soundName, for: alert)
                 backgroundLease.end()
                 return
             }
@@ -249,6 +262,10 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
     }
 
     @MainActor private func armDelayedAlarm(_ alert: Alert, fireDate: Date, occurrence: String, revision: UInt64) {
+        guard HiroAlarmControls.shared.allowsAlarmKit(
+            manager: alert.identifier.managerIdentifier,
+            identifier: alert.identifier.alertIdentifier
+        ) else { return }
         guard isCurrentOccurrence(alert), fireDate > Date() else { return }
         HiroAlarmHandoff.start(schedule: { success, failure in
             let accepted = self.alarmScheduler.scheduleAlarm(for: alert, at: fireDate,
@@ -303,7 +320,7 @@ final class BaseTrioAlertManager: TrioAlertManager, Injectable, HiroDeliveryConf
               HiroLowGlucoseAlarmPolicy.acceptsStop(
                 occurrence: alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String, current: interrupted.token
               ) else { return }
-        playCriticalAudioFallbackIfNeeded(alert)
+        playCriticalAudioFallbackIfNeeded(alert, presentationAlreadyScheduled: true)
     }
 
     // MARK: - Issue / Retract

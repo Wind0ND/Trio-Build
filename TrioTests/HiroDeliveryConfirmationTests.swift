@@ -143,80 +143,52 @@ import UserNotifications
         }
     }
 
-    @Test("Live Activity proactive recreation avoids 6h shortcuts at 6.5 hours and completes in-flight rebuilds")
+    @Test("Live Activity proactive recreation acts as a 7-hour safety net and never requests in background after cooldown")
     @MainActor func liveActivityProactiveWindow() {
         let now = Date()
-        #expect(LiveActivityLifecycle.proactiveRecreationAge == 6.5 * 3600)
+        #expect(LiveActivityLifecycle.proactiveRecreationAge == 7.0 * 3600)
         #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.0 * 3600), now: now))
-        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.5 * 3600), now: now))
-        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(6.5 * 3600 + 1)), now: now))
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-7.0 * 3600), now: now))
+        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(7.0 * 3600 + 1)), now: now))
         #expect(LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
             allowBackgroundRequest: false,
-            startedRecreationInForeground: true,
+            isAppActive: true
+        ))
+        #expect(LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
+            allowBackgroundRequest: true,
             isAppActive: false
         ))
         #expect(!LiveActivityLifecycle.shouldAttemptCreationAfterCooldown(
             allowBackgroundRequest: false,
-            startedRecreationInForeground: false,
             isAppActive: false
         ))
     }
 
-    @Test("Live Activity reattaches with a fresh ID after AlarmKit dismissal or rapid foreground revisit")
-    @MainActor func liveActivityAlarmKitAndRapidRevisitRecovery() {
-        let now = Date()
-        let oldStart = now.addingTimeInterval(-2 * 3600)
-        let recentAlarmEnd = now.addingTimeInterval(-60)
-        #expect(LiveActivityLifecycle.needsReattachAfterAlarmKit(
-            alarmEndedAt: recentAlarmEnd,
-            activityStartedAt: oldStart,
-            now: now
-        ))
-        // A fresh activity started after AlarmKit ended must not be recreated again.
-        #expect(!LiveActivityLifecycle.needsReattachAfterAlarmKit(
-            alarmEndedAt: recentAlarmEnd,
-            activityStartedAt: recentAlarmEnd.addingTimeInterval(3),
-            now: now
-        ))
-        // An expired AlarmKit window (>30m ago) does not trigger recreation.
-        #expect(!LiveActivityLifecycle.needsReattachAfterAlarmKit(
-            alarmEndedAt: now.addingTimeInterval(-35 * 60),
-            activityStartedAt: oldStart,
-            now: now
-        ))
+    @Test("AlarmKit routing isolates loop watchdogs and routine alerts while preserving protected short-temp and meal alarms")
+    func alarmKitRoutingPolicy() {
+        let suite = "alarmkit-routing.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controls = HiroAlarmControls(defaults: defaults)
 
-        // Rapid revisit (e.g. 5s between two foreground entries) forces recreation for an older activity.
-        #expect(LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
-            previousActivationAt: now.addingTimeInterval(-5),
-            currentActivationAt: now,
-            activityStartedAt: oldStart,
-            lastForcedRecreationAt: nil
-        ))
-        // Normal single visit (>20s apart) or sub-2.5s system flicker does not trigger forced recreation.
-        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
-            previousActivationAt: now.addingTimeInterval(-45),
-            currentActivationAt: now,
-            activityStartedAt: oldStart,
-            lastForcedRecreationAt: nil
-        ))
-        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
-            previousActivationAt: now.addingTimeInterval(-1.0),
-            currentActivationAt: now,
-            activityStartedAt: oldStart,
-            lastForcedRecreationAt: nil
-        ))
-        // Cooldown prevents repeated forced recreations within 20s or on a freshly started activity.
-        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
-            previousActivationAt: now.addingTimeInterval(-5),
-            currentActivationAt: now,
-            activityStartedAt: now.addingTimeInterval(-8),
-            lastForcedRecreationAt: nil
-        ))
-        #expect(!LiveActivityLifecycle.shouldForceRecreateOnRapidForegroundRevisit(
-            previousActivationAt: now.addingTimeInterval(-5),
-            currentActivationAt: now,
-            activityStartedAt: oldStart,
-            lastForcedRecreationAt: now.addingTimeInterval(-10)
-        ))
+        // Default: AlarmKit off for routine alerts, always off for loop watchdog, always on for protected short-temp & meal.
+        #expect(!controls.alarmKitEnabledForAlerts)
+        #expect(controls.allowsAlarmKit(manager: "Medtrum", identifier: "com.nightscout.medtrumkit.short-temp-cancel.1"))
+        #expect(controls.allowsAlarmKit(manager: "Trio.mealTimeReminder", identifier: "eatReminder"))
+        #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive"))
+        #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive.w1"))
+        #expect(!controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.high.1"))
+        #expect(!controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.low.1"))
+        #expect(!controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.urgentLow.1"))
+        #expect(!controls.allowsAlarmKit(manager: "hiro", identifier: "background-keep-alive-stall"))
+
+        // Opting in re-enables AlarmKit for glucose/device/data alerts while still keeping loop watchdogs out of AlarmKit.
+        defaults.set(true, forKey: HiroAlarmControls.alarmKitEnabledKey)
+        #expect(controls.alarmKitEnabledForAlerts)
+        #expect(controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.high.1"))
+        #expect(controls.allowsAlarmKit(manager: "Trio", identifier: "glucose.urgentLow.1"))
+        #expect(controls.allowsAlarmKit(manager: "hiro", identifier: "background-keep-alive-stall"))
+        #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive"))
+        #expect(!controls.allowsAlarmKit(manager: "trio.aps", identifier: "loop.notActive.w3"))
     }
 }

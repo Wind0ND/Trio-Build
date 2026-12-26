@@ -103,6 +103,35 @@ import UIKit
         }
     }
 
+    @Test("All 16 native vector cover presets render non-empty pixels without Canvas") @MainActor
+    func coverPresetRendering() throws {
+        for preset in PrivacyCoverPreset.allCases {
+            let content = PrivacyCoverView(data: nil, preset: preset, size: 22)
+                .background(Color.black)
+                .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 3
+            let cgImage = try #require(renderer.cgImage)
+            let bytesPerRow = cgImage.width * 4
+            var bytes = [UInt8](repeating: 0, count: bytesPerRow * cgImage.height)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try #require(CGContext(
+                    data: buffer.baseAddress, width: cgImage.width, height: cgImage.height,
+                    bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                ))
+                context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+            }
+            var lit = 0
+            for idx in stride(from: 0, to: bytes.count, by: 4) {
+                if Int(bytes[idx]) + Int(bytes[idx + 1]) + Int(bytes[idx + 2]) > 30 {
+                    lit += 1
+                }
+            }
+            #expect(lit > 0, "Expected visible pixels for cover preset \(preset)")
+        }
+    }
+
     @Test("Overdue paused state renders subtly for all styles without crashing") @MainActor
     func centeredOverdueRing() throws {
         let now = Date()
@@ -289,13 +318,13 @@ import UIKit
         #expect(LiveActivityLifecycle.cooldownRemaining(since: now.addingTimeInterval(-2.5), now: now, cooldown: 2.0) == 0)
     }
 
-    @Test("Live Activity proactive recreation refreshes foreground activities after 6.5 hours")
+    @Test("Live Activity proactive recreation refreshes foreground activities after 7.0 hours")
     @MainActor func proactiveRecreationWindow() {
         let now = Date()
-        #expect(LiveActivityLifecycle.proactiveRecreationAge == 6.5 * 3600)
+        #expect(LiveActivityLifecycle.proactiveRecreationAge == 7.0 * 3600)
         #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.0 * 3600), now: now))
-        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-6.5 * 3600), now: now))
-        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(6.5 * 3600 + 1)), now: now))
+        #expect(!LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-7.0 * 3600), now: now))
+        #expect(LiveActivityLifecycle.needsProactiveRecreation(startedAt: now.addingTimeInterval(-(7.0 * 3600 + 1)), now: now))
     }
 
     @Test("ContentState uses stable defaults so unchanged snapshots deduplicate")

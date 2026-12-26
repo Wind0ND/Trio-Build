@@ -57,6 +57,7 @@ final class HiroAlarmControls {
 
     static let shared = HiroAlarmControls()
     static let bannersKey = "hiro.alarmControls.foregroundBanners"
+    static let alarmKitEnabledKey = "hiro.alarmControls.alarmKitEnabled"
 
     private let defaults: UserDefaults
     private let lock = NSLock()
@@ -145,6 +146,30 @@ final class HiroAlarmControls {
     }
 
     var foregroundBanners: Bool { defaults.bool(forKey: Self.bannersKey) }
+
+    /// Opt-in flag for routing routine glucose, device, and data alerts to iOS 26+ AlarmKit.
+    /// Defaults to `false` so routine alarms pierce Silent/Focus via Critical Notifications + background audio
+    /// without displacing Trio's Dynamic Island Live Activity.
+    var alarmKitEnabledForAlerts: Bool { defaults.bool(forKey: Self.alarmKitEnabledKey) }
+
+    /// Single gate deciding whether an alert may occupy the AlarmKit system alarm channel:
+    /// - Medtrum protected short-temp cancellation ALWAYS uses AlarmKit (Build 39 hardware safety contract).
+    /// - Meal-time reminders remain eligible (explicit user timer, zero background churn).
+    /// - Loop watchdog alerts NEVER use AlarmKit (eliminates 1,000+ daily chronod reschedule IPCs).
+    /// - All other alerts follow `alarmKitEnabledForAlerts` (default off).
+    func allowsAlarmKit(manager: String, identifier: String) -> Bool {
+        if Self.isProtectedShortTemp(manager: manager, identifier: identifier) {
+            return true
+        }
+        switch Self.family(manager: manager, identifier: identifier) {
+        case .meal:
+            return true
+        case .loop:
+            return false
+        default:
+            return alarmKitEnabledForAlerts
+        }
+    }
 
     private func mode(for family: Family) -> RingMode {
         RingMode(rawValue: defaults.integer(forKey: Self.key(family, "ringMode"))) ?? .inherit

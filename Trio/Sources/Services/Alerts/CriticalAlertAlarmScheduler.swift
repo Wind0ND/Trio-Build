@@ -101,24 +101,20 @@ final class CriticalAlertAlarmScheduler {
     private var scheduledAlarms: [UUID: (fireDate: Date, title: String, soundName: String?)] = [:]
     private var burstStops = HiroBurstStopRegistry()
     private var occurrenceMap = HiroScheduledOccurrenceMap()
-    private var lastAlertingIDs: Set<UUID> = []
+    private var retiredLegacyLoopAlarms = false
 
     init(observeSystemUpdates: Bool = false) {
         guard observeSystemUpdates else { return }
         #if canImport(AlarmKit)
             if #available(iOS 26, *) {
+                retireLegacyLoopAlarmsIfNeeded()
                 observations = Task { [weak self] in
                     for await alarms in AlarmManager.shared.alarmUpdates {
                         guard !Task.isCancelled, let self else { return }
                         let ids = Set(alarms.filter { $0.state == .alerting }.map(\.id))
-                        let endedAlerting = !self.lastAlertingIDs.subtracting(ids).isEmpty
-                        self.lastAlertingIDs = ids
                         HiroSystemAlarmObservation.observe(alertingIDs: ids)
                         if let id = HiroDataAlarm.currentID, ids.contains(id) {
                             HiroDataAlarm.observed(id)
-                        }
-                        if endedAlerting {
-                            Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                         }
                         self.notifySystemUpdateObservers()
                     }
@@ -149,6 +145,7 @@ final class CriticalAlertAlarmScheduler {
     func auditSystemAlarms() {
         #if canImport(AlarmKit)
             guard #available(iOS 26, *) else { return }
+            retireLegacyLoopAlarmsIfNeeded()
             do {
                 let alarms = try AlarmManager.shared.alarms
                 let scheduled = alarms.filter { $0.state == .scheduled }.count
@@ -162,6 +159,35 @@ final class CriticalAlertAlarmScheduler {
                 }
             } catch {
                 debug(.alerts, "AlarmKit audit failed: \(error.localizedDescription)")
+            }
+        #endif
+    }
+
+    /// One-time cleanup on upgrade so scheduled loop-watchdog alarms from earlier builds
+    /// are retired without re-querying AlarmKit on every 5-minute loop cycle.
+    private func retireLegacyLoopAlarmsIfNeeded() {
+        guard !retiredLegacyLoopAlarms else { return }
+        #if canImport(AlarmKit)
+            guard #available(iOS 26, *), isAuthorizedAndAvailable else { return }
+            do {
+                let alarms = try AlarmManager.shared.alarms
+                let legacyIDs = Set(
+                    (["loop.notActive"] + (1 ... 5).map { "loop.notActive.w\($0)" }).map {
+                        Self.alarmID(for: Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: $0))
+                    }
+                )
+                var retiredCount = 0
+                for alarm in alarms where legacyIDs.contains(alarm.id) && alarm.state == .scheduled {
+                    if stopOrCancel(id: alarm.id) {
+                        retiredCount += 1
+                    }
+                }
+                retiredLegacyLoopAlarms = true
+                if retiredCount > 0 {
+                    info(.alerts, "AlarmKit migration: retired \(retiredCount) legacy scheduled loop-watchdog alarms")
+                }
+            } catch {
+                debug(.alerts, "AlarmKit legacy loop-alarm cleanup deferred: \(error.localizedDescription)")
             }
         #endif
     }
@@ -230,7 +256,6 @@ final class CriticalAlertAlarmScheduler {
                 return false
             }
             try AlarmManager.shared.stop(id: id)
-            Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
             return true
         #else
             return false
@@ -245,13 +270,11 @@ final class CriticalAlertAlarmScheduler {
                 guard let alarm = try AlarmManager.shared.alarms.first(where: { $0.id == id }) else { return true }
                 if alarm.state == .alerting {
                     try AlarmManager.shared.stop(id: id)
-                    Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                 } else {
                     do {
                         try AlarmManager.shared.cancel(id: id)
                     } catch {
                         try AlarmManager.shared.stop(id: id)
-                        Foundation.NotificationCenter.default.post(name: LiveActivityManager.alarmKitSessionEndedNotification, object: nil)
                     }
                 }
                 scheduledAlarms.removeValue(forKey: id)
@@ -510,17 +533,23 @@ final class CriticalAlertAlarmScheduler {
     @discardableResult
     func cancelAlarm(for identifier: Alert.Identifier) -> Bool {
         let id = Self.alarmID(for: identifier)
-        scheduledAlarms.removeValue(forKey: id)
+        let hadTrackedAlarm = scheduledAlarms.removeValue(forKey: id) != nil
         pendingSchedules[id]?.task.cancel()
         burstStops.cancel(id: id)
-        return cancelSystemAlarm(for: identifier)
+        return cancelSystemAlarm(for: identifier, hadTrackedAlarm: hadTrackedAlarm)
     }
 
     @discardableResult
-    private func cancelSystemAlarm(for identifier: Alert.Identifier) -> Bool {
+    private func cancelSystemAlarm(for identifier: Alert.Identifier, hadTrackedAlarm: Bool = true) -> Bool {
         guard #available(iOS 26, *) else { return true }
         #if canImport(AlarmKit)
             let id = Self.alarmID(for: identifier)
+            if !hadTrackedAlarm && retiredLegacyLoopAlarms &&
+                HiroAlarmControls.family(manager: identifier.managerIdentifier, identifier: identifier.alertIdentifier) == .loop
+            {
+                _ = occurrenceMap.take(alarmID: id)
+                return true
+            }
             do {
                 guard try alarmExists(id: id) else {
                     _ = occurrenceMap.take(alarmID: id)
@@ -654,6 +683,20 @@ final class CriticalAlertAlarmScheduler {
         guard #available(iOS 26, *) else { return false }
         let manager = AlarmManager.shared
         let id = deterministicID
+        let alarmKitAllowed = HiroAlarmControls.shared.allowsAlarmKit(
+            manager: "hiro",
+            identifier: "background-keep-alive-stall"
+        )
+        if !alarmKitAllowed {
+            if let existingID = currentID {
+                _ = CriticalAlertAlarmScheduler.shared.stopOrCancel(id: existingID)
+                clear()
+            } else if lastArmed != nil {
+                _ = CriticalAlertAlarmScheduler.shared.stopOrCancel(id: id)
+                clear()
+            }
+            return false
+        }
         do {
             if let existingID = currentID, existingID != id {
                 _ = CriticalAlertAlarmScheduler.shared.stopOrCancel(id: existingID)

@@ -168,10 +168,13 @@ assert "TrioApp.resolver" not in alarm_controls, (
     "AlarmControlsSettingsView.swift must inject dependencies instead of reading TrioApp.resolver"
 )
 
-# Build 66 LiveActivity / Dynamic Island guardrails.
+# Build 66 / Build 77 LiveActivity / Dynamic Island guardrails.
 waveform_view = (root / "PrivacyKit/Sources/PrivacyKit/PrivacyWaveformView.swift").read_text(encoding="utf-8")
 assert ": Layout" not in waveform_view, (
     "PrivacyWaveformView.swift must not use custom SwiftUI Layout protocol inside WidgetKit extensions"
+)
+assert "Canvas(" not in waveform_view and "Canvas {" not in waveform_view, (
+    "PrivacyWaveformView.swift must not use SwiftUI Canvas inside WidgetKit extensions (offscreen rasterization black-capsule risk)"
 )
 app_info_plist = (root / "Trio/Resources/Info.plist").read_text(encoding="utf-8")
 assert "NSSupportsLiveActivitiesFrequentUpdates" in app_info_plist, (
