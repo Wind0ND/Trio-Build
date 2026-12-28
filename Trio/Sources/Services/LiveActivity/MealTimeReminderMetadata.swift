@@ -22,6 +22,13 @@ enum MealTimeReminderSummary {
     }
 }
 
+/// Hiro's display boundary: keep private treatment values out of system activity metadata.
+enum HiroMealReminderPrivacy {
+    static func values(carbs: Double, bolusAmount: Double, privateDisplay: Bool) -> (carbs: Double, bolusAmount: Double) {
+        privateDisplay ? (0, 0) : (carbs, bolusAmount)
+    }
+}
+
 #if canImport(AlarmKit)
     import AlarmKit
     import SwiftUI
@@ -30,6 +37,7 @@ enum MealTimeReminderSummary {
         let carbs: Double
 
         let bolusAmount: Double
+        var privateDisplay: Bool?
     }
 
     @available(iOS 26.0, *) enum MealTimeReminderStyle {

@@ -1,4 +1,5 @@
 import ActivityKit
+import PrivacyKit
 import SwiftUI
 import WidgetKit
 
@@ -7,48 +8,93 @@ struct LiveActivity: Widget {
         let configuration = ActivityConfiguration(for: LiveActivityAttributes.self) { context in
             LiveActivityView(context: context)
                 .addIsWatchOS()
+                .widgetURL(URL(string: "Trio://"))
         } dynamicIsland: { context in
             let hasStaticColorScheme = context.state.glucoseColorScheme == "staticColor"
-            let glucoseColor = context.state.glucoseColor
+            let glucoseColor = context.state.privacy?.color.swiftUIColor ?? context.state.glucoseColor
 
-            return DynamicIsland {
+            let island = DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
+                    if let privacy = context.state.privacy {
+                        PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 22)
+                            .frame(width: 24, height: 24)
+                    } else {
                     LiveActivityExpandedLeadingView(
                         context: context,
                         glucoseColor: glucoseColor
                     )
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    if let privacy = context.state.privacy {
+                        PrivacyWaveformView(
+                            state: privacy,
+                            stale: context.isStale || privacy.isStale(at: Date()),
+                            height: 22,
+                            presentation: .compact
+                        )
+                        .frame(width: 24, height: 22)
+                    } else {
                     LiveActivityExpandedTrailingView(
                         context: context,
                         glucoseColor: hasStaticColorScheme ? .primary : glucoseColor
                     )
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    LiveActivityExpandedBottomView(context: context)
+                    if context.state.privacy != nil {
+                        EmptyView()
+                    } else {
+                        LiveActivityExpandedBottomView(context: context)
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    LiveActivityExpandedCenterView(context: context)
+                    if context.state.privacy == nil {
+                        LiveActivityExpandedCenterView(context: context)
+                    } else {
+                        EmptyView()
+                    }
                 }
             } compactLeading: {
+                if let privacy = context.state.privacy {
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 20)
+                        .frame(width: 22, height: 22)
+                } else {
                 LiveActivityCompactLeadingView(
                     context: context,
                     glucoseColor: glucoseColor
                 )
+                }
             } compactTrailing: {
+                if let privacy = context.state.privacy {
+                    PrivacyWaveformView(state: privacy, stale: context.isStale || privacy.isStale(at: Date()), presentation: .compact)
+                        .frame(width: 24, height: 22)
+                } else {
                 LiveActivityCompactTrailingView(
                     context: context,
                     glucoseColor: hasStaticColorScheme ? .primary : glucoseColor
                 )
+                }
             } minimal: {
+                if let privacy = context.state.privacy {
+                    PrivacyWaveformView(state: privacy, stale: context.isStale || privacy.isStale(at: Date()), presentation: .minimal)
+                        .frame(width: 16, height: 16)
+                } else {
                 LiveActivityMinimalView(
                     context: context,
                     glucoseColor: glucoseColor
                 )
+                }
             }
             .widgetURL(URL(string: "Trio://"))
             .keylineTint(glucoseColor)
-            .contentMargins(.horizontal, 0, for: .minimal)
+
+            if context.state.privacy != nil {
+                return island
+            } else {
+                return island
+                    .contentMargins(.horizontal, 0, for: .minimal)
+            }
         }
 
         if #available(iOS 18.0, *) {

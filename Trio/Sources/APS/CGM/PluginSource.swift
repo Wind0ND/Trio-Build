@@ -1,14 +1,135 @@
 import AccuChekKit
-import CGMBLEKit
 import Combine
 import EversenseKit
 import Foundation
+import G6SensorCore
+import G6SensorKit
 import G7SensorKit
 import LibreLoop
 import LibreTransmitter
 import LoopKit
 import LoopKitUI
+import OttaiKit
+import HiroSibionicsKit
 import SyaiKit
+
+/// Home and the interruption watchdog use the same sensor clocks. A countdown
+/// without a verified start can be displayed but cannot defer an alert.
+enum CGMWarmup {
+    static func dates(manager: CGMManagerUI?, source: GlucoseSource?) -> (start: Date?, end: Date)? {
+        let start: Date?
+        let end: Date?
+        if let source = source as? AppGroupSource {
+            let info = source.xDrip4iOSCGMState.value
+            guard info?.presentation(at: Date())?.isWarmingUp == true else { return nil }
+            start = info?.sensor?.startedAt
+            end = info?.sensor?.warmupEndsAt
+        } else if let capabilities = manager as? HiroCGMCapabilities, let dates = capabilities.hiroWarmupDates {
+            start = dates.start
+            end = dates.end
+        } else {
+            return nil
+        }
+        guard let end, end > Date() else { return nil }
+        return (start, end)
+    }
+
+    static func confirmed(for provider: FetchGlucoseManager) -> DateInterval? {
+        let manager = provider.cgmManager
+        let source = provider.glucoseSource
+        if provider.cgmGlucoseSourceType == .plugin {
+            guard let capabilities = manager as? HiroCGMCapabilities, source is PluginSource else { return nil }
+            guard capabilities.hiroConfirmsWarmup else { return nil }
+        } else if !(source is AppGroupSource) {
+            return nil
+        }
+        guard let dates = dates(manager: manager, source: source), let start = dates.start, start < dates.end else { return nil }
+        return DateInterval(start: start, end: dates.end)
+    }
+}
+
+/// Thread-safe one-shot Combine publisher that invokes `action` only after downstream demand
+/// and completes without emitting a value. Avoids `Combine.Future`'s eager cross-queue race
+/// between `promise(.success([]))` and `Future.Conduit.subscribe`/`request`.
+struct PluginFetchPublisher: Publisher {
+    typealias Output = [BloodGlucose]
+    typealias Failure = Never
+
+    let queue: DispatchQueue
+    let action: (@escaping @Sendable () -> Void) -> Void
+
+    func receive<S>(subscriber: S) where S: Subscriber, Never == S.Failure, [BloodGlucose] == S.Input {
+        let subscription = PluginFetchSubscription(subscriber: subscriber, queue: queue, action: action)
+        subscriber.receive(subscription: subscription)
+    }
+
+    private final class PluginFetchSubscription<S: Subscriber>: Subscription, @unchecked Sendable
+        where S.Input == [BloodGlucose], S.Failure == Never
+    {
+        private let lock = NSLock()
+        private let queue: DispatchQueue
+        private var subscriber: S?
+        private var action: ((@escaping @Sendable () -> Void) -> Void)?
+        private var started = false
+        private var cancelled = false
+
+        init(subscriber: S, queue: DispatchQueue, action: @escaping (@escaping @Sendable () -> Void) -> Void) {
+            self.subscriber = subscriber
+            self.queue = queue
+            self.action = action
+        }
+
+        func request(_ demand: Subscribers.Demand) {
+            guard demand > .none else { return }
+            let work: ((@escaping @Sendable () -> Void) -> Void)?
+            lock.lock()
+            if started || cancelled {
+                work = nil
+            } else {
+                started = true
+                work = action
+                action = nil
+            }
+            lock.unlock()
+
+            guard let work else { return }
+            queue.async { [weak self] in
+                guard let self, !self.isCancelled() else { return }
+                work { [weak self] in
+                    self?.finish()
+                }
+            }
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            subscriber = nil
+            action = nil
+            lock.unlock()
+        }
+
+        private func isCancelled() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+
+        private func finish() {
+            let target: S?
+            lock.lock()
+            if cancelled {
+                target = nil
+            } else {
+                cancelled = true
+                target = subscriber
+                subscriber = nil
+            }
+            lock.unlock()
+            target?.receive(completion: .finished)
+        }
+    }
+}
 
 final class PluginSource: GlucoseSource {
     private let processQueue = DispatchQueue(label: "CGMPluginSource.processQueue")
@@ -61,31 +182,17 @@ final class PluginSource: GlucoseSource {
     /// - Returns: An `AnyPublisher` that emits an array of `BloodGlucose` values or an empty array if an error occurs or the timeout is reached.
     func fetch(_: DispatchTimer?) -> AnyPublisher<[BloodGlucose], Never> {
         fetchIfNeeded()
-            .filter { !$0.isEmpty }
-            .first()
             .timeout(60 * 5, scheduler: processQueue, options: nil, customError: nil)
             .replaceError(with: [])
             .eraseToAnyPublisher()
     }
 
     func fetchIfNeeded() -> AnyPublisher<[BloodGlucose], Never> {
-        Future<[BloodGlucose], Error> { [weak self] promise in
-            guard let self = self else { return }
-            self.processQueue.async {
-                guard let cgmManager = self.cgmManager else { return }
-                cgmManager.fetchNewDataIfNeeded { _ in
-                    // Ignore values returned from fetchNewDataIfNeeded since
-                    // these come from share client and cause a race condition
-                    // that causes the promise to complete before a CGM value
-                    // has a chance to return. From looking at the code this should
-                    // only impact G6 since that is the only CGM manager that will
-                    // return data and only if share credentials are set
-                    promise(.success([]))
-                }
-            }
+        PluginFetchPublisher(queue: processQueue) { [weak self] done in
+            guard let manager = self?.cgmManager else { done(); return }
+            // Native plugin CGMs deliver readings via the identity-checked delegate.
+            manager.fetchNewDataIfNeeded { _ in done() }
         }
-        .replaceError(with: [])
-        .replaceEmpty(with: [])
         .eraseToAnyPublisher()
     }
 
@@ -153,18 +260,29 @@ extension PluginSource: CGMManagerDelegate {
 
     func cgmManagerWantsDeletion(_ manager: CGMManager) async {
         info(.cgm, "CGM \(manager.pluginIdentifier) requested removal")
-        await glucoseManager?.deleteGlucoseSource()
+        let revision = glucoseManager?.recoverySourceRevision
+        await glucoseManager?.deleteGlucoseSource(ifManager: ObjectIdentifier(manager as AnyObject), source: ObjectIdentifier(self), revision: revision)
     }
 
-    func cgmManager(_: CGMManager, hasNew readingResult: CGMReadingResult) {
+    func cgmManager(_ manager: CGMManager, hasNew readingResult: CGMReadingResult) {
+        let revision = glucoseManager?.recoverySourceRevision
         processQueue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self, let current = self.cgmManager, let glucoseManager = self.glucoseManager,
+                  ObjectIdentifier(current as AnyObject) == ObjectIdentifier(manager as AnyObject),
+                  let source = glucoseManager.glucoseSource,
+                  ObjectIdentifier(source as AnyObject) == ObjectIdentifier(self),
+                  let revision, revision == glucoseManager.recoverySourceRevision else { return }
 
             dispatchPrecondition(condition: .onQueue(self.processQueue))
 
             switch self.readCGMResult(readingResult: readingResult) {
             case let .success(glucose):
-                self.glucoseManager?.newGlucoseFromCgmManager(newGlucose: glucose)
+                self.glucoseManager?.newGlucoseFromCgmManager(newGlucose: glucose, revision: revision) { settled in
+                    guard settled, let ottai = manager as? OttaiKit.OttaiCGMManager,
+                          case let .newData(samples) = readingResult else { return }
+                    let identifiers = samples.map(\.syncIdentifier)
+                    Task { @MainActor in ottai.acknowledgeHistoryGrid(syncIdentifiers: identifiers) }
+                }
             case let .failure(error):
                 debug(.cgm, "CGM reading not usable: \(error.localizedDescription)")
             }
@@ -175,12 +293,18 @@ extension PluginSource: CGMManagerDelegate {
         }
     }
 
-    func cgmManager(_: LoopKit.CGMManager, hasNew events: [LoopKit.PersistedCgmEvent]) {
+    func cgmManager(_ manager: LoopKit.CGMManager, hasNew events: [LoopKit.PersistedCgmEvent]) {
+        let revision = glucoseManager?.recoverySourceRevision
         processQueue.async { [weak self] in
             guard let self = self else { return }
 
             dispatchPrecondition(condition: .onQueue(self.processQueue))
 
+            guard let current = self.cgmManager,
+                  ObjectIdentifier(current as AnyObject) == ObjectIdentifier(manager as AnyObject),
+                  revision == self.glucoseManager?.recoverySourceRevision,
+                  let source = self.glucoseManager?.glucoseSource,
+                  ObjectIdentifier(source as AnyObject) == ObjectIdentifier(self) else { return }
             // TODO: Events in APS ?
             // currently only display in log the date of the event
             events.forEach { event in
@@ -188,8 +312,9 @@ extension PluginSource: CGMManagerDelegate {
 
                 if event.type == .sensorStart {
                     info(.cgm, "Sensor started")
-                    self.glucoseManager?.removeCalibrations()
                     self.glucoseManager?.startCGMSensorSession(startedAt: event.date)
+                    // A new sensor resets the UKF's learned noise, as AAPS does on a sensor change
+                    BaseFetchGlucoseManager.notifySensorChange()
                 }
             }
         }
@@ -202,6 +327,7 @@ extension PluginSource: CGMManagerDelegate {
     }
 
     func cgmManagerDidUpdateState(_ cgmManager: CGMManager) {
+        let revision = glucoseManager?.recoverySourceRevision
         processQueue.async { [weak self] in
             guard let self = self else { return }
 
@@ -211,6 +337,11 @@ extension PluginSource: CGMManagerDelegate {
                 debug(.cgm, "CGM state update ignored: no glucose manager")
                 return
             }
+            guard let current = self.cgmManager,
+                  ObjectIdentifier(current as AnyObject) == ObjectIdentifier(cgmManager as AnyObject),
+                  let source = fetchGlucoseManager.glucoseSource,
+                  ObjectIdentifier(source as AnyObject) == ObjectIdentifier(self),
+                  revision == fetchGlucoseManager.recoverySourceRevision else { return }
             // Adjust app-specific NS Upload setting value when CGM setting is changed
             fetchGlucoseManager.settingsManager.settings.uploadGlucose = cgmManager.shouldSyncToRemoteService
 
@@ -247,8 +378,10 @@ extension PluginSource: CGMManagerDelegate {
     private func currentSensorObservation() -> CGMSensorObservation {
         if let cgmTransmitterManager = cgmManager as? G7CGMManager {
             return cgmTransmitterManager.latestReading?.algorithmState.observation ?? .unavailable
-        } else if let cgmTransmitterManager = cgmManager as? G6CGMManager {
-            return cgmTransmitterManager.latestReading?.state.observation ?? .unavailable
+        } else if let cgmTransmitterManager = cgmManager as? G6SensorKit.G6CGMManager {
+            return cgmTransmitterManager.state.algorithmStateRawValue.map {
+                CalibrationState(rawValue: $0).observation
+            } ?? .unavailable
         }
         return .unavailable
     }
@@ -271,16 +404,10 @@ extension PluginSource: CGMManagerDelegate {
                 sensorActivatedAt = sensorInfo.activatedAt
                 sensorStartDate = sensorInfo.activatedAt
                 sensorTransmitterID = sensorInfo.sensorSerial
-            } else if let cgmTransmitterManager = cgmManager as? G5CGMManager {
-                let latestReading = cgmTransmitterManager.latestReading
-                sensorActivatedAt = latestReading?.activationDate
-                sensorStartDate = latestReading?.sessionStartDate
-                sensorTransmitterID = latestReading?.transmitterID
-            } else if let cgmTransmitterManager = cgmManager as? G6CGMManager {
-                let latestReading = cgmTransmitterManager.latestReading
-                sensorActivatedAt = latestReading?.activationDate
-                sensorStartDate = latestReading?.sessionStartDate
-                sensorTransmitterID = latestReading?.transmitterID
+            } else if let cgmTransmitterManager = cgmManager as? G6SensorKit.G6CGMManager {
+                sensorActivatedAt = cgmTransmitterManager.state.transmitterStartDate
+                sensorStartDate = cgmTransmitterManager.state.sensorStartDate
+                sensorTransmitterID = cgmTransmitterManager.state.transmitterID
             } else if let cgmTransmitterManager = cgmManager as? G7CGMManager {
                 sensorActivatedAt = cgmTransmitterManager.sensorActivatedAt
                 sensorStartDate = cgmTransmitterManager.sensorActivatedAt
@@ -297,17 +424,28 @@ extension PluginSource: CGMManagerDelegate {
                 sensorActivatedAt = cgmTransmitterManager.state.activatedAt
                 sensorStartDate = cgmTransmitterManager.state.activatedAt
                 sensorTransmitterID = cgmTransmitterManager.state.bleNameString
-            } else if let cgmTransmitterManager = cgmManager as? SyaiCGMManager {
+            } else if let cgmTransmitterManager = cgmManager as? OttaiKit.OttaiCGMManager {
+                sensorActivatedAt = cgmTransmitterManager.state.activatedAt
+                sensorStartDate = cgmTransmitterManager.state.activatedAt
+                sensorTransmitterID = cgmTransmitterManager.state.mac
+            } else if let cgmTransmitterManager = cgmManager as? SibionicsCGMManager {
+                sensorActivatedAt = cgmTransmitterManager.sensorStartedAt
+                sensorStartDate = cgmTransmitterManager.sensorStartedAt
+                sensorTransmitterID = cgmTransmitterManager.sensorIdentifier
+            } else if let cgmTransmitterManager = cgmManager as? HiroAiDEXCGMManager {
+                sensorActivatedAt = cgmTransmitterManager.sensorStartedAt
+                sensorStartDate = cgmTransmitterManager.sensorStartedAt
+                sensorTransmitterID = nil
+            } else if let cgmTransmitterManager = cgmManager as? SyaiKit.SyaiCGMManager {
                 sensorActivatedAt = cgmTransmitterManager.state.activatedAt
                 sensorStartDate = cgmTransmitterManager.state.activatedAt
                 sensorTransmitterID = cgmTransmitterManager.state.mac
             }
 
-            // isDisplayOnly means "shifted for visual consistency after calibration"
-            // (LoopKit), not "unsafe to dose"; drivers withhold sensor-reported faults.
             let bloodGlucose = values.compactMap { newGlucoseSample -> BloodGlucose? in
-                if newGlucoseSample.isDisplayOnly {
-                    debug(.cgm, "Display-only reading at \(newGlucoseSample.date), storing it")
+                if newGlucoseSample.isDisplayOnly, cgmManager is LibreLoopCGMManager {
+                    debug(.cgm, "Libre display-only reading at \(newGlucoseSample.date) withheld from glucose storage")
+                    return nil
                 }
 
                 let quantity = newGlucoseSample.quantity

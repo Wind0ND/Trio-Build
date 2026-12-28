@@ -1,0 +1,10 @@
+{
+  "en-US": {
+    "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
+    "whats_new": "Released background Bluetooth links when resuming unactivated accessory setup, prevented scan busy collisions after NFC wake, and pre-filled the active unactivated device for direct pairing."
+  },
+  "zh-Hans": {
+    "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
+    "whats_new": "修复未激活设备被后台重连占用蓝牙连接的问题，消除 NFC 唤醒后的蓝牙忙碌冲突，并支持直接预填待激活设备进入配对确认。"
+  }
+}

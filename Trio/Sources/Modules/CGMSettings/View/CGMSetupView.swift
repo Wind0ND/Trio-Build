@@ -1,6 +1,10 @@
 import LoopKit
 import LoopKitUI
+import OttaiKit
+import OttaiKitUI
 import SwiftUI
+import SyaiKit
+import SyaiKitUI
 import UIKit
 
 extension CGMSettings {
@@ -28,7 +32,17 @@ extension CGMSettings {
 
             switch CGMType.type {
             case .plugin:
-                if let cgmManagerUIType = pluginCGMManager.getCGMManagerTypeByIdentifier(CGMType.id) {
+                let entry = DeviceCatalog.cgmEntry(id: CGMType.id)
+                debug(
+                    .cgm,
+                    "CGM setup: entry=\(entry?.id ?? "nil") factory=\(entry?.onboardingFactory != nil)"
+                )
+                if let makeVC = entry?.onboardingFactory {
+                    // The catalogue carries the builder itself. Nothing here asks what class the
+                    // entry is: a subclass of a manager cannot be recognised from inside that
+                    // manager's own protocol witness, so the choice has to arrive as data.
+                    setupViewController = makeVC(displayGlucosePreference, .default, false)
+                } else if let cgmManagerUIType = pluginCGMManager.getCGMManagerTypeByIdentifier(CGMType.id) {
                     setupViewController = cgmManagerUIType.setupViewController(
                         bluetoothProvider: bluetoothManager,
                         displayGlucosePreference: displayGlucosePreference,

@@ -1,7 +1,9 @@
 import ActivityKit
 import Foundation
+import PrivacyKit
 import SwiftUI
 import WidgetKit
+import UIKit
 
 struct LiveActivityView: View {
     @Environment(\.colorScheme) var colorScheme
@@ -18,20 +20,35 @@ struct LiveActivityView: View {
     }
 
     var body: some View {
-        if isWatchOS, context.state.useDetailedViewWatchOS {
+        if let privacy = context.state.privacy {
+            let isStale = context.isStale || privacy.isStale(at: Date())
+            if isWatchOS {
+                HStack {
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 20)
+                    Spacer()
+                    PrivacyWaveformView(state: privacy, stale: isStale, height: 20, presentation: .standard)
+                }
+                .addLiveActivityModifiers(isWatchOS: true)
+            } else {
+                HStack {
+                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 22)
+                    Spacer(minLength: 12)
+                    PrivacyWaveformView(state: privacy, stale: isStale, height: 22, presentation: .compact)
+                        .frame(width: 24, height: 22)
+                }
+                .addLiveActivityModifiers(isWatchOS: false, verticalPadding: 10)
+            }
+        } else if isWatchOS, context.state.useDetailedViewWatchOS {
             VStack {
                 HStack {
                     LiveActivityBGLabelWatchView(context: context, glucoseColor: glucoseColor)
-                    LiveActivityIOBLabelWatchView(
-                        context: context,
-                        additionalState: context.state.detailedViewState,
-                        glucoseColor: glucoseColor
-                    )
+                    Spacer()
+                    LiveActivityIOBLabelWatchView(context: context, additionalState: context.state.detailedViewState)
                     Spacer()
                     LiveActivityUpdatedLabelView(context: context, isDetailedLayout: true)
                 }
                 LiveActivityChartView(context: context, additionalState: context.state.detailedViewState)
-                    .frame(maxWidth: UIScreen.main.bounds.width * 0.9)
+                    .frame(maxWidth: .infinity)
             }
             .addLiveActivityModifiers(isWatchOS: true)
 
@@ -55,7 +72,7 @@ struct LiveActivityView: View {
         } else if context.state.useDetailedViewIOS {
             VStack {
                 LiveActivityChartView(context: context, additionalState: context.state.detailedViewState)
-                    .frame(maxWidth: UIScreen.main.bounds.width * 0.9)
+                    .frame(maxWidth: .infinity)
                     .frame(height: 80)
                     .overlay(alignment: .topLeading) {
                         HStack(spacing: 4) {

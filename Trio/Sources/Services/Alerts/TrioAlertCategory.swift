@@ -17,6 +17,7 @@ enum TrioAlertCategory: Equatable {
     case podShutdownImminent
     case suspendTimeExpired
     case bolusFailed
+    case manualBolusActive
     case manualTempBasalActive
     case notLooping
     case sensorFailure
@@ -50,6 +51,7 @@ enum TrioAlertCategory: Equatable {
              .glucoseLow,
              .glucoseUrgentLow,
              .hardwareFault,
+             .manualBolusActive,
              .manualTempBasalActive,
              .notLooping,
              .occlusion,
@@ -80,6 +82,7 @@ enum TrioAlertCategory: Equatable {
         case .podShutdownImminent: return "podShutdownImminent"
         case .suspendTimeExpired: return "suspendTimeExpired"
         case .bolusFailed: return "bolusFailed"
+        case .manualBolusActive: return "manualBolusActive"
         case .manualTempBasalActive: return "manualTempBasalActive"
         case .notLooping: return "notLooping"
         case .sensorFailure: return "sensorFailure"
@@ -120,6 +123,7 @@ enum TrioAlertCategory: Equatable {
         case .algorithmError,
              .commsTransient,
              .deviceExpirationReminder,
+             .manualBolusActive,
              .other:
             return .active
         }
@@ -136,6 +140,8 @@ enum TrioAlertClassifier {
                 return categorize(pumpError: inner)
             case .invalidPumpState:
                 return .hardwareFault
+            case .manualBolusInProgress:
+                return .manualBolusActive
             case .glucoseError:
                 return .glucoseDataStale
             case .apsError:

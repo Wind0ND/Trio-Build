@@ -67,7 +67,7 @@ import Testing
                 "pumpSN: 0A1B2C3D adv 3d2c1b0a",
                 "pumpSN: <pump-serial-1> adv <pump-serial-2>"
             ),
-            ("DexG6Transmitter", ["transmitterID": "8GSYN1"], "Transmitter 8GSYN1 found", "Transmitter <cgm-serial-1> found"),
+            ("G6SensorKit", ["transmitterID": "8GSYN1"], "Transmitter 8GSYN1 found", "Transmitter <cgm-serial-1> found"),
             (
                 "G7CGMManager",
                 ["sensorID": "DXCMS1", "previousSensor": ["sensorID": "DXCMS0", "pairingCode": "1234"]],
@@ -108,6 +108,18 @@ import Testing
                 "activeMAC: <device-1> pendingBind: <device-2>"
             ),
             (
+                "OttaiCGMManager",
+                ["sensors": ["activeMAC": "AA:BB:CC:DD:EE:04", "pendingBind": ["mac": "AABBCCDDEE05", "serial": "OTTSYN0005"]]],
+                "activeMAC: AA:BB:CC:DD:EE:04 bare AABBCCDDEE04 pendingBind: AABBCCDDEE05 serial OTTSYN0005",
+                "activeMAC: <device-1> bare <device-2> pendingBind: <device-3> serial <cgm-serial-1>"
+            ),
+            (
+                "AiDEXCGMManager",
+                ["serial": "260120188D", "peripheralID": "8C1D2E3F-0000-4000-8000-00000000CD34"],
+                "AiDEX serial 260120188D peripheral 8C1D2E3F-0000-4000-8000-00000000CD34",
+                "AiDEX serial <cgm-serial-1> peripheral <device-1>"
+            ),
+            (
                 "EversenseKit",
                 ["bleNameString": "SYN-EVR-01", "accessToken": "synthetic-access-token"],
                 "Connecting to: SYN-EVR-01 with synthetic-access-token",
@@ -143,7 +155,7 @@ import Testing
             "BG 123 mg/dL, delta -4, IOB 1.25, lot 1357924680",
             "2026-10-18T12:00:00.000Z 2026-10-18 14:00:00.000 +0200",
             "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
-            "com.randallknutson.DanaKit DexG6Transmitter G7CGMManager",
+            "com.randallknutson.DanaKit G6SensorKit G7CGMManager",
             "Transmitter paired",
             "TID search started"
         ]
@@ -151,7 +163,7 @@ import Testing
         let redactor = Self.redactor {
             $0.add(rawState: ["podState": ["lotNo": 135_792_468, "address": 0x1F0E_89F0]], pluginIdentifier: "Omni")
             $0.add(rawState: ["pairingKey": Data([0xC8, 0x6E, 0x2A, 0x4B, 0x9D, 0x0F])], pluginIdentifier: "Dana")
-            $0.add(rawState: ["transmitterID": "8GSYN1"], pluginIdentifier: "DexG6Transmitter")
+            $0.add(rawState: ["transmitterID": "8GSYN1"], pluginIdentifier: "G6SensorKit")
             $0.add("abc", .device)
         }
         #expect(redactor.redact(input) == input)

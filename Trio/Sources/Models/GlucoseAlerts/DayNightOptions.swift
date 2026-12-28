@@ -4,20 +4,19 @@ protocol DayNightDisplayable {
     var displayName: String { get }
 }
 
-extension DayNightDisplayable where Self: RawRepresentable, Self.RawValue == String {
-    var displayName: String {
-        rawValue == "always"
-            ? String(localized: "Day & Night")
-            : rawValue.localizedCapitalized
-    }
-}
-
 enum ActiveOption: String, CaseIterable, Codable, Identifiable, DayNightDisplayable {
     case always
     case day
     case night
 
     var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .always: return String(localized: "Day & Night")
+        case .day: return String(localized: "Day only")
+        case .night: return String(localized: "Night only")
+        }
+    }
 }
 
 struct TimeOfDay: Codable, Equatable, Hashable {

@@ -32,11 +32,14 @@ struct AppGroupSource: GlucoseSource {
 
     let cgmDisplayState = CurrentValueSubject<CgmDisplayState?, Never>(nil)
     let cgmProgressHighlight = CurrentValueSubject<LoopKit.DeviceLifecycleProgress?, Never>(nil)
+    let xDrip4iOSCGMState = CurrentValueSubject<XDrip4iOSCGMState?, Never>(nil)
 
     func fetch(_ heartbeat: DispatchTimer?) -> AnyPublisher<[BloodGlucose], Never> {
         guard let suiteName = Bundle.main.appGroupSuiteName,
               let sharedDefaults = UserDefaults(suiteName: suiteName)
         else {
+            xDrip4iOSCGMState.value = nil
+            applyRichState(nil)
             return Just([]).eraseToAnyPublisher()
         }
 
@@ -48,29 +51,36 @@ struct AppGroupSource: GlucoseSource {
     }
 
     private func fetchLastBGs(_ count: Int, _ sharedDefaults: UserDefaults, _ heartbeat: DispatchTimer?) -> [BloodGlucose] {
-        guard let sharedData = sharedDefaults.data(forKey: "latestReadings") else {
-            return []
+        let sharedData = sharedDefaults.data(forKey: "latestReadings")
+        // Only check heartbeat when the readings key exists.
+        if sharedData != nil {
+            HeartBeatManager.shared.checkCGMBluetoothTransmitter(sharedUserDefaults: sharedDefaults, heartbeat: heartbeat)
         }
-
-        HeartBeatManager.shared.checkCGMBluetoothTransmitter(sharedUserDefaults: sharedDefaults, heartbeat: heartbeat)
         debug(.cgm, "Reading glucose shared through the app group")
-        let decoded = try? JSONSerialization.jsonObject(with: sharedData, options: [])
 
-        // Two shapes accepted:
-        //   Legacy (xDrip4iOS today): top-level array of reading dicts.
-        //   Rich (xDrip4iOS extended for CGM lifecycle):
-        //   top-level dict carrying readings under
-        //   `recentReadings` plus sibling keys for CGM status, sensor
-        //   lifecycle, and transmitter info — see `applyRichState`.
+        let decoded = sharedData
+            .flatMap { try? JSONSerialization.jsonObject(with: $0, options: []) }
+
+        // Older producers may wrap readings in a dictionary.
         let sgvs: [AnyObject]
         if let dict = decoded as? [String: Any] {
-            applyRichState(dict)
             sgvs = (dict["recentReadings"] as? [AnyObject]) ?? []
         } else if let arr = decoded as? [AnyObject] {
-            applyRichState(nil)
             sgvs = arr
         } else {
-            return []
+            sgvs = []
+        }
+
+        xDrip4iOSCGMState.value = XDrip4iOSCGMMetadataDecoder.decode(
+            sharedDefaults: sharedDefaults,
+            readings: sgvs,
+            source: from,
+            parseDate: Self.parseDate
+        )
+        if xDrip4iOSCGMState.value != nil {
+            refreshCGMStatus()
+        } else {
+            applyRichState(decoded as? [String: Any])
         }
 
         var results: [BloodGlucose] = []
@@ -79,7 +89,8 @@ struct AppGroupSource: GlucoseSource {
             guard
                 let glucose = sgv["Value"] as? Int,
                 let timestamp = sgv["DT"] as? String,
-                let date = parseDate(timestamp)
+                let date = Self.parseDate(timestamp),
+                let milliseconds = Int(exactly: (date.timeIntervalSince1970 * 1000).rounded(.towardZero))
             else { continue }
 
             var direction: String?
@@ -105,11 +116,11 @@ struct AppGroupSource: GlucoseSource {
                 BloodGlucose(
                     sgv: glucose,
                     direction: BloodGlucose.Direction(rawValue: direction),
-                    date: Decimal(Int(date.timeIntervalSince1970 * 1000)),
+                    date: Decimal(milliseconds),
                     dateString: date,
                     unfiltered: Decimal(glucose),
                     filtered: nil,
-                    noise: nil,
+                    noise: glucose == 38 ? 4 : nil,
                     glucose: glucose,
                     type: "sgv"
                 )
@@ -118,9 +129,16 @@ struct AppGroupSource: GlucoseSource {
         return results
     }
 
+    // Refresh Home status between glucose fetches.
+    func refreshCGMStatus(at now: Date = Date()) {
+        guard let information = xDrip4iOSCGMState.value else { return }
+        cgmDisplayState.value = information.presentation(at: now)?.homeHighlight
+        cgmProgressHighlight.value = information.lifecycleProgress(at: now)
+    }
+
     /// Reads the rich top-level dict from xDrip4iOS (when present) and
     /// pushes status + lifecycle into the publishers HomeStateModel
-    /// subscribes to. Defensive on every key — xdrip ships partial dicts
+    /// subscribes to. Defensive on every key — xDrip4iOS ships partial dicts
     /// during warmup / failure / between sensors.
     private func applyRichState(_ payload: [String: Any]?) {
         guard let payload else {
@@ -193,17 +211,11 @@ struct AppGroupSource: GlucoseSource {
         }
     }
 
-    private func parseDate(_ timestamp: String) -> Date? {
-        // timestamp looks like "/Date(1462404576000)/"
-        guard let re = try? NSRegularExpression(pattern: "\\((.*)\\)"),
-              let match = re.firstMatch(in: timestamp, range: NSMakeRange(0, timestamp.count))
-        else {
-            return nil
-        }
-
-        let matchRange = match.range(at: 1)
-        let epoch = Double((timestamp as NSString).substring(with: matchRange))! / 1000
-        return Date(timeIntervalSince1970: epoch)
+    static func parseDate(_ timestamp: String) -> Date? {
+        guard timestamp.hasPrefix("/Date("), timestamp.hasSuffix(")/") else { return nil }
+        let field = timestamp.dropFirst(6).dropLast(2)
+        guard let milliseconds = Int64(field), (0 ... 253_402_300_799_999).contains(milliseconds) else { return nil }
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
     func sourceInfo() -> [String: Any]? {

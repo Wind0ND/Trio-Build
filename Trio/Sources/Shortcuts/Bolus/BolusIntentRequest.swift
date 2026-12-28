@@ -16,10 +16,7 @@ final class BolusIntentRequest: BaseIntentsRequest {
             let validation = try await bolusSafetyValidator.validate(bolusAmount: requestedAmount)
 
             if case let .rejected(reason) = validation {
-                return reason.shortcutMessage(
-                    requestedAmount: requestedAmount,
-                    pumpMaxBolus: settingsManager.pumpSettings.maxBolus
-                )
+                return reason.localizedMessage(requestedAmount: requestedAmount)
             }
 
             let bolusQuantity = apsManager.roundBolus(amount: requestedAmount)
@@ -32,50 +29,20 @@ final class BolusIntentRequest: BaseIntentsRequest {
     }
 
     func bolusExternal(_ bolusAmount: Double) async throws -> String {
-        var bolusQuantity: Decimal = 0
+        guard bolusAmount.isFinite, bolusAmount > 0 else { return BaseAPSManager.invalidBolusAmountMessage }
+        let bolusQuantity = Decimal(bolusAmount)
         var maxExternal: Decimal { settingsManager.pumpSettings.maxBolus * 3 }
-        if Decimal(bolusAmount) > maxExternal {
+        if bolusQuantity > maxExternal {
             return String(
                 localized:
                 "The external bolus cannot be larger than 3 x the pump setting max bolus (\(settingsManager.pumpSettings.maxBolus.formatted(.insulin)))."
             )
         } else {
-            bolusQuantity = apsManager.roundBolus(amount: Decimal(bolusAmount))
-            await pumpHistoryStorage.storeExternalInsulinEvent(amount: bolusQuantity, timestamp: Date())
-            // perform determine basal sync
-            try await apsManager.determineBasalSync()
-
-            return String(
-                localized:
-                "An external bolus of \(bolusQuantity.formatted()) U of insulin was recorded."
-            )
-        }
-    }
-}
-
-private extension BolusSafetyRejection {
-    func shortcutMessage(requestedAmount: Decimal, pumpMaxBolus: Decimal) -> String {
-        switch self {
-        case .exceedsMaxBolus:
-            return String(
-                localized:
-                "The bolus cannot be larger than the pump setting max bolus (\(pumpMaxBolus.formatted(.insulin)))."
-            )
-        case .iobUnavailable:
-            return String(
-                localized:
-                "Bolus blocked: current IOB is not available."
-            )
-        case let .exceedsMaxIOB(currentIOB, maxIOB):
-            return String(
-                localized:
-                "Bolus blocked: a \(requestedAmount.formatted()) U bolus would exceed max IOB (\(maxIOB.formatted()) U). Current IOB: \(currentIOB.formattedIOB()) U."
-            )
-        case .recentBolusWithinWindow:
-            return String(
-                localized:
-                "Bolus blocked: a significant bolus was delivered within the last \(BolusSafetyEvaluator.recentBolusWindowMinutes) minutes."
-            )
+            let refreshed = try await pumpHistoryStorage.recordExternalInsulin(amount: bolusQuantity, timestamp: Date()) {
+                try await self.apsManager.determineBasalSync()
+            }
+            let receipt = String(localized: "An external bolus of \(bolusQuantity.formatted()) U of insulin was recorded.")
+            return refreshed ? receipt : receipt + " " + String(localized: "The insulin calculation could not be refreshed.")
         }
     }
 }

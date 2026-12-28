@@ -1,0 +1,43 @@
+/* Status copy owned by HiroSibionicsKit. English is the source language. */
+
+/* CGM status: previous calibration points were not migrated */
+"status.calibrationDropped" = "Calibration points dropped";
+
+/* CGM status: the configured sensor model did not answer */
+"status.wrongVariant" = "Wrong sensor model";
+
+/* CGM status: the BLE address could not be resolved */
+"status.addressUnavailable" = "Sensor address unavailable";
+
+/* CGM status: history replay is in progress */
+"status.restoringHistory" = "Restoring history";
+
+/* CGM status: the sensor link is being established */
+"status.connecting" = "Connecting";
+
+/* CGM status: the sensor is still warming up */
+"status.warmUp" = "Sensor warm-up";
+
+/* CGM status: the SIBIONICS2 maintenance reset window is open */
+"status.maintenanceResetDue" = "Maintenance reset due";
+
+/* CGM status: the wear is past the point where a reset may be attempted */
+"status.maintenanceResetOverdue" = "Maintenance reset overdue";
+
+/* CGM status: the history transfer exceeded its window */
+"status.failure.historyTimeout" = "History restore timed out";
+
+/* CGM status: the setup window expired before the sensor answered */
+"status.failure.setupTimeout" = "Connection setup timed out";
+
+/* CGM status: the sensor rejected the authentication */
+"status.failure.authenticationFailed" = "Authentication failed";
+
+/* Inoperable description: the sensor answered with another model's protocol */
+"status.inoperable.wrongVariant" = "The sensor is not answering with the configured model.";
+
+/* Inoperable description: the sensor's BLE address could not be read */
+"status.inoperable.addressUnavailable" = "The sensor's Bluetooth address could not be read.";
+
+/* Inoperable description: terminal state with no more specific copy */
+"status.inoperable.fallback" = "The sensor is not available.";

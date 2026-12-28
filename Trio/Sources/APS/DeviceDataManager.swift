@@ -5,15 +5,18 @@ import Foundation
 import LoopKit
 import LoopKitUI
 import MedtrumKit
+import MedtrumLifecycleKit
 import MinimedKit
 import MockKit
 import MockKitUI
 import OmnipodKit
 import SwiftDate
 import Swinject
+import TandemKit
 import UserNotifications
 
-protocol DeviceDataManager {
+protocol DeviceDataManager: AnyObject {
+    var glucoseSourceRevision: UUID { get set }
     var pumpManager: PumpManagerUI? { get set }
     var bluetoothManager: BluetoothStateManager { get }
     var loopInProgress: Bool { get set }
@@ -36,6 +39,24 @@ protocol DeviceDataManager {
 
 private let accessLock = NSRecursiveLock(label: "BaseDeviceDataManager.accessLock")
 
+struct ConfirmedPumpDeliveryObservation: Equatable {
+    let manual: Bool
+    let suspended: Bool
+
+    static func confirmed(basal: PumpManagerStatus.BasalDeliveryState?, uncertain: Bool, isCurrentPump: Bool) -> Self? {
+        guard isCurrentPump, !uncertain, let basal else { return nil }
+        switch basal {
+        case let .active(at):
+            guard at != .distantPast else { return nil }
+        case .tempBasal, .suspended: break
+        default: return nil
+        }
+        return Self(manual: basal.isManualTempBasal, suspended: basal.isSuspended)
+    }
+
+    func permitsAutomaticDelivery(manualFlag: Bool) -> Bool { !manual && !manualFlag && !suspended }
+}
+
 final class BaseDeviceDataManager: DeviceDataManager, Injectable {
     private let processQueue = DispatchQueue.markedQueue(label: "BaseDeviceDataManager.processQueue", qos: .userInitiated)
     private static let legacyReservoirFile = "monitor/reservoir.json"
@@ -54,7 +75,9 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
     // serializes event batches: a PM may report again before the prior store finished
     private var pumpEventsTask: Task<Void, Never>?
 
+    @Persisted(key: "BaseDeviceDataManager.lastSimulatorEventDate") var lastSimulatorEventDate: Date? = nil
     @Persisted(key: "BaseDeviceDataManager.lastEventDate") var lastEventDate: Date? = nil
+    @SyncAccess(lock: accessLock) private var lastPumpEventQueryStart: Date? = nil
     @SyncAccess(lock: accessLock) @Persisted(key: "BaseDeviceDataManager.lastHeartBeatTime") var lastHeartBeatTime: Date =
         .distantPast
 
@@ -67,17 +90,54 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
 
     @SyncAccess private var pumpUpdateCancellable: AnyCancellable?
     private var pumpUpdatePromise: Future<Bool, Never>.Promise?
+    @SyncAccess var glucoseSourceRevision = UUID()
     @SyncAccess var loopInProgress: Bool = false
 
     var pumpManager: PumpManagerUI? {
         didSet {
+            glucoseStorage.mockPumpConnected = pumpManager.map { $0 is MockPumpManager }
+            lastPumpEventQueryStart = nil
             if let oldValue = oldValue {
+                oldValue.pumpManagerDelegate = nil
                 trioAlertManager?.unregister(managerIdentifier: oldValue.pluginIdentifier)
             }
             if let pumpManager = pumpManager {
                 // Queue before delegate, so no delegate call lands on the default main queue
                 pumpManager.delegateQueue = processQueue
                 pumpManager.pumpManagerDelegate = self
+                if let medtrum = pumpManager as? MedtrumPumpManager {
+                    MedtrumBasalPulseHistory.shared.observe(rawState: medtrum.rawState)
+                    medtrum.setHostRequiresAlarmAttachment(true)
+                    medtrum.isCurrentBasalPulsePump = { [weak self, weak medtrum] in
+                        guard let self, let medtrum else { return false }
+                        return self.pumpManager === medtrum
+                    }
+                    medtrum.automaticBasalPulseEnabled = { [weak self, weak medtrum] in
+                        guard let self, let medtrum else { return false }
+                        return self.pumpManager === medtrum && self.settingsManager.settings.dosingMode.effectiveForPump(medtrum).usesBasalPulse
+                    }
+                    Task { @MainActor [weak self] in
+                        HiroBasalPulseAlarms.shared.attach(medtrum,
+                            issueAlert: { [weak self] alert in self?.trioAlertManager?.issueAlert(alert) },
+                            retractAlert: { [weak self] identifier in self?.trioAlertManager?.retractAlert(identifier: identifier) })
+                    }
+                    medtrum.persistPendingDelivery = { [weak self, weak medtrum] in
+                        guard let self, let medtrum else { throw CocoaError(.fileWriteUnknown) }
+                        try self.processQueue.safeSync {
+                            guard self.pumpManager === medtrum else { throw CocoaError(.fileWriteUnknown) }
+                            try self._rawPumpManager.store(medtrum.rawValue)
+                        }
+                    }
+                    medtrum.persistBasalRecovery = { [weak self, weak medtrum] transaction in
+                        guard let self, let medtrum else { throw CocoaError(.fileWriteUnknown) }
+                        try self.processQueue.safeSync {
+                            guard self.pumpManager === medtrum else { throw CocoaError(.fileWriteUnknown) }
+                            try transaction { candidate in
+                                try self._rawPumpManager.store(["managerIdentifier": medtrum.pluginIdentifier, "state": candidate])
+                            }
+                        }
+                    }
+                }
 
                 // Re-apply the latest CGM-aligned heartbeat request to a freshly set pump
                 if let heartbeatRequest = lastPumpHeartbeatRequest {
@@ -90,6 +150,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
                 /// Since the pump manager has been successfully instantiated from its saved state,
                 /// copy its rawValue to rawPumpManager which will be saved to persistant storage.
                 processQueue.async {
+                    guard self.pumpManager === pumpManager else { return }
                     self.rawPumpManager = pumpManager.rawValue
                     UserDefaults.standard.clearLegacyPumpManagerRawValue()
                 }
@@ -167,10 +228,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
                 }
             } else {
                 info(.pump, oldValue == nil ? "No pump configured" : "Pump removed")
-                // A stored pump manager that fails to decode at launch counts as removed.
-                if oldValue != nil || rawPumpManager != nil {
-                    pumpStatusStorage.storePumpRemoved()
-                }
+                if oldValue != nil { pumpStatusStorage.storePumpRemoved() }
                 pumpDisplayState.value = nil
                 pumpExpiresAtDate.send(nil)
                 pumpActivatedAtDate.send(nil)
@@ -206,6 +264,10 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
     }
 
     @PersistedProperty(key: "PumpManagerState") var rawPumpManager: PumpManager.RawValue?
+
+    /// The pump manager the user deleted, read and written on processQueue only. Its state updates
+    /// can still arrive after deletion, and saving one would bring the pump back at the next launch.
+    private weak var deletedPumpManager: AnyObject?
 
     @SyncAccess private var lastPumpHeartbeatRequest: PumpHeartbeatRequest?
     @SyncAccess private var cgmProvidesBLEHeartbeat = false
@@ -246,8 +308,13 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
     }
 
     func setupPumpManager() {
-        if let pumpManagerRawValue = rawPumpManager ?? UserDefaults.standard.legacyPumpManagerRawValue {
-            pumpManager = pumpManagerFromRawValue(pumpManagerRawValue)
+        let saved = rawPumpManager ?? UserDefaults.standard.legacyPumpManagerRawValue
+        if let pumpManagerRawValue = saved {
+            guard let restored = Self.pumpManagerFromRawValue(pumpManagerRawValue) else {
+                warning(.pump, "Cannot restore the saved pump configuration; preserving it for recovery")
+                return
+            }
+            pumpManager = restored
         } else {
             pumpManager = nil
         }
@@ -310,6 +377,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
         debug(.pump, "Updating pump data")
         processQueue.safeSync {
             pumpManager.ensureCurrentPumpData { _ in
+                guard self.pumpManager.map({ ObjectIdentifier($0) }) == ObjectIdentifier(pumpManager) else { return }
                 debug(.pump, "Pump data updated")
                 self.updateUpdateFinished(true)
             }
@@ -329,7 +397,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
         DeviceCatalog.pumpManagersByIdentifier[identifier]
     }
 
-    private func pumpManagerFromRawValue(_ rawValue: [String: Any]) -> PumpManagerUI? {
+    static func pumpManagerFromRawValue(_ rawValue: [String: Any]) -> PumpManagerUI? {
         guard let rawState = rawValue["state"] as? PumpManager.RawStateValue,
               let Manager = pumpManagerTypeFromRawValue(rawValue)
         else {
@@ -339,7 +407,7 @@ final class BaseDeviceDataManager: DeviceDataManager, Injectable {
         return Manager.init(rawState: rawState) as? PumpManagerUI
     }
 
-    private func pumpManagerTypeFromRawValue(_ rawValue: [String: Any]) -> PumpManager.Type? {
+    private static func pumpManagerTypeFromRawValue(_ rawValue: [String: Any]) -> PumpManager.Type? {
         guard let managerIdentifier = rawValue["managerIdentifier"] as? String else {
             return nil
         }
@@ -382,9 +450,15 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
     }
 
     func pumpManagerDidUpdateState(_ pumpManager: PumpManager) {
-        rawPumpManager = pumpManager.rawValue
-        if self.pumpManager == nil, let newPumpManager = pumpManager as? PumpManagerUI {
-            self.pumpManager = newPumpManager
+        if let deletedPumpManager, deletedPumpManager === (pumpManager as AnyObject) {
+            debug(.pump, "Ignoring a state update from the deleted pump manager")
+            return
+        }
+        guard self.pumpManager === pumpManager else { return }
+        let raw = pumpManager.rawValue
+        rawPumpManager = raw
+        if let pulsePump = pumpManager as? HiroPumpCapabilities, let state = raw["state"] as? PumpManager.RawStateValue {
+            pulsePump.hiroObserveBasalPulseHistory(rawState: state)
         }
         pumpName.send(pumpManager.localizedTitle)
     }
@@ -442,6 +516,10 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
 
     func pumpManager(_ pumpManager: PumpManager, didUpdate status: PumpManagerStatus, oldStatus: PumpManagerStatus) {
         dispatchPrecondition(condition: .onQueue(processQueue))
+        guard self.pumpManager.map({ ObjectIdentifier($0) }) == ObjectIdentifier(pumpManager) else {
+            debug(.pump, "Ignoring status from a detached pump")
+            return
+        }
         debug(
             .pump,
             "Pump status: bolusing \(status.bolusState != .noBolus), suspended \(status.basalDeliveryState?.isSuspended ?? false), battery \(status.pumpBatteryChargeRemaining.map { "\(Int($0 * 100))%" } ?? "n/a")"
@@ -455,42 +533,42 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
             warning(.pump, "Pump delivery is uncertain")
         }
 
+        if !status.deliveryIsUncertain, !pumpManager.status.deliveryIsUncertain {
+            do {
+                if let episode = try HiroDeliveryConfirmationWindow.shared.current(),
+                   let capabilities = pumpManager as? HiroPumpCapabilities,
+                   !capabilities.hiroIsInoperablePump,
+                   let key = capabilities.hiroPumpConfirmationKey,
+                   episode.pump == key,
+                   let confirmedAt = capabilities.hiroLastConfirmedSyncAt {
+                    (resolver?.resolve(TrioAlertManager.self) as? HiroDeliveryConfirmationResolving)?
+                        .resolveDeliveryConfirmation(pump: key, confirmedAt: confirmedAt,
+                            deliveryIsUncertain: pumpManager.status.deliveryIsUncertain)
+                }
+            } catch {
+                warning(.alerts, "Could not inspect pending delivery confirmation", error: error)
+            }
+        }
+
         // Before any of the pump-specific branches below, which return early.
         storeBatteryStatus(status)
         pumpStatusStorage.storePumpStatus(status)
 
-        switch status.bolusState {
-        case .initiating:
-            bolusTrigger.send(.initiating)
-        case .inProgress:
-            bolusTrigger.send(.inProgress)
-        default:
-            bolusTrigger.send(.noBolus)
-        }
+        bolusTrigger.send(BolusStatus(status.bolusState))
 
-        switch status.basalDeliveryState {
-        case let .active(at):
-            if at != .distantPast {
-                suspended.send(false)
-            }
-        case .suspended:
-            suspended.send(true)
-        case .pumpInoperable:
-            break // pump is not currently available; leave `suspended` as is
-        default:
-            suspended.send(false)
-        }
+        let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: status.basalDeliveryState,
+            uncertain: status.deliveryIsUncertain, isCurrentPump: true)
+        if let observed { suspended.send(observed.suspended) }
 
         if status.insulinType != oldStatus.insulinType {
             settingsManager.updateInsulinCurve(status.insulinType)
         }
 
         // Check if manual temp basal is active
-        let manualTempBasalActive = status.basalDeliveryState?.isManualTempBasal ?? false
-        if manualTempBasalActive {
-            debug(.pump, "Manual temp basal active")
+        if let observed {
+            if observed.manual { debug(.pump, "Manual temp basal active") }
+            manualTempBasal.send(observed.manual)
         }
-        manualTempBasal.send(manualTempBasalActive)
 
         if let medtrumPump = pumpManager as? MedtrumPumpManager {
             broadcaster.notify(PumpReservoirObserver.self, on: processQueue) {
@@ -537,28 +615,44 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         }
     }
 
-    func pumpManagerWantsDeletion(_: PumpManager) async {
-        await withCheckedContinuation { continuation in
+    func pumpManagerWantsDeletion(_ pumpManager: PumpManager) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             processQueue.async {
+                defer { continuation.resume() }
+                guard self.pumpManager === pumpManager else { return }
+                do {
+                    try self._rawPumpManager.remove()
+                    UserDefaults.standard.clearLegacyPumpManagerRawValue()
+                } catch {
+                    warning(.storage, "Could not remove the saved pump configuration", error: error)
+                    self.errorSubject.send(error)
+                    return
+                }
+                self.deletedPumpManager = pumpManager as AnyObject
                 self.pumpManager = nil
+                // pumpManager's didSet keeps the saved state, so a manager that fails to decode at launch
+                // is not wiped. A deletion is the one case that must clear it, or the pump comes back
+                // at the next launch.
+                self.rawPumpManager = nil
+                UserDefaults.standard.clearLegacyPumpManagerRawValue()
                 self.broadcaster.notify(PumpDeactivatedObserver.self, on: self.processQueue) {
                     $0.pumpDeactivatedDidChange()
                 }
-                continuation.resume()
             }
         }
     }
 
     func pumpManager(_: PumpManager, didUpdatePumpRecordsBasalProfileStartEvents _: Bool) {}
 
-    func pumpManager(_: PumpManager, didError error: PumpManagerError) {
+    func pumpManager(_ reportingPump: PumpManager, didError error: PumpManagerError) {
         dispatchPrecondition(condition: .onQueue(processQueue))
+        guard let current = pumpManager, ObjectIdentifier(current) == ObjectIdentifier(reportingPump) else { return }
         warning(.pump, "Pump error", description: error.failureReason, error: error)
         errorSubject.send(error)
     }
 
     func pumpManager(
-        _: PumpManager,
+        _ reportingPump: PumpManager,
         hasNewPumpEvents events: [NewPumpEvent],
         lastReconciliation _: Date?,
         replacePendingEvents: Bool,
@@ -566,6 +660,12 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
     ) {
         dispatchPrecondition(condition: .onQueue(processQueue))
 
+        // State notifications bounce through main; an event can arrive first.
+        // Capture the locked source snapshot before this batch can reach storage.
+        if let pulsePump = reportingPump as? HiroPumpCapabilities {
+            pulsePump.hiroObserveBasalPulseHistory()
+        }
+        let coveredSince = lastPumpEventQueryStart
         pumpEventsTask = Task { [previousBatch = pumpEventsTask] in
             await previousBatch?.value
             do {
@@ -573,14 +673,23 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
                 let events = events.filter {
                     // type is optional...
                     guard let type = $0.type, type == .tempBasal else { return true }
-                    return $0.dose?.unitsPerHour ?? 0 <= Double(settingsManager.pumpSettings.maxBasal)
+                    return PumpEventAcceptance.acceptsTemporaryBasal(
+                        rate: $0.dose?.unitsPerHour ?? 0,
+                        configuredMaximum: Double(settingsManager.pumpSettings.maxBasal),
+                        isMedtrum: (reportingPump as? HiroPumpCapabilities)?.hiroUsesUnboundedPumpTempBasal == true
+                    )
                 }
                 debug(.pump, "Storing \(events.count) new pump events")
                 let purgedUploadedIds = try await pumpHistoryStorage.storePumpEvents(
                     events,
-                    replacePendingEvents: replacePendingEvents
+                    replacePendingEvents: replacePendingEvents,
+                    simulated: reportingPump is MockPumpManager,
+                    coveredSince: coveredSince
                 )
-                lastEventDate = events.last?.date
+                if let queryDate = Self.pumpEventQueryDate(after: events) {
+                    if reportingPump is MockPumpManager { lastSimulatorEventDate = queryDate }
+                    else { lastEventDate = queryDate }
+                }
                 completion(nil)
                 // the pump withdrew these events; remove their NS treatments
                 if !purgedUploadedIds.isEmpty, let nightscoutManager = resolver?.resolve(NightscoutManager.self) {
@@ -630,8 +739,19 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
         promise(.success(true))
     }
 
-    func startDateToFilterNewPumpEvents(for _: PumpManager) -> Date {
-        lastEventDate?.addingTimeInterval(-15.minutes.timeInterval) ?? Date().addingTimeInterval(-2.hours.timeInterval)
+    func startDateToFilterNewPumpEvents(for pump: PumpManager) -> Date {
+        let last = pump is MockPumpManager ? lastSimulatorEventDate : lastEventDate
+        let startDate = last?.addingTimeInterval(-15.minutes.timeInterval) ??
+            Date().addingTimeInterval(-2.hours.timeInterval)
+        lastPumpEventQueryStart = startDate
+        return startDate
+    }
+
+    /// LoopKit DoseStore rule: advance only on finalized events, never past the earliest pending one
+    static func pumpEventQueryDate(after events: [NewPumpEvent]) -> Date? {
+        guard let lastFinalDate = events.filter({ $0.dose?.isMutable != true }).map(\.date).max() else { return nil }
+        let firstMutableDate = events.filter({ $0.dose?.isMutable == true }).map(\.date).min()
+        return min(firstMutableDate ?? lastFinalDate, lastFinalDate)
     }
 }
 
@@ -703,6 +823,8 @@ extension PumpManager {
             return dana.state.pumpTime == nil ? nil : Decimal(dana.state.reservoirLevel)
         case let minimed as MinimedPumpManager:
             return minimed.state.lastReservoirReading.map { Decimal($0.units) }
+        case let tandem as TandemPumpManager:
+            return tandem.reservoirLevel.map { Decimal($0.unitVolume) }
         case let mock as MockPumpManager:
             return Decimal(mock.state.reservoirUnitsRemaining)
         default:

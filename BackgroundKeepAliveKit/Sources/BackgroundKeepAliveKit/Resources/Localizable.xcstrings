@@ -1,0 +1,302 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Alarm has audio priority": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警报优先使用声音"
+          }
+        }
+      }
+    },
+    "App in foreground": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用正在前台运行"
+          }
+        }
+      }
+    },
+    "Audio fallback running": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频辅助正在运行"
+          }
+        }
+      }
+    },
+    "Audio interrupted; awaiting a wake opportunity": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频已中断，等待系统唤醒机会"
+          }
+        }
+      }
+    },
+    "Audio recovery limit reached": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频恢复已达到时限"
+          }
+        }
+      }
+    },
+    "Audio unavailable; Bluetooth recovery remains enabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频暂不可用，蓝牙恢复仍保持启用"
+          }
+        }
+      }
+    },
+    "Automatic protection": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动守护"
+          }
+        }
+      }
+    },
+    "Automatic protection starts when the app enters the background, before readings become overdue. Bluetooth events drive recovery; audio is an optional fallback and may be interrupted by video or calls. It can increase battery use. iOS controls background execution.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动守护在应用退入后台时提前启动，不再等待读数超时。蓝牙事件负责唤醒和恢复，音频仅作辅助，可能被视频或通话中断，并会增加耗电。后台运行仍受 iOS 调度限制。"
+          }
+        }
+      }
+    },
+    "Background protection": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台守护"
+          }
+        }
+      }
+    },
+    "Continuous audio fallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "持续音频辅助"
+          }
+        }
+      }
+    },
+    "Current protection": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前守护状态"
+          }
+        }
+      }
+    },
+    "Disabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭"
+          }
+        }
+      }
+    },
+    "Interruption threshold: %lld minutes": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连续 %lld 分钟无新读数时提醒"
+          }
+        }
+      }
+    },
+    "No active source": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有启用的数据源"
+          }
+        }
+      }
+    },
+    "Off": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "Protection mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "守护模式"
+          }
+        }
+      }
+    },
+    "Recovery audio limit: %lld minutes": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断流后的音频辅助最长 %lld 分钟"
+          }
+        }
+      }
+    },
+    "Periodic audio (experimental)": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "间歇音频（实验）"
+          }
+        }
+      }
+    },
+    "Audio cycle: %lld minutes": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频周期：%lld 分钟"
+          }
+        }
+      }
+    },
+    "Audio per cycle: %lld minutes": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每周期播放：%lld 分钟"
+          }
+        }
+      }
+    },
+    "Audio off; waiting for data or the next audio window": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频已停止，等待数据或下一播放时段"
+          }
+        }
+      }
+    },
+    "Audio session time this launch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次启动音频会话累计时长"
+          }
+        }
+      }
+    },
+    "Audio starts this launch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次启动音频次数"
+          }
+        }
+      }
+    },
+    "Last audio window delay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次播放窗口内延迟"
+          }
+        }
+      }
+    },
+    "Automatic mode keeps audio off while readings update. After six minutes without a valid update, it attempts audio until valid updates resume. Continuous mode attempts audio throughout the background session. Periodic mode follows adjustable on/off windows; iOS suspension can delay or skip them. Session time is an estimate, not a battery measurement.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式在读数正常更新时停止音频；连续六分钟无有效更新后尝试启动，恢复有效更新后立即停止。持续模式在后台持续尝试音频辅助。间歇模式按设置的周期启停，iOS 挂起可能导致播放延迟、缩短或跳过。累计时长为音频会话估算，不代表实际耗电。"
+          }
+        }
+      }
+    },
+    "Missed audio windows this launch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次启动错过的播放窗口"
+          }
+        }
+      }
+    },
+    "Runtime details": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行详情"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

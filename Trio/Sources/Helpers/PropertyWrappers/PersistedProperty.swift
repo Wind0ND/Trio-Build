@@ -2,10 +2,16 @@ import Foundation
 
 /// Attention! Do not use this wrapper for mutating structure with `didSet` handler into property owner!
 /// `didSet` will never called if structure mutate into itself (by "mutating functions").
+///
+/// The value lives in `storage`, never in the wrapper, so the setter is `nonmutating`. A mutating setter
+/// made every write a Swift write access to the owner's stored `_property`, which raced with reads of the
+/// same property from other threads (for example `BaseAPSManager.isSuspended`, written on the main thread
+/// and read by `NotLoopingMonitor` on the loop's thread). With a nonmutating setter both reads and writes
+/// only read the wrapper, and `storage` (`UserDefaults` by default, which is thread-safe) synchronizes the value.
 @propertyWrapper struct Persisted<Value: Codable & Equatable> {
     var wrappedValue: Value {
         get { getValue() ?? initialValue }
-        set { setValue(newValue) }
+        nonmutating set { setValue(newValue) }
     }
 
     private func getValue() -> Value? {
@@ -14,7 +20,7 @@ import Foundation
         return storage.getValue(Value.self, forKey: key)
     }
 
-    private mutating func setValue(_ value: Value) {
+    private func setValue(_ value: Value) {
         lock?.lock()
         defer { lock?.unlock() }
         storage.setValue(value, forKey: key)
@@ -88,9 +94,8 @@ import Foundation
         }
         set {
             guard let newValue = newValue else {
-                guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
                 do {
-                    try FileManager.default.removeItem(at: storageURL)
+                    try remove()
                     debug(.storage, "Removed persisted value '\(key)'")
                 } catch {
                     warning(.storage, "Removing persisted value '\(key)' failed", error: error)
@@ -99,20 +104,24 @@ import Foundation
             }
 
             do {
-                let data = try PropertyListSerialization.data(fromPropertyList: newValue, format: .binary, options: 0)
-                try data.write(to: storageURL, options: .atomic)
-
-                // Ensure appropriate protection level
-                try FileManager.default.setAttributes(
-                    [.protectionKey: FileProtectionType.none],
-                    ofItemAtPath: storageURL.path
-                )
-
+                try store(newValue)
                 debug(.storage, "Saved persisted value '\(key)'")
             } catch {
                 warning(.storage, "Saving persisted value '\(key)' failed", error: error)
             }
         }
+    }
+
+    /// A command which could start delivery must be able to distinguish a durable checkpoint from a failed save.
+    func store(_ value: Value) throws {
+        let data = try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+        // Apply protection as part of the atomic write. Never throw a separate attribute error
+        // after replacing the live checkpoint, which would make an apparent failed save durable.
+        try data.write(to: storageURL, options: [.atomic, .noFileProtection])
+    }
+    func remove() throws {
+        do { try FileManager.default.removeItem(at: storageURL) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { return }
     }
 }
 

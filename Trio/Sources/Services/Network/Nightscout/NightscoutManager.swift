@@ -47,6 +47,7 @@ final class BaseNightscoutManager: NightscoutManager, Injectable {
 
     private let processQueue = DispatchQueue(label: "BaseNetworkManager.processQueue")
     private var ping: TimeInterval?
+    @SyncAccess private var lastGlucoseHistoryPoll: Date?
 
     /// Coalesces and serializes upload runs so no two runs of the same pipeline overlap.
     /// Runs execute `performUpload(for:)`, provided at init. The public `upload*()`
@@ -407,7 +408,13 @@ final class BaseNightscoutManager: NightscoutManager, Injectable {
     func fetch(_: DispatchTimer?) -> AnyPublisher<[BloodGlucose], Never> {
         Future { promise in
             Task {
-                let glucoseData = await self.fetchGlucose(since: self.glucoseStorage.syncDate())
+                // Recheck delayed uploads periodically, while keeping minute polls small.
+                let now = Date()
+                let historyDue = now.timeIntervalSince(self.lastGlucoseHistoryPoll ?? .distantPast) >= 15 * 60
+                let oldest = now.addingTimeInterval(-24 * 3600)
+                let since = historyDue ? oldest : max(oldest, self.glucoseStorage.syncDate().addingTimeInterval(-15 * 60))
+                let glucoseData = await self.fetchGlucose(since: since)
+                if historyDue, !glucoseData.isEmpty { self.lastGlucoseHistoryPoll = now }
                 promise(.success(glucoseData))
             }
         }
@@ -594,7 +601,7 @@ final class BaseNightscoutManager: NightscoutManager, Injectable {
 
         // OpenAPS Status
         async let fetchedBattery = fetchBattery()
-        async let fetchedIOBEntry = storage.retrieveAsync(OpenAPS.Monitor.iob, as: [IOBEntry].self)
+        async let fetchedIOBEntry = storage.retrieveAsync(OpenAPS.Monitor.iobFile(simulated: false), as: [IOBEntry].self)
         async let fetchedPumpStatus = pumpStatusForUpload()
 
         var (fetchedEnactedDetermination, fetchedSuggestedDetermination) = try await (
@@ -718,7 +725,8 @@ final class BaseNightscoutManager: NightscoutManager, Injectable {
             device: NightscoutTreatment.local,
             openaps: openapsStatus,
             pump: pump,
-            uploader: uploader
+            uploader: uploader,
+            watchBattery: settingsManager.settings.watchBatteryToNightscout ? WatchBatteryStore.latest : nil
         )
 
         do {
@@ -958,17 +966,39 @@ final class BaseNightscoutManager: NightscoutManager, Injectable {
         }
 
         do {
+            let new = try await readingsNightscoutLacks(glucose, nightscout: nightscout)
+
             // Upload in Batches of 100
-            for chunk in glucose.chunks(ofCount: 100) {
+            for chunk in new.chunks(ofCount: 100) {
                 try await nightscout.uploadGlucose(Array(chunk))
             }
 
             // If successful, update the isUploadedToNS property of the GlucoseStored objects
             await updateGlucoseAsUploaded(glucose)
 
-            info(.nightscout, "Uploaded \(glucose.count) glucose values")
+            info(.nightscout, "Uploaded \(new.count) glucose values" + (
+                new.count < glucose.count ?
+                    ", \(glucose.count - new.count) already in Nightscout from the watch" : ""
+            ))
         } catch {
             warning(.nightscout, "Upload of \(glucose.count) glucose values failed", error: error)
+        }
+    }
+
+    private func readingsNightscoutLacks(_ glucose: [BloodGlucose], nightscout: NightscoutAPI) async throws -> [BloodGlucose] {
+        guard settingsManager.settings.uploadWatchReadingsToNightscout,
+              let oldest = glucose.map(\.dateString).min()
+        else { return glucose }
+        let existing = try await nightscout.fetchLastGlucose(sinceDate: oldest.addingTimeInterval(-Self.sameReading))
+            .map(\.dateString)
+        return Self.readings(glucose, notIn: existing)
+    }
+
+    static let sameReading: TimeInterval = 150
+
+    static func readings(_ glucose: [BloodGlucose], notIn existing: [Date]) -> [BloodGlucose] {
+        glucose.filter { reading in
+            !existing.contains { abs($0.timeIntervalSince(reading.dateString)) < sameReading }
         }
     }
 

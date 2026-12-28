@@ -34,6 +34,7 @@ extension Home {
         @State var pendingCGM: CGMCatalogEntry?
         @State var showSnoozeSheet: Bool = false
         @State var showManualGlucose: Bool = false
+        @State var showManualTempBasal = false
         @State var showReleaseNotes: Bool = false
         @ObservedObject var releaseNotesService = ReleaseNotesService.shared
         // Pull-down-to-force-loop (see HomeRootView+Refresh.swift)
@@ -72,12 +73,18 @@ extension Home {
             }
         }
 
-        @ViewBuilder func mainChart(geo: GeometryProxy) -> some View {
+        private func recentAlertHeight(availableHeight: CGFloat) -> CGFloat {
+            CGFloat(HiroCompactChartPolicy.recentRowHeight(
+                availableChart: Double(availableHeight - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - HomeLayout.bottomZoneHeight),
+                minimumChart: Double(HomeLayout.chartMinHeight)))
+        }
+
+        @ViewBuilder func mainChart(geo: GeometryProxy, availableHeight: CGFloat) -> some View {
             // the chart is the only flexible zone: it takes what the fixed slots leave over
             let chartHeight = max(
-                geo.size.height - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - HomeLayout.bottomZoneHeight,
+                availableHeight - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - HomeLayout.bottomZoneHeight,
                 HomeLayout.chartMinHeight
-            )
+            ) - recentAlertHeight(availableHeight: availableHeight)
             ZStack {
                 MainChartView(
                     geo: geo,
@@ -121,10 +128,14 @@ extension Home {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                // borderless capsule (not a control); centered in the basal
-                // pane band so it clears the y-axis labels on every device size
+                // Keep the actual rate in the basal pane; supported pumps also use it as the manual editor entry.
                 if let basal = currentBasalReadout {
-                    HStack(spacing: 3) {
+                    let pumpCapabilities = state.apsManager?.pumpManager as? HiroPumpCapabilities
+                    let supportsManualTempBasal = pumpCapabilities?.hiroSupportsManualTempBasal == true
+                    Button {
+                        if supportsManualTempBasal { showManualTempBasal = true }
+                    } label: {
+                      HStack(spacing: 3) {
                         if basal.isManual {
                             Image(systemName: "hand.raised.fill")
                                 .font(.system(size: 11, weight: .semibold))
@@ -132,7 +143,16 @@ extension Home {
                         Text(basal.label)
                             .font(.system(size: 14, weight: .semibold))
                             .fontDesign(.rounded)
+                        if let short = pumpCapabilities?.hiroShortTempBasalSummary {
+                            HomeManualTempBasalCountdown(status: short)
+                        }
+                        if supportsManualTempBasal {
+                            Image(systemName: "chevron.right").font(.caption2)
+                        }
+                      }
                     }
+                    .buttonStyle(.plain)
+                    .disabled(!supportsManualTempBasal)
                     .foregroundStyle(basal.isManual ? Color.loopManualTemp : Color.insulin)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -141,6 +161,7 @@ extension Home {
                     .padding(.trailing, 16)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(basal.accessibilityLabel))
+                    .accessibilityHint(Text("Opens manual temporary basal settings"))
                 }
             }
         }
@@ -199,29 +220,20 @@ extension Home {
             .padding(.trailing, 16)
         }
 
-        @ViewBuilder func mainViewElements(_ geo: GeometryProxy) -> some View {
-            // viewport-sized content: rubber-bands for the pull-down, never scrolls
-            ScrollView(.vertical, showsIndicators: false) {
-                dashboardContent(geo)
-                    .padding(.top, isForcingLoop ? HomeLayout.refreshIndicatorHeight : 0)
-                    .animation(.easeInOut(duration: 0.25), value: isForcingLoop)
-                    .background(
-                        GeometryReader { g in
-                            Color.clear.preference(
-                                key: HomePullOffsetKey.self,
-                                value: g.frame(in: .named("homeScroll")).minY
-                            )
-                        }
-                    )
-            }
-            .coordinateSpace(name: "homeScroll")
-            .scrollBounceBehavior(.always, axes: [.vertical])
-            .modifier(HomePullOffsetReader(onChange: handlePullChange))
-            .onPreferenceChange(HomePullOffsetKey.self) { handlePullChange($0) }
-            .overlay(alignment: .top) { pullToRefreshIndicator }
-            // safe-area anchor: the tab bar can never cover the bottom controls
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomControls()
+        @ViewBuilder func mainViewElements(_ geo: GeometryProxy, availableHeight: CGFloat) -> some View {
+            VStack(spacing: 0) {
+                // viewport-sized content: rubber-bands for the pull-down, never scrolls
+                ScrollView(.vertical, showsIndicators: false) {
+                    dashboardContent(geo, availableHeight: availableHeight)
+                        .padding(.top, isForcingLoop ? HomeLayout.refreshIndicatorHeight : 0)
+                        .animation(.easeInOut(duration: 0.25), value: isForcingLoop)
+                        .modifier(HomePullOffsetContentTracker())
+                }
+                .coordinateSpace(name: "homeScroll")
+                .scrollBounceBehavior(.always, axes: [.vertical])
+                .modifier(HomePullOffsetReader(onChange: handlePullChange))
+                .overlay(alignment: .top) { pullToRefreshIndicator }
+                bottomControls(recentAlertHeight: recentAlertHeight(availableHeight: availableHeight))
             }
             .background(appState.trioBackgroundColor(for: colorScheme))
             .onReceive(
@@ -237,7 +249,7 @@ extension Home {
             )
         }
 
-        @ViewBuilder private func dashboardContent(_ geo: GeometryProxy) -> some View {
+        @ViewBuilder private func dashboardContent(_ geo: GeometryProxy, availableHeight: CGFloat) -> some View {
             VStack(spacing: 0) {
                 ZStack {
                     if let apsManager = state.apsManager, let bluetoothManager = apsManager.bluetoothManager,
@@ -269,16 +281,20 @@ extension Home {
                     .animation(ChartSelectionLookup.readoutFade, value: isChartReadoutVisible)
                     .task(id: chartSelection) { await updateChartReadout() }
 
-                mainChart(geo: geo)
+                mainChart(geo: geo, availableHeight: availableHeight)
             }
             .frame(maxWidth: .infinity)
         }
 
-        @ViewBuilder func mainView() -> some View {
+        @ViewBuilder func mainView(screenBottom: CGFloat? = nil) -> some View {
             GeometryReader { geo in
-                mainViewElements(geo)
-                    // fixed zones bust beyond XXL; cap dashboard type size
+                // Reserve only the part of the glass bar missing from the system inset.
+                let missing = HiroCompactChartPolicy.missingBarInset(
+                    viewBottom: geo.frame(in: .global).maxY, screenBottom: screenBottom
+                )
+                mainViewElements(geo, availableHeight: geo.size.height - missing)
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .padding(.bottom, missing)
             }
             // no inline text input here; a stale keyboard inset must never shrink the zone budget
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -310,6 +326,13 @@ extension Home {
             .sheet(isPresented: $showManualGlucose) {
                 ManualGlucoseEntryView(units: state.units, isPresented: $showManualGlucose) { amount in
                     state.addManualGlucose(amount)
+                }
+            }
+            .sheet(isPresented: $showManualTempBasal) {
+                if let manualView = (state.apsManager?.pumpManager as? HiroPumpCapabilities)?.hiroMakeManualTempBasalView(onDismiss: {
+                    showManualTempBasal = false
+                }) {
+                    manualView
                 }
             }
             // DEVICE SELECTION (pump + CGM)
@@ -387,7 +410,10 @@ extension Home {
 
         @ViewBuilder func tabBar() -> some View {
             if #available(iOS 26.0, *), !RootView.designRequiresCompatibility {
-                modernTabBar()
+                GeometryReader { screen in
+                    modernTabBar(screen: screen)
+                }
+                .ignoresSafeArea(.keyboard, edges: .bottom)
             } else {
                 legacyTabBar()
             }
@@ -396,12 +422,16 @@ extension Home {
         /// Legacy layout on the glass bar: a dead middle slot with the
         /// treatment button overlaid; the slot's selection is swallowed.
         @available(iOS 26.0, *)
-        @ViewBuilder private func modernTabBar() -> some View {
+        @ViewBuilder private func modernTabBar(screen: GeometryProxy) -> some View {
+            let inset = screen.safeAreaInsets
+            let bottomBar = UIDevice.current.userInterfaceIdiom == .phone && inset.leading + inset.trailing == 0
+            let screenBottom: CGFloat? = bottomBar ? screen.frame(in: .global).maxY + inset.bottom : nil
+            let fullHeight = screen.size.height + inset.bottom
             ZStack(alignment: .bottom) {
                 TabView(selection: modernTabSelection) {
                     let carbsRequiredBadge: String? = carbsRequiredBadgeValue
 
-                    NavigationStack { mainView() }
+                    NavigationStack { mainView(screenBottom: screenBottom) }
                         .tabItem { Label("", systemImage: "chart.xyaxis.line").accessibilityLabel(Text("Main")) }
                         .badge(carbsRequiredBadge).tag(0)
 
@@ -434,16 +464,15 @@ extension Home {
                         ).accessibilityLabel(Text("Settings")) }.tag(3)
                 }
                 .tint(Color.tabBar)
+                .tabBarMinimizeBehavior(.never)
 
                 // fixed distance from the physical screen bottom; immune to
                 // safe-area changes (keyboard, accessories)
-                GeometryReader { geo in
-                    treatmentButton
-                        .position(treatmentButtonPosition(in: geo))
-                }
-                .ignoresSafeArea(.all, edges: .bottom)
+                treatmentButton
+                    .position(treatmentButtonPosition(in: screen, fullHeight: fullHeight))
+                    .frame(width: screen.size.width, height: fullHeight)
+                    .ignoresSafeArea(.all, edges: .bottom)
             }
-            .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .blur(radius: state.waitForSuggestion ? 8 : 0)
             .onChange(of: selectedTab) {
@@ -457,14 +486,14 @@ extension Home {
         /// insets instead of a bottom one; the button then takes the rail's dead slot
         /// rather than floating over the content. Trio's iPhone layout is otherwise
         /// portrait-only, so other iPhones have no side insets and keep the bottom bar.
-        private func treatmentButtonPosition(in geo: GeometryProxy) -> CGPoint {
-            let insets = geo.safeAreaInsets
+        private func treatmentButtonPosition(in screen: GeometryProxy, fullHeight: CGFloat) -> CGPoint {
+            let insets = screen.safeAreaInsets
             guard UIDevice.current.userInterfaceIdiom == .phone, insets.leading + insets.trailing > 0 else {
-                return CGPoint(x: geo.size.width / 2, y: geo.size.height - 52)
+                return CGPoint(x: screen.size.width / 2, y: fullHeight - HiroCompactChartPolicy.buttonBottomOffset)
             }
             // rail centre is 48 pt in from the screen edge, the dead slot 156 pt up
-            let x = insets.trailing > 0 ? geo.size.width + insets.trailing - 48 : 48 - insets.leading
-            return CGPoint(x: x, y: geo.size.height - 156)
+            let x = insets.trailing > 0 ? screen.size.width + insets.trailing - 48 : 48 - insets.leading
+            return CGPoint(x: x, y: fullHeight - 156)
         }
 
         private var modernTabSelection: Binding<Int> {
@@ -543,23 +572,9 @@ extension Home {
         @ViewBuilder private func legacyTabBar() -> some View {
             ZStack(alignment: .bottom) {
                 TabView(selection: $selectedTab) {
-                    let carbsRequiredBadge: String? = {
-                        guard let carbsRequired = state.enactedAndNonEnactedDeterminations.first?.carbsRequired,
-                              state.showCarbsRequiredBadge
-                        else {
-                            return nil
-                        }
-                        let carbsRequiredDecimal = Decimal(carbsRequired)
-                        if carbsRequiredDecimal > state.settingsManager.settings.carbsRequiredThreshold {
-                            let numberAsNSNumber = NSDecimalNumber(decimal: carbsRequiredDecimal)
-                            return (Formatter.decimalFormatterWithTwoFractionDigits.string(from: numberAsNSNumber) ?? "") + " g"
-                        }
-                        return nil
-                    }()
-
                     NavigationStack { mainView() }
                         .tabItem { Label("Main", systemImage: "chart.xyaxis.line") }
-                        .badge(carbsRequiredBadge).tag(0)
+                        .badge(carbsRequiredBadgeValue).tag(0)
 
                     NavigationStack { History.RootView(resolver: resolver) }
                         .tabItem { Label("History", systemImage: historySFSymbol) }.tag(1)
@@ -626,5 +641,21 @@ extension Home {
                 ))
             }
         }
+    }
+}
+
+private struct HomeManualTempBasalCountdown: View {
+    let status: HiroShortTempBasalSummary
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if status.awaitingConfirmation || status.cancellationFailed || status.endDate <= context.date {
+                Image(systemName: "exclamationmark.circle")
+                    .accessibilityLabel(Text("Waiting for pump confirmation"))
+            } else {
+                Text(status.endDate, style: .timer).monospacedDigit()
+            }
+        }
+        .font(.caption2)
     }
 }

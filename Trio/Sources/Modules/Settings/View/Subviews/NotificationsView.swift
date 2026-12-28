@@ -64,6 +64,9 @@ struct NotificationsView: BaseView {
             Section(
                 header: Text("Notification Center"),
                 content: {
+                    Text("Unified Alarm Settings")
+                        .navigationLink(to: .hiroLowGlucoseAlarms, from: self)
+
                     Text("Glucose Alarms")
                         .navigationLink(to: .glucoseAlerts, from: self)
 

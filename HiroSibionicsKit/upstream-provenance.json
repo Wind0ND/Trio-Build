@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/JetFoxy/SibionicsKit",
+  "commit": "50ec3eafeb4e3bb6fbe91f7d9c004d2d43674470",
+  "unmodified_files": {
+    "LICENSE": "212299851c733c7531cd668b5a49dc19be85d96515a534c726a5a4e456a12850",
+    "NOTICE": "8ef95b6f975de0833bf41ed1ee707769af8cea1ea13d5e8d803e7251150075a7",
+    "SibionicsCore/Sources/SibionicsCore/Pipeline/Vendor/NOTICE": "a3f308639f53dcbd83f1062e7f5a338e66a8fbe900bc08f4b7b389d0d71b87f9",
+    "SibionicsCore/Sources/SibionicsCore/Pipeline/Vendor/SibionicsExactV115GClip.swift": "47c18bed3190b7b5681f701bad6818bb67a181ac7f379037e9bcc9dfe2e2b20b",
+    "SibionicsCore/Sources/SibionicsCore/Pipeline/Vendor/SibionicsExactV115GCore.swift": "f3048441a4124b7e399e8d95994fd23ea274a2b79525a560dc1545c7f5ff8c1f",
+    "SibionicsCore/Sources/SibionicsCore/Pipeline/Vendor/SibionicsExactV116A.swift": "24e6853330b5b8beb6d2606281b82ad3f425fa4e9fad52379e3c5f012669f02f",
+    "SibionicsCore/Sources/SibionicsCore/Pipeline/Vendor/VendorRuntime.swift": "6aaf97f9c1dd4450c31755f6527b138a0e3c5589c0ef0f282a836f16ac46fa4e"
+  }
+}

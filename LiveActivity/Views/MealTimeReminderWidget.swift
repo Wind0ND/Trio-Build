@@ -13,10 +13,11 @@ import WidgetKit
                 MealTimeReminderLockScreenView(context: context)
                     .padding()
                     .activityBackgroundTint(Color.black.opacity(0.55))
+                    .widgetURL(context.isAlerting ? nil : URL(string: "Trio://"))
             } dynamicIsland: { context in
                 DynamicIsland {
                     DynamicIslandExpandedRegion(.leading) {
-                        Image(systemName: "fork.knife")
+                        Image(systemName: context.isPrivate ? "bell" : "fork.knife")
                             .foregroundStyle(context.attributes.tintColor)
                             .font(.title2)
                     }
@@ -31,17 +32,18 @@ import WidgetKit
                             .foregroundStyle(.secondary)
                     }
                 } compactLeading: {
-                    Image(systemName: "fork.knife")
+                    Image(systemName: context.isPrivate ? "bell" : "fork.knife")
                         .foregroundStyle(context.attributes.tintColor)
                 } compactTrailing: {
                     MealTimeReminderCountdownText(context: context)
                         .monospacedDigit()
                         .foregroundStyle(context.attributes.tintColor)
                 } minimal: {
-                    Image(systemName: "fork.knife")
+                    Image(systemName: context.isPrivate ? "bell" : "fork.knife")
                         .foregroundStyle(context.attributes.tintColor)
                 }
                 .keylineTint(context.attributes.tintColor)
+                .widgetURL(context.isAlerting ? nil : URL(string: "Trio://"))
             }
         }
     }
@@ -53,12 +55,12 @@ import WidgetKit
 
         var body: some View {
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "fork.knife")
+                Image(systemName: context.isPrivate ? "bell" : "fork.knife")
                     .font(.title)
                     .foregroundStyle(context.attributes.tintColor)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(context.isAlerting ? "Time to eat" : "Meal-Time Reminder")
+                    Text(context.isPrivate ? "Attention" : context.isAlerting ? "Time to eat" : "Meal-Time Reminder")
                         .font(.headline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -102,12 +104,15 @@ import WidgetKit
 
     @available(iOS 26.0, *)
     private extension ActivityViewContext<AlarmAttributes<MealTimeReminderMetadata>> {
+        var isPrivate: Bool { attributes.metadata?.privateDisplay == true }
+
         var isAlerting: Bool {
             if case .alert = state.mode { return true }
             return false
         }
 
         var mealSummary: String {
+            guard !isPrivate else { return "" }
             guard let metadata = attributes.metadata else { return "" }
             return MealTimeReminderSummary.compact(carbs: metadata.carbs, bolusAmount: metadata.bolusAmount)
         }

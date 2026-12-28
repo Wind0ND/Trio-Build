@@ -1,0 +1,1831 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "4-digit PIN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4位数字密码"
+          }
+        }
+      }
+    },
+    "After device-owner authentication, the app PIN or pattern will be removed. You can configure a new one in Privacy settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过手机机主身份验证后，会清除应用的 密码或图案。您可以在隐私设置中重新设置。"
+          }
+        }
+      }
+    },
+    "Allow Face ID or Touch ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许面容 ID 或触控 ID"
+          }
+        }
+      }
+    },
+    "Authentication was not completed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "身份验证未完成。"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "Change PIN or pattern": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改 密码或图案"
+          }
+        }
+      }
+    },
+    "Choose from Photos": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从相册选择"
+          }
+        }
+      }
+    },
+    "Color palette": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配色方案"
+          }
+        }
+      }
+    },
+    "Color ranges": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "颜色分段"
+          }
+        }
+      }
+    },
+    "Color ranges saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "颜色分段已保存。"
+          }
+        }
+      }
+    },
+    "Content locked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容已锁定"
+          }
+        }
+      }
+    },
+    "Cover": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除"
+          }
+        }
+      }
+    },
+    "Display appearance": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示外观"
+          }
+        }
+      }
+    },
+    "Display ranges are independent of alarm thresholds. Bar heights use a fixed 0–12 mmol/L scale. Missing readings leave an empty slot. After six minutes without a new reading, a ring keeps the last color.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示分段与警报阈值分别设置。声浪高度按固定的 0～12 mmol/L 刻度换算，缺测保留空位。满六分钟没有新读数时显示空心圆，并保留最后读数的颜色。"
+          }
+        }
+      }
+    },
+    "Draw a pattern through at least four dots. The trace is hidden.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请连接至少四个点绘制图案，绘制轨迹会隐藏。"
+          }
+        }
+      }
+    },
+    "Draw a pattern through at least four dots. The trace is visible.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请至少连接四个点绘制图案，绘制轨迹会显示。"
+          }
+        }
+      }
+    },
+    "Draw your unlock pattern.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请绘制解锁图案。"
+          }
+        }
+      }
+    },
+    "Enable private activity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启隐式实时活动"
+          }
+        }
+      }
+    },
+    "Enter a new code.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请设置新的 密码或图案。"
+          }
+        }
+      }
+    },
+    "Enter five increasing boundaries between 1 and 30, separated by at least 0.5 mmol/L.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入五个依次递增的分段上限，范围为 1～30，相邻值至少相差 0.5 mmol/L。"
+          }
+        }
+      }
+    },
+    "Enter your 4-digit PIN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 4位数字密码。"
+          }
+        }
+      }
+    },
+    "Five readings and reference": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基准波浪"
+          }
+        }
+      }
+    },
+    "Forgot PIN or pattern?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忘记 密码或图案？"
+          }
+        }
+      }
+    },
+    "Loading cover…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在载入封面…"
+          }
+        }
+      }
+    },
+    "Lock now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即锁定"
+          }
+        }
+      }
+    },
+    "Muted mist": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低饱和雾感"
+          }
+        }
+      }
+    },
+    "PIN entry": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码输入"
+          }
+        }
+      }
+    },
+    "Pattern": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图案"
+          }
+        }
+      }
+    },
+    "Privacy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私"
+          }
+        }
+      }
+    },
+    "Private Live Activity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐式实时活动"
+          }
+        }
+      }
+    },
+    "Private activities show a cover and six small bars. Public glucose alerts say Attention. The existing alert sounds and schedules still apply.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐式实时活动显示封面和六条小声浪。公开血糖警报统一显示“注意”，声音和提醒时机沿用现有设置。"
+          }
+        }
+      }
+    },
+    "Private alert wording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警报隐私文案"
+          }
+        }
+      }
+    },
+    "Quiet dark": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更暗融入"
+          }
+        }
+      }
+    },
+    "Red represents values above the final boundary.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高于最后一个分段上限时使用红色。"
+          }
+        }
+      }
+    },
+    "Repeat the code to confirm.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请再次输入确认。"
+          }
+        }
+      }
+    },
+    "Reset the viewing lock.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重设查看锁。"
+          }
+        }
+      }
+    },
+    "Reset the viewing lock?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重设查看锁？"
+          }
+        }
+      }
+    },
+    "Save color ranges": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存颜色分段"
+          }
+        }
+      }
+    },
+    "Set up viewing lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置查看锁"
+          }
+        }
+      }
+    },
+    "Show full activity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复完整实时活动"
+          }
+        }
+      }
+    },
+    "Show pattern trace": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示绘制轨迹"
+          }
+        }
+      }
+    },
+    "Six recent readings": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普通波浪"
+          }
+        }
+      }
+    },
+    "Soft balanced": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔和均衡"
+          }
+        }
+      }
+    },
+    "System alarms already ringing keep their original title until stopped. Enable alert privacy before an alarm starts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经响起的系统闹钟会保留原标题直至停止。请提前开启警报隐私。"
+          }
+        }
+      }
+    },
+    "The code did not match. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码或图案不正确，请重试。"
+          }
+        }
+      }
+    },
+    "The codes did not match. Start again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两次输入不一致，请重新设置。"
+          }
+        }
+      }
+    },
+    "The cover could not be loaded. Choose another image.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取封面，请选择其他图片。"
+          }
+        }
+      }
+    },
+    "The photo could not be read or downloaded. Check your connection and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取或下载照片，请检查网络连接后重试。"
+          }
+        }
+      }
+    },
+    "The reference style shows the latest five readings, followed by a fixed 5 mmol/L marker at 41.7% height. The entire group, including the marker, uses the latest reading's color.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前五根显示最近五次读数，最右侧固定柱作为 5 mmol/L 的对照基准，高度为满格的 41.7%。整组使用最新读数对应的颜色。"
+          }
+        }
+      }
+    },
+    "The viewing lock could not be read. Use device authentication to reset it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取查看锁，请通过手机身份验证重设。"
+          }
+        }
+      }
+    },
+    "The viewing lock could not be saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存查看锁设置。"
+          }
+        }
+      }
+    },
+    "The viewing lock covers the app when you leave it. Glucose collection, loop operation and alarms run independently. A forgotten code can be reset after iPhone device-owner authentication.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开应用后，查看锁会遮住应用内容。血糖采集、闭环和警报独立运行。忘记 密码或图案时，可通过 iPhone 机主身份验证重设。"
+          }
+        }
+      }
+    },
+    "This image could not be processed into a cover. Try another image.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将这张图片处理为封面，请尝试其他图片。"
+          }
+        }
+      }
+    },
+    "Try again in %d seconds.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 %d 秒后重试。"
+          }
+        }
+      }
+    },
+    "Turn off viewing lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭查看锁"
+          }
+        }
+      }
+    },
+    "Unlock method": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解锁方式"
+          }
+        }
+      }
+    },
+    "Unlock private content.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解锁私人内容。"
+          }
+        }
+      }
+    },
+    "Upper boundary": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分段上限"
+          }
+        }
+      }
+    },
+    "Use Face ID or Touch ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用面容 ID 或触控 ID"
+          }
+        }
+      }
+    },
+    "Use abstract cover": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用抽象封面"
+          }
+        }
+      }
+    },
+    "Use at least four dots. The trace is hidden.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请连接至少四个点，绘制轨迹会隐藏。"
+          }
+        }
+      }
+    },
+    "Use at least four dots. Trace visibility follows Privacy settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请至少连接四个点。是否显示轨迹取决于隐私设置。"
+          }
+        }
+      }
+    },
+    "Verify with device passcode": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过手机身份验证"
+          }
+        }
+      }
+    },
+    "Viewing lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看锁"
+          }
+        }
+      }
+    },
+    "Waveform style": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声浪样式"
+          }
+        }
+      }
+    },
+    "When off, pattern input shows neither the path nor selected dots.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后，绘制图案时不显示轨迹，也不突出已选中的点。"
+          }
+        }
+      }
+    },
+    "Teal and gold": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "青绿暖金"
+          }
+        }
+      }
+    },
+    "Green and muted gold": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "绿与灰金"
+          }
+        }
+      }
+    },
+    "Soft light": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔和浅色"
+          }
+        }
+      }
+    },
+    "Privacy Protection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Protection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私保护"
+          }
+        }
+      }
+    },
+    "Alert History": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alert History"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警报记录"
+          }
+        }
+      }
+    },
+    "Reference line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference line"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参考线"
+          }
+        }
+      }
+    },
+    "Enter references from 1 to 30, with the lower line below the upper line.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter references from 1 to 30, with the lower line below the upper line."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 1 至 30 之间的参照值，下参考线须低于上参考线。"
+          }
+        }
+      }
+    },
+    "Private activities show a cover and a small trend. Public glucose alerts say Attention. The existing alert sounds and schedules still apply.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private activities show a cover and a small trend. Public glucose alerts say Attention. The existing alert sounds and schedules still apply."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私实时活动显示封面和小型趋势图。公开血糖警报仅显示“注意”，警报声音和时间安排沿用原有设置。"
+          }
+        }
+      }
+    },
+    "Upcoming plans": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upcoming plans"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待触发计划"
+          }
+        }
+      }
+    },
+    "No upcoming plans": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No upcoming plans"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无待触发计划"
+          }
+        }
+      }
+    },
+    "Cancelled or unverified records": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled or unverified records"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤销或待核实记录"
+          }
+        }
+      }
+    },
+    "Cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤销"
+          }
+        }
+      }
+    },
+    "Unverified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverified"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待核实"
+          }
+        }
+      }
+    },
+    "Observed trigger": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed trigger"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已触发"
+          }
+        }
+      }
+    },
+    "No observed alerts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No observed alerts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无已确认触发的警报"
+          }
+        }
+      }
+    },
+    "Only observed triggers or delivered notifications appear above. Delivery does not confirm that a sound was heard. Records are kept for 24 hours.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only observed triggers or delivered notifications appear above. Delivery does not confirm that a sound was heard. Records are kept for 24 hours."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上方仅列出已观察到触发或已由系统送达的警报。送达不代表声音已被听到。记录保留 24 小时。"
+          }
+        }
+      }
+    },
+    "Observed at": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed at"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认触发时间"
+          }
+        }
+      }
+    },
+    "Cancelled at": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled at"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤销时间"
+          }
+        }
+      }
+    },
+    "Ended at": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended at"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束时间"
+          }
+        }
+      }
+    },
+    "Loop Execution Overdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loop Execution Overdue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "闭环运行超时"
+          }
+        }
+      }
+    },
+    "Ended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已结束"
+          }
+        }
+      }
+    },
+    "Delivered at": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivered at"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统送达时间"
+          }
+        }
+      }
+    },
+    "Live preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时预览"
+          }
+        }
+      }
+    },
+    "Band 1 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 1 档上限"
+          }
+        }
+      }
+    },
+    "Band 2 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 2 档上限"
+          }
+        }
+      }
+    },
+    "Band 3 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 3 档上限"
+          }
+        }
+      }
+    },
+    "Band 4 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 4 档上限"
+          }
+        }
+      }
+    },
+    "Band 5 upper limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 5 档上限"
+          }
+        }
+      }
+    },
+    "Values above the final limit use this color.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高于最后一道上限的读数使用此颜色。"
+          }
+        }
+      }
+    },
+    "Private activities show a cover and disguised waveform. Public alerts say Attention. Existing alert sounds and schedules still apply.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private activities show a cover and disguised waveform. Public alerts say Attention. Existing alert sounds and schedules still apply."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐式活动显示封面与伪装波形；公开警报显示“注意”。现有警报声音与排程保持不变。"
+          }
+        }
+      }
+    },
+    "Audio bars": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio bars"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频律动条"
+          }
+        }
+      }
+    },
+    "Fluid wave": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fluid wave"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流体波浪"
+          }
+        }
+      }
+    },
+    "Pulse dots": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulse dots"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微光点阵"
+          }
+        }
+      }
+    },
+    "Coloring mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloring mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "着色模式"
+          }
+        }
+      }
+    },
+    "7-color per reading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7-color per reading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐段 7 色"
+          }
+        }
+      }
+    },
+    "Monochrome fade": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monochrome fade"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单色渐隐"
+          }
+        }
+      }
+    },
+    "Quiet balanced": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet balanced"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静谧均衡（默认）"
+          }
+        }
+      }
+    },
+    "Clear 7-color": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear 7-color"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清晰七色"
+          }
+        }
+      }
+    },
+    "Soft pastel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soft pastel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔和粉彩"
+          }
+        }
+      }
+    },
+    "Muted film": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted film"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "胶片暗调"
+          }
+        }
+      }
+    },
+    "Show 5.0 reference line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show 5.0 reference line"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 5.0 基准参考"
+          }
+        }
+      }
+    },
+    "Default seven-band scale maps cooler hues to lower values and warmer hues to higher values. Heights focus on 2.5–11.5 mmol/L so subtle changes stay readable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default seven-band scale maps cooler hues to lower values and warmer hues to higher values. Heights focus on 2.5–11.5 mmol/L so subtle changes stay readable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认七段色系低冷高热（紫蓝青绿黄橙红）。高度聚焦在 2.5–11.5 mmol/L 区间，微幅变化也清晰可辨。"
+          }
+        }
+      }
+    },
+    "Cover mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面来源"
+          }
+        }
+      }
+    },
+    "Built-in cover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置封面"
+          }
+        }
+      }
+    },
+    "Random (dark matte)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Random (dark matte)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随机（仅暗调 8 款）"
+          }
+        }
+      }
+    },
+    "Random (all 16)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Random (all 16)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随机（全部 16 款）"
+          }
+        }
+      }
+    },
+    "Custom photo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom photo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册自选"
+          }
+        }
+      }
+    },
+    "Dark matte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark matte"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗调哑光（8 款）"
+          }
+        }
+      }
+    },
+    "Classic vivid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic vivid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明快经典（8 款）"
+          }
+        }
+      }
+    },
+    "Rotates automatically when the Live Activity is recreated.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotates automatically when the Live Activity is recreated."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次新建或续命实时活动时自动切换。"
+          }
+        }
+      }
+    },
+    "Shuffle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shuffle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一张"
+          }
+        }
+      }
+    },
+    "Use built-in cover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use built-in cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复内置封面"
+          }
+        }
+      }
+    },
+    "Matte vinyl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matte vinyl"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗黑胶"
+          }
+        }
+      }
+    },
+    "Dusk mist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dusk mist"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗暮雾"
+          }
+        }
+      }
+    },
+    "Dark aurora": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark aurora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极光暗雾"
+          }
+        }
+      }
+    },
+    "Deep tide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep tide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深海暗潮"
+          }
+        }
+      }
+    },
+    "Dark geo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark geo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗调几何"
+          }
+        }
+      }
+    },
+    "Matte tape": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matte tape"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "哑光磁带"
+          }
+        }
+      }
+    },
+    "Silver moon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silver moon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗银月相"
+          }
+        }
+      }
+    },
+    "Cold frost": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cold frost"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冷霜光带"
+          }
+        }
+      }
+    },
+    "Classic vinyl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic vinyl"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经典黑胶"
+          }
+        }
+      }
+    },
+    "Sunset glow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunset glow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暮色地平线"
+          }
+        }
+      }
+    },
+    "Nordic aurora": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nordic aurora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "北境极光"
+          }
+        }
+      }
+    },
+    "Moon ocean": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moon ocean"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深海月潮"
+          }
+        }
+      }
+    },
+    "Bauhaus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bauhaus"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极简几何"
+          }
+        }
+      }
+    },
+    "Lo-Fi tape": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo-Fi tape"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo-Fi 磁带"
+          }
+        }
+      }
+    },
+    "Night moon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Night moon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静谧月相"
+          }
+        }
+      }
+    },
+    "Frost sheen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frost sheen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冷冽霜雾"
+          }
+        }
+      }
+    },
+    "Band 6 upper limit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Band 6 upper limit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 6 档上限"
+          }
+        }
+      }
+    },
+    "Enter six increasing boundaries between 1 and 30, separated by at least 0.5 mmol/L.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter six increasing boundaries between 1 and 30, separated by at least 0.5 mmol/L."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入六个递增的分界值（1–30 mmol/L，相邻间距至少 0.5）。"
+          }
+        }
+      }
+    },
+    "Color ranges reset to 3 / 4 / 5 / 6 / 7 / 8.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color ranges reset to 3 / 4 / 5 / 6 / 7 / 8."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色段已重置为 3 / 4 / 5 / 6 / 7 / 8。"
+          }
+        }
+      }
+    },
+    "Reset to 3 / 4 / 5 / 6 / 7 / 8": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset to 3 / 4 / 5 / 6 / 7 / 8"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认 3 / 4 / 5 / 6 / 7 / 8"
+          }
+        }
+      }
+    },
+    "Display ranges are independent of alarm thresholds. Heights focus on 2.5–11.5 mmol/L. Missing readings leave a dim slot. After six minutes without a new reading, a muted paused state keeps the layout discreet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display ranges are independent of alarm thresholds. Heights focus on 2.5–11.5 mmol/L. Missing readings leave a dim slot. After six minutes without a new reading, a muted paused state keeps the layout discreet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示区间与警报阈值独立。高度聚焦在 2.5–11.5 mmol/L，缺读数留暗位；超过六分钟未更新时以低调暂停态呈现。"
+          }
+        }
+      }
+    },
+    "The viewing lock covers the app when you leave it. Data collection, automation and alarms run independently. A forgotten code can be reset after iPhone device-owner authentication.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The viewing lock covers the app when you leave it. Data collection, automation and alarms run independently. A forgotten code can be reset after iPhone device-owner authentication."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开应用时查看锁会遮蔽界面；数据采集、自动化与警报独立运行。忘记密码可通过机主身份验证重置。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -537,10 +537,12 @@ extension Treatments {
                         }
                     }
                 }
-                .blur(radius: state.isAwaitingDeterminationResult ? 5 : 0)
+                .disabled(state.addButtonPressed)
+                .blur(radius: state.isSubmitting ? 5 : 0)
 
-                if state.isAwaitingDeterminationResult {
-                    CustomProgressView(text: progressText.displayName)
+                if state.isSubmitting {
+                    CustomProgressView(text: state.submission == .waitingForPump
+                        ? String(localized: "Waiting for pump confirmation…") : progressText.displayName)
                 }
             }
             .padding(.top)
@@ -557,7 +559,7 @@ extension Treatments {
                         Text("Close")
                     }
                 }
-                if state.displayPresets {
+                if state.displayPresets && !state.addButtonPressed {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: {
                             showPresetSheet = true
@@ -584,9 +586,8 @@ extension Treatments {
             }
             .onDisappear {
                 state.isActive = false
-                state.addButtonPressed = false
 
-                // Cancel all Combine subscriptions and unregister State from broadcaster
+                // Cancel subscriptions and stop the editors’ fetch controllers.
                 state.cleanupTreatmentState()
             }
             .sheet(isPresented: $state.showInfo) {
@@ -658,6 +659,7 @@ extension Treatments {
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 } else {
                     Button {
+                        state.refreshTreatmentInputs()
                         if bolusWarning.shouldConfirm {
                             showConfirmDialogForBolusing = true
                         } else {
@@ -707,17 +709,17 @@ extension Treatments {
         /// insulin-tinted background, cross.vial.fill icon, "Bolusing" + "X of Y U" text,
         /// xmark.app cancel, gradient progress bar overlaid at the bottom.
         @ViewBuilder private var bolusInProgressView: some View {
-            let progress = state.bolusProgress ?? 0
-            let bolusTotal = state.lastPumpBolus?.bolus?.amount as Decimal?
-            let bolusFraction = (bolusTotal ?? 0) * progress
+            let progress = state.bolusStatus.fraction(state.bolusProgress)
             let bolusString: String = {
-                guard let bolusTotal = bolusTotal else { return String(localized: "Bolus In Progress...") }
-                return (bolusProgressFormatter.string(from: bolusFraction as NSNumber) ?? "0")
+                if state.bolusStatus == .canceling { return String(localized: "Waiting for pump confirmation…") }
+                guard let progress, let total = state.bolusStatus.currentTotal(state.apsManager.pumpManager?.status.bolusState)
+                else { return String(localized: "Waiting for pump progress…") }
+                return (bolusProgressFormatter.string(from: (progress * total) as NSNumber) ?? "–")
                     + String(localized: " of ", comment: "Bolus string partial message: 'x U of y U' in home view")
-                    + bolusTotal.formatted(.insulin)
+                    + total.formatted(.insulin)
                     + String(localized: " U", comment: "Insulin unit")
             }()
-            let bolusLabel = state.bolusStatus == .inProgress ? String(localized: "Bolusing") : String(localized: "Initiating…")
+            let bolusLabel = state.bolusStatus.progressTitle
 
             ZStack {
                 // background card
@@ -761,7 +763,7 @@ extension Treatments {
                         }.tint(Color.tabBar)
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Cancel bolus")
-                    } else if state.bolusStatus == .initiating {
+                    } else if state.bolusStatus.isActive {
                         ProgressView()
                     }
                 }
@@ -770,9 +772,11 @@ extension Treatments {
             }
             .padding(.horizontal, 10)
             .overlay(alignment: .bottom) {
-                BolusProgressBar(progress: progress)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 1)
+                if let progress {
+                    BolusProgressBar(progress: progress)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 1)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 15))
         }
@@ -847,9 +851,7 @@ extension Treatments {
         }
 
         private var bolusInProgressForEntry: Bool {
-            // .initiating covers pumps that take a few seconds before reporting progress
-            (state.bolusProgress != nil || state.bolusStatus == .initiating) &&
-                state.amount > 0 && !state.externalInsulin
+            state.bolusStatus.isActive && state.amount > 0 && !state.externalInsulin
         }
 
         private var disableTaskButton: Bool {

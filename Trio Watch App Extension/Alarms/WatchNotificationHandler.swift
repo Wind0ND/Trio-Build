@@ -17,10 +17,10 @@ final class WatchNotificationHandler: NSObject, UNUserNotificationCenterDelegate
 
     private func registerCategories(on center: UNUserNotificationCenter) {
         center.getNotificationCategories { existingCategories in
-            let glucoseCategory = NotificationCategoryFactory.createGlucoseCategory()
-
             var categories = existingCategories
-            categories.update(with: glucoseCategory)
+            categories.update(with: NotificationCategoryFactory.makeCategory(.trioAlert))
+            categories.update(with: NotificationCategoryFactory.makeCategory(.quickSnoozeOnly))
+            categories.update(with: NotificationCategoryFactory.makeCategory(.currentLow))
             // UNUserNotificationCenter methods should be called on main thread
             Task { @MainActor in
                 center.setNotificationCategories(categories)
@@ -52,7 +52,13 @@ final class WatchNotificationHandler: NSObject, UNUserNotificationCenterDelegate
         defer { completionHandler() }
 
         guard let action = NotificationResponseAction(rawValue: response.actionIdentifier) else { return }
-        sendSnoozeRequest(minutes: action.minutes)
+        if response.notification.request.identifier.hasPrefix(WatchAlarms.notificationPrefix) {
+            sendSnoozeRequest(minutes: action.minutes)
+            return
+        }
+        guard let snooze = AlertNotificationSnooze(content: response.notification.request.content, action: action, at: Date()),
+              let data = try? PropertyListEncoder().encode(snooze) else { return }
+        send([AlertNotificationSnooze.messageKey: data])
     }
 
     /// Sends snooze request to iPhone via WatchConnectivity.
@@ -61,13 +67,15 @@ final class WatchNotificationHandler: NSObject, UNUserNotificationCenterDelegate
     /// session activation and delegate management.
     /// A duration of 0 ends the active snooze.
     func sendSnoozeRequest(minutes: Int) {
-        guard WCSession.isSupported() else { return }
-        // at once on the watch too: its own alarms snooze while the phone is away
+        // The local window belongs to a duration request, not an arbitrary phone payload.
         DispatchQueue.main.async {
             WatchState.shared.snoozeUntilDate = minutes > 0 ? Date().addingTimeInterval(TimeInterval(minutes) * 60) : .distantPast
         }
+        send([WatchMessageKeys.snoozeDuration: minutes])
+    }
 
-        let payload: [String: Any] = [WatchMessageKeys.snoozeDuration: minutes]
+    private func send(_ payload: [String: Any]) {
+        guard WCSession.isSupported() else { return }
         let session = WCSession.default
 
         // Try sendMessage first if session is reachable and activated (faster, immediate delivery)

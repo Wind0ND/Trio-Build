@@ -1,9 +1,15 @@
 import Foundation
 
 enum DosingEngine {
+    struct CarbsRequirement {
+        let carbs: Decimal
+        let minutes: Decimal
+        var displayGrams: Decimal { carbs }
+    }
+
     struct DosingInputs {
         let reason: String
-        let carbsRequired: (carbs: Decimal, minutes: Decimal)?
+        let carbsRequired: CarbsRequirement?
         let rawCarbsRequired: Decimal
     }
 
@@ -183,7 +189,7 @@ enum DosingEngine {
             adjustedCarbRatio: forecast.adjustedCarbRatio
         )
 
-        var carbsRequired: (carbs: Decimal, minutes: Decimal)?
+        var carbsRequired: CarbsRequirement?
         if carbsRequiredResult.carbs >= profile.carbsReqThreshold, carbsRequiredResult.minutes <= 45 {
             // Note: carbs message is added in DetermineBasalGenerator after smbReason to match JS order
             carbsRequired = carbsRequiredResult
@@ -208,7 +214,7 @@ enum DosingEngine {
         overrideFactor: Decimal,
         adjustedSensitivity: Decimal,
         adjustedCarbRatio: Decimal
-    ) -> (carbs: Decimal, minutes: Decimal) {
+    ) -> CarbsRequirement {
         var carbsRequiredGlucose = naiveEventualGlucose
         if naiveEventualGlucose < 40 {
             carbsRequiredGlucose = min(minGuardGlucose, naiveEventualGlucose)
@@ -235,14 +241,15 @@ enum DosingEngine {
         let mealCarbs = mealData.carbs
         let cobForCarbsRequired = max(0, mealData.mealCOB - (Decimal(0.25) * mealCarbs))
 
-        guard adjustedCarbRatio > 0 else { return (carbs: 0, minutes: minutesAboveThreshold) }
+        let noAmount = CarbsRequirement(carbs: 0, minutes: minutesAboveThreshold)
+        guard adjustedCarbRatio > 0 else { return noAmount }
         let carbSensitivityFactor = adjustedSensitivity / adjustedCarbRatio
-        guard carbSensitivityFactor > 0 else { return (carbs: 0, minutes: minutesAboveThreshold) }
+        guard carbSensitivityFactor > 0 else { return noAmount }
 
         var carbsRequired = (glucoseUndershoot - zeroTempEffect) / carbSensitivityFactor - cobForCarbsRequired
         carbsRequired = carbsRequired.jsRounded()
 
-        return (carbs: carbsRequired, minutes: minutesAboveThreshold)
+        return CarbsRequirement(carbs: carbsRequired, minutes: minutesAboveThreshold)
     }
 
     /// Determines if a low glucose suspend is warranted.
@@ -803,6 +810,14 @@ enum DosingEngine {
             // inverted, so a longer required suspension gets a higher rate instead of a lower one.
             // See https://github.com/nightscout/Trio/issues/1359
             smbLowTempRequired = (basal * (30 - durationRequired) / 30).jsRounded(scale: 2)
+            // The fully adjusted basal can be above maxSafeBasal (e.g. sensitivity ratio > 1 with a
+            // Max Basal close to the scheduled basal). Every other temp path goes through
+            // TempBasalFunctions.setTempBasal, which caps and floors; do the same here.
+            let maxSafeBasal = try TempBasalFunctions.getMaxSafeBasalRate(profile: profile)
+            smbLowTempRequired = TempBasalFunctions.roundBasal(
+                profile: profile,
+                basalRate: min(smbLowTempRequired, maxSafeBasal)
+            )
             durationRequired = 30
         }
 

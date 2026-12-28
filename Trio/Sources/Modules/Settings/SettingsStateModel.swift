@@ -1,3 +1,4 @@
+import Combine
 import CoreData
 import Foundation
 import LoopKit
@@ -17,7 +18,11 @@ extension Settings {
         @Injected() private var keychain: Keychain!
 
         @Published var units: GlucoseUnits = .mgdL
-        @Published var dosingMode: DosingMode = .open
+        @Injected() private var apsManager: APSManager!
+        @Published private(set) var effectiveDosingMode: DosingMode = .open
+        @Published var dosingMode: DosingMode = .open {
+            didSet { refreshEffectiveDosingMode() }
+        }
         @Published var debugOptions = false
         @Published var serviceUIType: ServiceUI.Type?
         @Published var setupTidepool = false
@@ -35,6 +40,11 @@ extension Settings {
             subscribeSetting(\.debugOptions, on: $debugOptions) { debugOptions = $0 }
             subscribeSetting(\.dosingMode, on: $dosingMode) { dosingMode = $0 }
             broadcaster.register(SettingsObserver.self, observer: self)
+            refreshEffectiveDosingMode()
+            Timer.publish(every: 5, on: .main, in: .common)
+                .autoconnect()
+                .sink { [weak self] _ in self?.refreshEffectiveDosingMode() }
+                .store(in: &lifetime)
 
             buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown"
 
@@ -57,6 +67,11 @@ extension Settings {
                 kinds.append(.cgm)
             }
             return kinds
+        }
+
+        private func refreshEffectiveDosingMode() {
+            let mode = dosingMode.effectiveForPump(apsManager?.pumpManager)
+            if mode != effectiveDosingMode { effectiveDosingMode = mode }
         }
 
         func reportContext() -> ProblemReport.Context {

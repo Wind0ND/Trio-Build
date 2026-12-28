@@ -120,12 +120,12 @@ extension CGMSettings {
                     units: state.units,
                     type: .boolean,
                     label: String(localized: "Smooth Glucose Value"),
-                    miniHint: String(localized: "Smooth CGM readings using exponential smoothing."),
+                    miniHint: String(localized: "Smooth CGM readings using Adaptive Smoothing."),
                     verboseHint: VStack(alignment: .leading, spacing: 10) {
                         Text("Default: OFF").bold()
 
                         Text(
-                            "This feature smooths your CGM readings to reduce noise and make them easier to read. It is based on a method used in AndroidAPS (AAPS). It uses two approaches: one that reacts quickly to recent changes, and one that looks at longer trends. These are combined to give a balanced result."
+                            "This feature applies Adaptive Smoothing, a Kalman filter ported from AndroidAPS (AAPS), to your CGM readings to reduce noise. It estimates both your glucose level and how fast it is changing, and it learns how noisy your sensor is and adjusts to it, so it follows genuine fast moves while rejecting one-off spikes."
                         )
 
                         Text(
@@ -211,7 +211,7 @@ extension CGMSettings {
                                 "Current CGM Models Supported:"
                             )
                             VStack(alignment: .leading) {
-                                ForEach(DeviceCatalog.cgms.filter(\.isSelectableInPicker)) { cgm in
+                                ForEach(state.availableSources.filter(\.isSelectableInPicker)) { cgm in
                                     Text("• \(cgm.hintLine)")
                                 }
                             }
@@ -232,7 +232,7 @@ extension CGMSettings {
             }) {
                 DevicePickerView(
                     title: String(localized: "Add CGM", comment: "The title of the CGM chooser in settings"),
-                    entries: DeviceCatalog.cgms
+                    entries: state.availableSources
                 ) { entry in
                     pendingCGM = entry
                     showCGMSelection = false

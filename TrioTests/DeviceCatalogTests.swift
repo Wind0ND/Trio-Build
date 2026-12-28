@@ -1,26 +1,179 @@
 import DanaKit
+import CoreData
 import Foundation
+import HiroSibionicsKit
+import LoopKit
 import LoopKitUI
 import MachO
 import MedtrumKit
+import MedtrumLifecycleKit
 import MinimedKit
 import ObjectiveC
 import OmnipodKit
+import TandemKit
 import Testing
 @testable import Trio
 import UIKit
+import XCTest
 
-@Suite("Device Catalog Tests") struct DeviceCatalogTests {
+@Suite("Device Catalog Tests", .serialized) struct DeviceCatalogTests {
+    private final class GS1TestClock {
+        private let lock = NSLock()
+        private var value: Date
+        init(_ date: Date) { value = date }
+        var date: Date {
+            get { lock.lock(); defer { lock.unlock() }; return value }
+            set { lock.lock(); defer { lock.unlock() }; value = newValue }
+        }
+    }
+
+    private final class GS1StatusProbe: CGMManagerStatusObserver {
+        let expired = XCTestExpectation(description: "GS1 observer received expired status")
+        func cgmManager(_: CGMManager, didUpdate status: CGMManagerStatus) {
+            if !status.hasValidSensorSession { expired.fulfill() }
+        }
+    }
+
+    @Test("GS1 expiry notifies observers without a new sensor packet")
+    @MainActor func gs1QuietExpiryNotifiesStatus() async throws {
+        let defaults = UserDefaults.standard
+        let key = SibionicsGS1WearExtension.enabledKey
+        let previous = defaults.object(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: key)
+            let base = Date(timeIntervalSince1970: 1_800_000_000)
+            let clock = GS1TestClock(base)
+            let lifetime = SibionicsGS1WearExtension.lifetime(for: .chinese, enabled: enabled)
+            let start = base.addingTimeInterval(-lifetime + 0.2)
+            let identity = SibionicsIdentity(serial: "SN000000000002", batch: "B000",
+                shortCode: "ABCD1234", probeCode: nil, variant: .chinese)
+            let state = SibionicsState(identity: identity, protocolMode: .chinese, sensitivity: 1.44,
+                sessionStart: start, sessionStartVerified: true)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let manager = SibionicsCGMManager(state: state, transport: GS1TestTransport(),
+                journalDirectory: directory, now: { clock.date })
+            #expect(manager.cgmManagerStatus.hasValidSensorSession)
+            let probe = GS1StatusProbe()
+            manager.addStatusObserver(probe, queue: .main)
+            defer { manager.removeStatusObserver(probe) }
+            clock.date = base.addingTimeInterval(1)
+            let result = await XCTWaiter.fulfillment(of: [probe.expired], timeout: 3)
+            #expect(result == .completed)
+            #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        }
+    }
+
+    @Test("Pulse history marker persists without changing the delivered basal")
+    func pulseHistoryProvenancePersists() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-history-app-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = MedtrumBasalPulseHistory(storageURL: dir.appendingPathComponent("pulse.sqlite"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var intent = try #require(MedtrumShortTempBasal(sessionID: Data([1]), sessionStartedAt: now,
+            commandID: UUID(), rate: 4, minutes: 4, requestedAt: now, automatic: true))
+        intent.pulseBudget = 0.2
+        history.observe(rawState: ["shortTempBasal": try JSONEncoder().encode(intent)])
+        let pulseID = intent.commandID
+        let stack = try await CoreDataStack.createForTests()
+        let context = stack.newTaskContext()
+        try await context.perform {
+            let row = PumpEventStored(context: context)
+            row.id = UUID().uuidString
+            row.timestamp = now
+            row.type = "TempBasal"
+            row.syncIdentifier = "unchanged-native-identity"
+            let basal = TempBasalStored(context: context)
+            basal.pumpEvent = row
+            basal.rate = NSDecimalNumber(value: 4)
+            basal.duration = 4
+            basal.isScheduledBasal = false
+            func event(_ id: UUID) -> LoopKit.NewPumpEvent {
+                let dose = LoopKit.DoseEntry(type: .tempBasal, startDate: now,
+                    endDate: now.addingTimeInterval(240), value: 4, unit: .unitsPerHour,
+                    decisionId: id, automatic: true, isMutable: true)
+                return LoopKit.NewPumpEvent(date: now, dose: dose, raw: Data([1]), title: "Temp Basal")
+            }
+            BasePumpHistoryStorage.annotatePulseHistory(row, from: event(UUID()), history: history)
+            #expect(row.note == nil)
+            basal.isScheduledBasal = true
+            BasePumpHistoryStorage.annotatePulseHistory(row, from: event(pulseID), history: history)
+            #expect(row.note == nil)
+            basal.isScheduledBasal = false
+            BasePumpHistoryStorage.annotatePulseHistory(row, from: event(pulseID), history: history)
+            #expect(row.note == MedtrumBasalPulseHistory.eventMarker)
+            #expect(basal.rate?.doubleValue == 4 && basal.duration == 4)
+            #expect(row.syncIdentifier == "unchanged-native-identity")
+            try context.save()
+            let id = row.objectID
+            context.reset()
+            let stored = try context.existingObject(with: id)
+            let restored = try #require(stored as? PumpEventStored)
+            #expect(restored.note == MedtrumBasalPulseHistory.eventMarker)
+            #expect(restored.tempBasal?.rate?.doubleValue == 4 && restored.tempBasal?.duration == 4)
+        }
+    }
+
+    private final class GS1TestTransport: SibionicsTransporting {
+        var onEvent: (SibionicsTransportEvent) -> Void = { _ in }
+        var sent: [SibionicsSessionAction] = []
+        var connectCount = 0
+        func send(_ action: SibionicsSessionAction) { sent.append(action) }
+        func connect(after _: TimeInterval) { connectCount += 1 }
+        func stop() {}
+    }
+
+    @Test("GS1 extension is opt-in after rated wear")
+    @MainActor func gs1ExtensionDefaultsOff() throws {
+        let key = SibionicsGS1WearExtension.enabledKey
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: key)
+        defaults.removeObject(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock = GS1TestClock(now)
+        let day: TimeInterval = 24 * 60 * 60
+        let start = now.addingTimeInterval(-15 * day)
+        let identity = SibionicsIdentity(serial: "SN000000000001", batch: "B000",
+                                        shortCode: "ABCD1234", probeCode: nil, variant: .chinese)
+        let state = SibionicsState(identity: identity, protocolMode: .chinese,
+                                  sensitivity: 1.44, sessionStart: start, sessionStartVerified: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = GS1TestTransport()
+        let manager = SibionicsCGMManager(state: state, transport: transport,
+                                         journalDirectory: directory, now: { clock.date })
+        #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        let sentBefore = transport.sent
+        defaults.set(true, forKey: key)
+        let cap: TimeInterval = 23 * day + 19 * 3600 + 41 * 60
+        #expect(manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(manager.sensorExpirationDate == start.addingTimeInterval(cap))
+        #expect((manager.cgmLifecycleProgress?.percentComplete ?? 1) < 1)
+        defaults.set(false, forKey: key)
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(manager.sensorExpirationDate == start.addingTimeInterval(14 * day))
+        #expect(manager.cgmLifecycleProgress?.percentComplete == 1)
+        defaults.set(true, forKey: key)
+        clock.date = start.addingTimeInterval(cap)
+        #expect(!manager.cgmManagerStatus.hasValidSensorSession)
+        #expect(transport.sent == sentBefore && transport.connectCount == 1)
+    }
+
     /// Persisted `pluginIdentifier` per CGM manager type; LoopKit only exposes it per instance.
     private static let cgmPluginIdentifiers = [
-        "LibreTransmitterManagerV3": "LibreTransmitterManagerV3",
-        "LibreLoopCGMManager": "LibreLoopCGMManager",
-        "G5CGMManager": "DexG5Transmitter",
-        "G6CGMManager": "DexG6Transmitter",
-        "G7CGMManager": "G7CGMManager",
-        "AccuChekCgmManager": "AccuChek",
-        "EversenseCGMManager": "EversenseKit",
-        "SyaiCGMManager": "SyaiCGMManager"
+        "LibreTransmitter.LibreTransmitterManagerV3": "LibreTransmitterManagerV3",
+        "LibreLoop.LibreLoopCGMManager": "LibreLoopCGMManager",
+        "G6SensorKit.G6CGMManager": "G6SensorKit",
+        "G7SensorKit.G7CGMManager": "G7CGMManager",
+        "AccuChekKit.AccuChekCgmManager": "AccuChek",
+        "EversenseKit.EversenseCGMManager": "EversenseKit",
+        "SyaiKit.SyaiCGMManager": "SyaiCGMManager",
+        "OttaiKit.OttaiCGMManager": "OttaiCGMManager",
+        "Trio.HiroAiDEXCGMManager": "AiDEXCGMManager",
+        "HiroSibionicsKit.SibionicsCGMManager": "SiBionicsCGMManager"
     ]
 
     // MARK: - Integrity
@@ -40,6 +193,7 @@ import UIKit
             "MinimedPumpManager": "Minimed500",
             "MedtrumPumpManager": "Medtrum",
             "DanaKitPumpManager": "Dana",
+            "TandemPumpManager": "TandemPumpManager",
             "MockPumpManager": "MockPumpManager"
         ]
         for entry in DeviceCatalog.pumps {
@@ -83,7 +237,7 @@ import UIKit
         for entry in DeviceCatalog.cgms {
             if entry.managerType != nil {
                 #expect(entry.cgmType == .plugin, "\(entry.name) is manager-backed so it must persist as .plugin")
-                #expect(entry.id == entry.managerType.flatMap { Self.cgmPluginIdentifiers[String(describing: $0)] })
+                #expect(entry.id == entry.managerType.flatMap { Self.cgmPluginIdentifiers[String(reflecting: $0)] })
             } else {
                 #expect(entry.cgmType.rawValue == entry.id, "\(entry.name) id must be its CGMType raw value")
             }
@@ -134,9 +288,9 @@ import UIKit
         #expect(omnipod?.supportedModelsLine == "Classic, DASH, 5")
         #expect(omnipod?.hintLine == "Omnipod (Classic, DASH, 5)")
 
-        let g5 = DeviceCatalog.cgms.first { $0.name == "Dexcom G5" }
-        #expect(g5?.supportedModelsLine == nil, "An empty model list must collapse the row to one line")
-        #expect(g5?.hintLine == "Dexcom G5")
+        let g6 = DeviceCatalog.cgms.first { $0.name == "Dexcom G6 / ONE" }
+        #expect(g6?.supportedModelsLine == nil, "An empty model list must collapse the row to one line")
+        #expect(g6?.hintLine == "Dexcom G6 / ONE")
     }
 
     // MARK: - Guards against the catalog drifting from its consumers
@@ -155,8 +309,7 @@ import UIKit
 
         // Vendored but deliberately not offered in Trio.
         let excludedCGMs: Set<String> = [
-            "DexShareClient", // Dexcom Share: no longer offered
-            "G6SensorKit" // native G6 transport, not wired up in Trio
+            "DexShareClient" // Dexcom Share: no longer offered
         ]
 
         let missingPumps = declared.pumps.subtracting(DeviceCatalog.pumps.map(\.id))
@@ -240,11 +393,13 @@ import UIKit
                 DeviceCatalog.pumps.filter { $0.icon == .none }.map(\.name)
         )
         // Libre 1/2/2+: LibreTransmitterUI ships no asset catalog. Libre 3: LibreLoopUI ships only onboarding
-        // steps. G5: CGMBLEKitUI ships only "g6". xDrip4iOS never had artwork.
+        // steps. xDrip4iOS never had artwork.
+        // AiDEX X deliberately uses the CGM category glyph; no product photo is bundled.
         #expect(gapNames == [
+            "AiDEX X",
+            "SiBionics",
             "FreeStyle Libre 1 / 2 / 2+",
-            "FreeStyle Libre 3 / 3+ (Beta)",
-            "Dexcom G5",
+            "FreeStyle Libre 3 / 3+",
             "xDrip4iOS"
         ])
     }
@@ -274,7 +429,9 @@ import UIKit
             "MiniMed": BasalRateCapability(minimum: 0.05, maximum: 35, step: 0.05),
             // Dana delivers in 0.01 steps; Trio previously offered 0.05.
             "Dana": BasalRateCapability(minimum: 0.01, maximum: 3, step: 0.01),
-            "Medtrum Nano": BasalRateCapability(minimum: 0.05, maximum: 30, step: 0.05)
+            "Medtrum Nano": BasalRateCapability(minimum: 0.05, maximum: 30, step: 0.05),
+            // Mobi declares 0 plus 0.1-15.0; 0 is dropped, so the picker starts at 0.1.
+            "Tandem Mobi": BasalRateCapability(minimum: 0.1, maximum: 15, step: 0.01)
         ]
         for (name, capability) in expected {
             let entry = DeviceCatalog.pumps.first { $0.name == name }
@@ -289,7 +446,9 @@ import UIKit
             "Omnipod": OmniPumpManager.onboardingSupportedBasalRates,
             "MiniMed": MinimedPumpManager.onboardingSupportedBasalRates,
             "Dana": DanaKitPumpManager.onboardingSupportedBasalRates,
-            "Medtrum Nano": MedtrumPumpManager.onboardingSupportedBasalRates
+            "Medtrum Nano": MedtrumPumpManager.onboardingSupportedBasalRates,
+            // Tandem's grid declares 0 alongside 0.1-15.0; the picker drops it, so check what it keeps.
+            "Tandem Mobi": TandemPumpManager.onboardingSupportedBasalRates.filter { $0 > 0 }
         ]
         for (name, grid) in grids {
             #expect(BasalRateCapability.isUniform(grid), "\(name) onboarding grid is not evenly spaced")
@@ -309,7 +468,14 @@ import UIKit
 
     @Test("Only tubed pumps report a rewind") func testRewindReporting() {
         // rewindResetsAutosens is only meaningful for pumps with a reservoir to rewind.
-        let expected = ["Omnipod": false, "MiniMed": true, "Dana": true, "Medtrum Nano": false]
+        // Mobi is tubed: TandemKit reports a cartridge change as a `.rewind` pump event.
+        let expected = [
+            "Omnipod": false,
+            "MiniMed": true,
+            "Dana": true,
+            "Medtrum Nano": false,
+            "Tandem Mobi": true
+        ]
         for (name, reports) in expected {
             let entry = DeviceCatalog.pumps.first { $0.name == name }
             #expect(entry?.reportsRewindEvents == reports, "\(name) rewind behaviour changed")

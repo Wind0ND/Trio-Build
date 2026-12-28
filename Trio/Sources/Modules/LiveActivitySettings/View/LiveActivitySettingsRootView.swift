@@ -1,4 +1,5 @@
 import ActivityKit
+import PrivacyAppKit
 import SwiftUI
 import Swinject
 
@@ -15,6 +16,8 @@ extension LiveActivitySettings {
         @State var hintLabel: String?
         @State private var decimalPlaceholder: Decimal = 0.0
         @State private var booleanPlaceholder: Bool = false
+        @State private var isRebuildingActivity = false
+        @State private var rebuildMessage: String?
 
         @State private var systemLiveActivitySetting: Bool = {
             if #available(iOS 16.2, *) {
@@ -29,6 +32,11 @@ extension LiveActivitySettings {
 
         var body: some View {
             List {
+                Section {
+                    NavigationLink(destination: PrivacySettingsView()) {
+                        Label(String(localized: "Privacy Protection"), systemImage: "eye.slash")
+                    }
+                }.listRowBackground(Color.chart)
                 if !systemLiveActivitySetting {
                     Section(
                         header: Text("Display Live Data From Trio"),
@@ -246,6 +254,44 @@ extension LiveActivitySettings {
                                 }.padding(.top)
                             }.padding(.bottom)
                         }.listRowBackground(Color.chart)
+
+                        Section {
+                            Button {
+                                guard !isRebuildingActivity else { return }
+                                isRebuildingActivity = true
+                                rebuildMessage = nil
+                                Task { @MainActor in
+                                    defer { isRebuildingActivity = false }
+                                    do {
+                                        guard let manager = resolver.resolve(LiveActivityManager.self) else {
+                                            rebuildMessage = String(localized: "Live Activity manager unavailable.")
+                                            return
+                                        }
+                                        try await manager.rebuildActivityNow()
+                                        rebuildMessage = String(localized: "灵动岛已重新建立")
+                                    } catch {
+                                        rebuildMessage = error.localizedDescription
+                                    }
+                                }
+                            } label: {
+                                HStack {
+                                    Label(String(localized: "立即重建灵动岛"), systemImage: "arrow.clockwise.circle")
+                                    Spacer()
+                                    if isRebuildingActivity {
+                                        ProgressView()
+                                    }
+                                }
+                            }
+                            .disabled(isRebuildingActivity)
+                            if let rebuildMessage {
+                                Text(rebuildMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } footer: {
+                            Text("如果灵动岛或锁屏卡片被系统隐藏，点此立即强制结束并重新启动。")
+                        }
+                        .listRowBackground(Color.chart)
                     }
                 }
             }

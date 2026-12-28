@@ -58,16 +58,22 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
         clearLegacyCarbsRequiredNotification()
         clearLegacyLoopNotifications()
         subscribeGlucoseUpdates()
+        Task { @MainActor [weak self] in
+            HiroAlertHistoryNavigation.earlyResponses.attach { [weak self] response in
+                guard let self else { return }
+                self.userNotificationCenter(.current(), didReceive: response, withCompletionHandler: {})
+            }
+        }
     }
 
     private func configureNotificationCategories() {
         notificationCenter.getNotificationCategories { [weak self] existingCategories in
             guard let self else { return }
 
-            let glucoseCategory = NotificationCategoryFactory.createGlucoseCategory()
-
             var categories = existingCategories
-            categories.update(with: glucoseCategory)
+            categories.update(with: NotificationCategoryFactory.makeCategory(.trioAlert))
+            categories.update(with: NotificationCategoryFactory.makeCategory(.quickSnoozeOnly))
+            categories.update(with: NotificationCategoryFactory.makeCategory(.currentLow))
             // UNUserNotificationCenter methods should be called on main thread
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -146,7 +152,12 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: GlucoseStored.self,
             onContext: context,
-            predicate: NSPredicate.predicateFor20MinAgo,
+            predicate: glucoseStorage.activeReadings(
+                matching: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    .predicateFor20MinAgo,
+                    .validDisplayGlucose
+                ])
+            ),
             key: "date",
             ascending: false,
             fetchLimit: 3
@@ -216,11 +227,12 @@ extension BaseUserNotificationsManager: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         let userInfo = notification.request.content.userInfo
+        HiroAlertJournal.shared.observedNotification(notification)
         if userInfo[AlertUserInfoKey.managerIdentifier.rawValue] is String {
             completionHandler([.badge, .sound, .list])
             return
         }
-        completionHandler([.banner, .badge, .sound, .list])
+        completionHandler(HiroAlarmControls.shared.foregroundBanners ? [.banner, .badge, .sound, .list] : [.badge, .sound, .list])
     }
 
     /// UNUserNotificationCenterDelegate method called when user interacts with a notification.
@@ -230,19 +242,19 @@ extension BaseUserNotificationsManager: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        defer { completionHandler() }
-
-        let userInfo = response.notification.request.content.userInfo
-        if userInfo[AlertUserInfoKey.managerIdentifier.rawValue] is String {
-            trioAlertManager.handleNotificationResponse(response)
-            return
-        }
-
-        // Handle quick snooze actions (from notification action buttons).
-        if let quickAction = NotificationResponseAction(rawValue: response.actionIdentifier) {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.applySnooze(for: quickAction.duration)
+        Task { @MainActor [weak self] in
+            defer { completionHandler() }
+            guard let self else { return }
+            HiroAlertJournal.shared.observedNotification(response.notification)
+            let userInfo = response.notification.request.content.userInfo
+            if HiroAlertHistoryNavigation.shouldOpenHistory(actionIdentifier: response.actionIdentifier,
+                requestIdentifier: response.notification.request.identifier, userInfo: userInfo) {
+                await HiroAlertBannerAction.open(occurrence: (userInfo[AlertUserInfoKey.occurrence.rawValue] as? String).flatMap(UUID.init(uuidString:)))
+            }
+            if userInfo[AlertUserInfoKey.managerIdentifier.rawValue] is String {
+                trioAlertManager.handleNotificationResponse(response)
+            } else if let quickAction = NotificationResponseAction(rawValue: response.actionIdentifier) {
+                await applySnooze(for: quickAction.duration)
             }
         }
     }

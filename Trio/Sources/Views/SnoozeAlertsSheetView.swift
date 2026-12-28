@@ -9,6 +9,7 @@ struct SnoozeAlertsSheetView: View {
     @Binding var isPresented: Bool
 
     @State private var snoozeUntilDate: Date = .distantPast
+    @State private var quietUntilDate: Date? = HiroQuietMode.shared.untilDate()
 
     @Environment(\.colorScheme) var colorScheme
     @Environment(AppState.self) var appState
@@ -16,6 +17,29 @@ struct SnoozeAlertsSheetView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let quietUntil = quietUntilDate, quietUntil > Date() {
+                    Section {
+                        HStack {
+                            Image(systemName: "moon.circle.fill").foregroundStyle(.indigo)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Emergency Quiet Mode")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.indigo)
+                                Text(String(
+                                    format: String(localized: "Silencing all alerts until %@"),
+                                    quietUntil.formatted(.timeOfDay)
+                                ))
+                                .font(.headline)
+                            }
+                            Spacer()
+                            Button("End", role: .destructive) {
+                                endQuietMode()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .listRowBackground(Color.chart)
+                    }
+                }
                 if snoozeUntilDate > Date() {
                     Section {
                         HStack {
@@ -40,7 +64,7 @@ struct SnoozeAlertsSheetView: View {
                 Section(footer: Text(
                     "Pick a duration to mute every Trio alarm. Critical alerts (e.g. occlusion, urgent low) still pierce the snooze."
                 )) {
-                    ForEach(NotificationResponseAction.allCases, id: \.self) { action in
+                    ForEach(NotificationResponseAction.allCases.filter { $0 != .configuredStop }, id: \.self) { action in
                         Button {
                             applySnooze(action.duration)
                         } label: {
@@ -54,6 +78,25 @@ struct SnoozeAlertsSheetView: View {
                         }
                     }
                 }.listRowBackground(Color.chart)
+
+                Section {
+                    NavigationLink {
+                        HiroQuietModeView(resolver: resolver)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "moon.circle.fill")
+                                .foregroundStyle(.indigo)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Emergency Quiet Mode")
+                                    .foregroundStyle(.primary)
+                                Text("Silence critical & all alerts for exams or meetings")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .listRowBackground(Color.chart)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(appState.trioBackgroundColor(for: colorScheme))
@@ -67,6 +110,10 @@ struct SnoozeAlertsSheetView: View {
             .onAppear {
                 snoozeUntilDate = UserDefaults.standard
                     .object(forKey: "UserNotificationsManager.snoozeUntilDate") as? Date ?? .distantPast
+                quietUntilDate = HiroQuietMode.shared.untilDate()
+            }
+            .onReceive(Foundation.NotificationCenter.default.publisher(for: HiroQuietMode.changedNotification)) { _ in
+                quietUntilDate = HiroQuietMode.shared.untilDate()
             }
         }
     }
@@ -94,6 +141,14 @@ struct SnoozeAlertsSheetView: View {
         Task { @MainActor in
             await trioAlertManager?.applySnooze(for: 0)
             snoozeUntilDate = Date().addingTimeInterval(0)
+        }
+    }
+
+    private func endQuietMode() {
+        let trioAlertManager = resolver.resolve(TrioAlertManager.self)
+        Task { @MainActor in
+            await trioAlertManager?.applyQuietMode(for: 0)
+            quietUntilDate = nil
         }
     }
 }

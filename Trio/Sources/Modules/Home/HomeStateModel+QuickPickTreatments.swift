@@ -108,13 +108,15 @@ extension Home.StateModel {
     private func loadQuickPickBolusSuggestions() async -> [Decimal] {
         // Don't suggest an amount the user's current Max Bolus setting won't let them deliver in full.
         let maxBolusUnits = pumpInitialSettings.maxBolusUnits
+        let source = glucoseStorage.mockPumpConnected == true ? NSPredicate(format: "pumpEvent.isSimulated == YES") :
+            NSPredicate(format: "pumpEvent.isSimulated == NO OR pumpEvent.isSimulated == nil")
         return await fetchQuickPickSuggestions(
             ofType: BolusStored.self,
             predicate: { cutoff in
-                NSPredicate(
+                NSCompoundPredicate(andPredicateWithSubpredicates: [source, NSPredicate(
                     format: "isSMB == false AND isExternal == false AND pumpEvent.timestamp >= %@",
                     cutoff as NSDate
-                )
+                )])
             },
             sortKey: "pumpEvent.timestamp",
             // Floor to one decimal place (e.g. 1.15 -> 1.1) rather than rounding to the nearest, so
@@ -197,22 +199,18 @@ extension Home.StateModel {
         }
     }
 
-    /// Enacts a Quick-Pick Treatment. Carbs are stored and the bolus is authenticated/enacted
-    /// concurrently, since neither depends on the other's outcome, so a carb-only or bolus-only pick
-    /// works the same as selecting both. Each half reports its own success/failure so the caller can
-    /// tell the user about a partial failure instead of silently losing one half of a combined pick.
+    /// A combined pick may proceed only after the selected meal has committed.
     func enactQuickPickTreatment(bolusAmount: Decimal?, carbAmount: Decimal?) async -> Home.QuickPickTreatmentOutcome {
-        async let carbsResult = storeQuickPickCarbs(carbAmount)
-        async let bolusOutcome = enactQuickPickBolus(bolusAmount)
         var outcome = Home.QuickPickTreatmentOutcome()
-        let (carbsResultValue, bolusOutcomeValue) = await (carbsResult, bolusOutcome)
-        outcome.carbsResult = carbsResultValue
-        outcome.bolusResult = bolusOutcomeValue.result
-        outcome.bolusFailureMessage = bolusOutcomeValue.failureMessage
+        outcome.carbsResult = await storeQuickPickCarbs(carbAmount)
+        if outcome.carbsResult == .failed {
+            if bolusAmount != nil { outcome.bolusResult = .failed }
+            return outcome
+        }
+        let bolus = await enactQuickPickBolus(bolusAmount)
+        outcome.bolusResult = bolus.result
+        outcome.bolusFailureMessage = bolus.failureMessage
 
-        // A successful bolus already triggers its own determine-basal sync; sync here whenever carbs
-        // were saved and the bolus (if any) wasn't successfully enacted, matching
-        // Treatments.StateModel.saveMeal().
         if outcome.carbsResult == .succeeded, outcome.bolusResult != .succeeded {
             do {
                 try await apsManager.determineBasalSync()

@@ -1,11 +1,11 @@
 // The *UI modules are imported for the CGMManagerUI/PumpManagerUI conformances they declare; without them the
 // manager types in this file are not usable as picker entries.
 import AccuChekKit
-import CGMBLEKit
-import CGMBLEKitUI
 import DanaKit
 import EversenseKit
 import Foundation
+import G6SensorKit
+import G6SensorKitUI
 import G7SensorKit
 import G7SensorKitUI
 import LibreLoop
@@ -22,8 +22,13 @@ import MockKit
 import MockKitUI
 import ObjectiveC
 import OmnipodKit
+import OttaiKit
+import OttaiKitUI
+import HiroSibionicsKit
+import HiroSibionicsKitUI
 import SyaiKit
 import SyaiKitUI
+import TandemKit
 import UIKit
 
 /// Single source of truth for every CGM and pump Trio can pair with.
@@ -44,10 +49,14 @@ enum DeviceManufacturer: CaseIterable {
     case insulet
     case medtronic
     case medtrum
+    case microtech
+    case sibionics
     case roche
     case senseonics
     case sooil
+    case ottai
     case syai
+    case tandem
     case otherSources
     case simulator
 
@@ -59,10 +68,14 @@ enum DeviceManufacturer: CaseIterable {
         case .insulet: return "Insulet"
         case .medtronic: return "Medtronic"
         case .medtrum: return "Medtrum"
+        case .microtech: return "MicroTech"
+        case .sibionics: return "SiBionics"
         case .roche: return "Roche"
         case .senseonics: return "Senseonics"
         case .sooil: return "SOOIL"
+        case .ottai: return "Ottai"
         case .syai: return "Syai"
+        case .tandem: return "Tandem"
         case .otherSources: return String(localized: "Other Sources", comment: "Device picker section for data relays")
         case .simulator: return String(localized: "Simulator", comment: "Device picker section for simulated devices")
         }
@@ -206,6 +219,11 @@ extension DeviceCatalogEntry {
 
 // MARK: - CGM entries
 
+/// Builds a manager's onboarding controller. Carried as data on the catalogue entry so the
+/// dispatch in `CGMSetupView` never has to ask "which class is this" at runtime.
+typealias CGMManagerOnboardingFactory =
+    (DisplayGlucosePreference, LoopUIColorPalette, Bool) -> SetupUIResult<CGMManagerViewController, CGMManagerUI>
+
 struct CGMCatalogEntry: DeviceCatalogEntry {
     /// Trio drives CGMs two ways: LoopKit manager types, and its own non-LoopKit glucose sources.
     enum Source: Hashable {
@@ -214,12 +232,16 @@ struct CGMCatalogEntry: DeviceCatalogEntry {
         /// Backed by a statically linked `CGMManagerUI`; persisted as `CGMType.plugin`.
         /// `id` is the manager's `pluginIdentifier`, which LoopKit only exposes per instance.
         case managed(CGMManagerUI.Type, id: String)
+        /// Same as `managed`, plus a ready-made onboarding builder for managers whose setup
+        /// screen must not be reached through the `CGMManagerUI` protocol witness (a subclass
+        /// then cannot tell itself apart from its parent inside `setupViewController`).
+        case managedFactory(makeVC: CGMManagerOnboardingFactory, managerType: CGMManagerUI.Type, id: String)
 
         /// The value persisted to `TrioSettings.cgm`.
         var cgmType: CGMType {
             switch self {
             case let .native(type): return type
-            case .managed: return .plugin
+            case .managed, .managedFactory: return .plugin
             }
         }
 
@@ -228,12 +250,21 @@ struct CGMCatalogEntry: DeviceCatalogEntry {
             switch self {
             case let .native(type): return type.rawValue
             case let .managed(_, id): return id
+            case let .managedFactory(_, _, id): return id
             }
         }
 
         var managerType: CGMManagerUI.Type? {
-            guard case let .managed(manager, _) = self else { return nil }
-            return manager
+            switch self {
+            case let .managed(manager, _): return manager
+            case let .managedFactory(_, manager, _): return manager
+            case .native: return nil
+            }
+        }
+
+        var onboardingFactory: CGMManagerOnboardingFactory? {
+            guard case let .managedFactory(makeVC, _, _) = self else { return nil }
+            return makeVC
         }
 
         static func == (lhs: Source, rhs: Source) -> Bool { lhs.id == rhs.id }
@@ -249,6 +280,7 @@ struct CGMCatalogEntry: DeviceCatalogEntry {
     var id: String { source.id }
     var cgmType: CGMType { source.cgmType }
     var managerType: CGMManagerUI.Type? { source.managerType }
+    var onboardingFactory: CGMManagerOnboardingFactory? { source.onboardingFactory }
 
     /// Localized names must be computed, not stored: a `String(localized:)` baked into a `static let` resolves
     /// once per process and would not follow an in-session language change.
@@ -357,23 +389,19 @@ extension DeviceCatalog {
             manufacturer: .abbott,
             name: "FreeStyle Libre 1 / 2 / 2+"
         ),
-        // "(Beta)" stays in the bold first line: it is a maturity warning about a driver feeding dosing
-        // decisions, so it must not be demoted to the secondary line.
         CGMCatalogEntry(
             .managed(LibreLoopCGMManager.self, id: "LibreLoopCGMManager"),
             manufacturer: .abbott,
-            name: "FreeStyle Libre 3 / 3+ (Beta)"
+            name: "FreeStyle Libre 3 / 3+"
         ),
 
         // Dexcom rebrands rather than versioning, so the "/" names carry the variants and a sub-line would
         // just repeat them.
-        // No G5 icon: CGMBLEKitUI ships only "g6", and reusing it would picture the wrong hardware.
-        CGMCatalogEntry(.managed(G5CGMManager.self, id: "DexG5Transmitter"), manufacturer: .dexcom, name: "Dexcom G5"),
         CGMCatalogEntry(
-            .managed(G6CGMManager.self, id: "DexG6Transmitter"),
+            .managed(G6SensorKit.G6CGMManager.self, id: "G6SensorKit"),
             manufacturer: .dexcom,
             name: "Dexcom G6 / ONE",
-            icon: .uiBundle(identifier: "com.loopkit.CGMBLEKitUI", asset: "g6")
+            icon: .uiBundle(identifier: "org.nightscout.G6SensorKitUI", asset: "G6Transmitter")
         ),
         CGMCatalogEntry(
             .managed(G7CGMManager.self, id: "G7CGMManager"),
@@ -398,10 +426,38 @@ extension DeviceCatalog {
         ),
 
         CGMCatalogEntry(
-            .managed(SyaiCGMManager.self, id: "SyaiCGMManager"),
+            .managed(SyaiKit.SyaiCGMManager.self, id: "SyaiCGMManager"),
             manufacturer: .syai,
             name: "Syai Ultra",
             icon: .uiBundle(identifier: "org.loopkit.SyaiKitUI", asset: "sensor")
+        ),
+
+        CGMCatalogEntry(
+            .managedFactory(
+                makeVC: OttaiKitUI.makeOttaiOnboardingController(
+                    displayGlucosePreference:colorPalette:allowDebugFeatures:
+                ),
+                managerType: OttaiKit.OttaiCGMManager.self,
+                id: "OttaiCGMManager"
+            ),
+            manufacturer: .ottai,
+            name: "Ottai",
+            supportedModels: ["M8"],
+            icon: .uiBundle(identifier: "org.loopkit.OttaiKitUI", asset: "ottaiSensor")
+        ),
+
+        CGMCatalogEntry(
+            .managed(HiroAiDEXCGMManager.self, id: "AiDEXCGMManager"),
+            manufacturer: .microtech,
+            name: "AiDEX X",
+            supportedModels: ["GX-01S"]
+        ),
+
+        CGMCatalogEntry(
+            .managed(SibionicsCGMManager.self, id: "SiBionicsCGMManager"),
+            manufacturer: .sibionics,
+            name: "SiBionics",
+            supportedModels: ["GS1", "SiBionics2"]
         ),
 
         CGMCatalogEntry(.native(.nightscout), manufacturer: .otherSources, icon: .trio(asset: "owl")),
@@ -454,6 +510,17 @@ extension DeviceCatalog {
             supportedModels: ["DanaRS", "Dana-i"],
             icon: .managerBundle(asset: "danars"),
             basalCapability: BasalRateCapability(supportedRates: DanaKitPumpManager.onboardingSupportedBasalRates),
+            reportsRewindEvents: true
+        ),
+        // Mobi is the only model, so it goes in the name rather than a sub-line, which would otherwise render
+        // as "Tandem (Mobi)" in the pump help sheet.
+        PumpCatalogEntry(
+            TandemPumpManager.self,
+            id: "TandemPumpManager",
+            manufacturer: .tandem,
+            name: "Tandem Mobi",
+            icon: .managerBundle(asset: "tandem_mobi"),
+            basalCapability: BasalRateCapability(supportedRates: TandemPumpManager.onboardingSupportedBasalRates),
             reportsRewindEvents: true
         ),
         PumpCatalogEntry(
@@ -509,6 +576,17 @@ extension DeviceCatalog {
 
     static func cgmEntry(id: String) -> CGMCatalogEntry? {
         cgms.first { $0.id == id }
+    }
+
+    /// CGM identifiers of retired managers, and the manager that took their place.
+    ///
+    /// G6SensorKit replaces CGMBLEKit's G6 manager. It reads CGMBLEKit's saved state and, like CGMBLEKit,
+    /// starts in passive mode. CGMBLEKit's G5 manager has no successor: the G5 is discontinued.
+    static let replacedCGMIdentifiers = ["DexG6Transmitter": "G6SensorKit"]
+
+    /// Resolves a CGM identifier read back from persisted settings, including ones of retired managers.
+    static func cgmIdentifier(forPersistedIdentifier identifier: String) -> String {
+        replacedCGMIdentifiers[identifier] ?? identifier
     }
 
     static func pumpEntry(id: String) -> PumpCatalogEntry? {

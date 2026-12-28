@@ -1,19 +1,33 @@
-name: zzz [DO NOT RUN] Automated unit tests
+name: Trio build and unit tests
 
 # Called from upstream_automation.yml; see that file for why there is a single dispatcher.
 # Triggers, the paths-ignore filter and concurrency are handled by the caller.
 on:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        default: standard
+        options: [standard, release]
+      scope:
+        type: choice
+        default: all
+        options: [all, app, cgm, hiro, watch]
 
 jobs:
   algorithm-package:
     name: Algorithm Package (swift test)
-    runs-on: xcode-27
-    if: github.repository_owner == 'nightscout'
+    runs-on: ${{ inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro' && inputs.scope != 'watch'
 
     steps:
       - name: Select Xcode version
-        run: sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+        if: inputs.runner != 'release'
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Select release Xcode version
+        if: inputs.runner == 'release'
+        run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
 
       - name: Checkout code
         uses: actions/checkout@v5
@@ -33,7 +47,12 @@ jobs:
         run: swift --version
 
       - name: Run algorithm tests
-        run: time swift test --package-path AlgorithmPackage
+        run: |
+          swift test --package-path MedtrumLifecycleKit
+          time swift test --package-path AlgorithmPackage
+
+      - name: Run glucose smoothing tests
+        run: time swift test --package-path GlucoseSmoothing
 
       - name: Save cache
         # PRs read the dev cache but never write it — avoids churning the
@@ -66,11 +85,11 @@ jobs:
 
   test:
     name: Run Unit Tests
-    runs-on: xcode-27
-    if: github.repository_owner == 'nightscout'
+    runs-on: ${{ (inputs.scope == 'cgm' || inputs.scope == 'hiro') && 'macos-15-intel' || inputs.runner == 'release' && 'macos-26' || 'macos-15' }}
+    if: (github.repository_owner == 'nightscout' || github.event_name == 'workflow_dispatch') && inputs.scope != 'watch'
 
     env:
-      DESTINATION: "platform=iOS Simulator,name=iPhone 17,OS=27.0"
+      DESTINATION: ${{ inputs.runner == 'release' && 'platform=iOS Simulator,name=iPhone 17,OS=latest' || 'platform=iOS Simulator,name=iPhone 17,OS=26.2' }}
       # Default DerivedData location — deliberately OUTSIDE the repo working
       # tree. The Swiftformat build phase formats "${SRCROOT}", so anything
       # placed inside the checkout (as an earlier revision did with
@@ -82,13 +101,44 @@ jobs:
 
     steps:
       - name: Select Xcode version
-        run: sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+        if: inputs.runner != 'release' || inputs.scope == 'cgm' || inputs.scope == 'hiro'
+      - name: Select release Xcode version
+        if: inputs.runner == 'release' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
+        run: sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
 
       - name: Checkout code
         uses: actions/checkout@v5
         with:
           fetch-depth: 1
           submodules: recursive
+
+      - name: Apply Simplified Chinese dependency localization
+        run: python3 scripts/apply_zh_hans.py
+
+      - name: Validate public TestFlight copy
+        run: |
+          ruby -c fastlane/Fastfile
+          python3 scripts/check_beta_metadata.py
+          python3 scripts/check_extension_boundaries.py
+
+      - name: Test standalone device and background packages
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
+        run: |
+          set -e
+          for package in HiroCore AiDEXKit BackgroundKeepAliveKit CGMSetupKit PrivacyKit HiroSibionicsKit/SibionicsCore; do
+            swift test --package-path "$package" --scratch-path "$RUNNER_TEMP/trio-package-tests/$(basename "$package")"
+          done
+          python3 HiroExtensionsTests/run.py
+          python3 OttaiActivationTests/run.py
+
+      - name: Build privacy iOS targets
+        if: github.event_name == 'workflow_dispatch' && inputs.scope != 'app' && inputs.scope != 'cgm' && inputs.scope != 'hiro'
+        run: |
+          swift build --package-path PrivacyKit \
+            --scratch-path "$RUNNER_TEMP/privacy-ios-build" \
+            --triple arm64-apple-ios17.0-simulator \
+            --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
 
       # Fingerprint dependency state (independent of app source) for the cache
       # key, so the restore hits on nearly every PR — app code churns, pins
@@ -106,10 +156,11 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-xcode27.0-dd-${{ hashFiles('**/Package.resolved', '.submodule-status') }}-${{ github.sha }}
+          key: ${{ runner.os }}-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-xcode27.0-dd-${{ hashFiles('**/Package.resolved', '.submodule-status') }}-
-            ${{ runner.os }}-xcode27.0-dd-
+            ${{ runner.os }}-loop-recovery-${{ inputs.runner || 'standard' }}-
+            ${{ runner.os }}-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-
+            ${{ runner.os }}-dd-
 
       # SwiftFormat is built from source by the Xcode build phase via
       # `swift run --package-path BuildTools`. Cache its build dir so that
@@ -118,24 +169,12 @@ jobs:
         uses: actions/cache@v5
         with:
           path: BuildTools/.build
-          key: ${{ runner.os }}-xcode27.0-buildtools-${{ hashFiles('BuildTools/Package.swift', 'BuildTools/Package.resolved') }}
+          key: ${{ runner.os }}-buildtools-${{ inputs.runner || 'standard' }}-${{ hashFiles('BuildTools/Package.swift', 'BuildTools/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-xcode27.0-buildtools-
+            ${{ runner.os }}-buildtools-${{ inputs.runner || 'standard' }}-
 
       - name: List available simulators
         run: xcrun simctl list devices available
-
-      # The first boot of the simulator on a fresh runner takes several
-      # minutes, so it boots here and finishes while the app builds.
-      - name: Boot simulator
-        run: |
-          UDID=$(xcrun simctl list -j devices available | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
-          print(next(d["udid"] for d in devices if d["name"] == "iPhone 17"))
-          ')
-          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
 
       # Explicit resolve so the build can run with automatic resolution off.
       # No-op when DerivedData restored warm; pinned versions only, no network
@@ -156,6 +195,12 @@ jobs:
         run: |
           set -o pipefail
           _start=$(date +%s)
+          if [[ "${{ inputs.scope }}" == cgm || "${{ inputs.scope }}" == hiro ]]; then
+            membership=()
+            if [[ "${{ inputs.scope }}" == hiro ]]; then membership+=(--include-alerts); fi
+            python3 scripts/prepare_cgm_tests.py "${membership[@]}"
+            cp Trio.xcodeproj/project.pbxproj "$RUNNER_TEMP/cgm-tested-project.pbxproj"
+          fi
           xcodebuild build-for-testing \
             -workspace Trio.xcworkspace \
             -scheme "Trio Tests" \
@@ -201,6 +246,7 @@ jobs:
         with:
           name: xcodebuild-build-log
           path: xcodebuild-build.log
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Check for uncommitted changes
@@ -223,41 +269,25 @@ jobs:
           fi
         shell: bash
 
-      # Keep the cache small so it doesn't thrash the 10 GB per-repo limit.
-      # Do NOT touch CompilationCache.noindex — that's the cross-commit cache.
-      - name: Trim DerivedData before caching
-        if: always()
-        run: |
-          DD="$HOME/Library/Developer/Xcode/DerivedData"
-          find "$DD" -type d -name 'Logs' -prune -exec rm -rf {} + 2>/dev/null || true
-          find "$DD" -name '*.xcactivitylog' -delete 2>/dev/null || true
-          find "$DD" -type d -name 'Index.noindex' -prune -exec rm -rf {} + 2>/dev/null || true
-
-      - name: Save DerivedData
-        # dev pushes only: refreshes the shared 5.4 GB baseline (and lets the
-        # compilation cache accumulate). PRs restore it warm but never re-upload
-        # it, so a PR run pays no save cost and PRs don't evict each other.
-        if: always() && github.event_name == 'push' && steps.dd-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-xcode27.0-dd-${{ hashFiles('**/Package.resolved', '.submodule-status') }}-${{ github.sha }}
-
-      - name: Wait for simulator boot
-        run: |
-          _start=$(date +%s)
-          xcrun simctl bootstatus "$SIM_UDID" -b
-          echo "Wait for simulator|$(( $(date +%s) - _start ))" >> "$GITHUB_WORKSPACE/.timings"
-
       - name: Run tests
         id: run_tests
         run: |
           set -o pipefail
           _start=$(date +%s)
-          xcodebuild test-without-building \
+          selection=()
+          if [[ "${{ inputs.scope }}" == cgm || "${{ inputs.scope }}" == hiro ]]; then
+            selection=(-only-testing:TrioTests/DeviceCatalogTests -only-testing:TrioTests/AiDEXCGMIntegrationTests -only-testing:TrioTests/OttaiReconnectGridRecoveryTests)
+            if [[ "${{ inputs.scope }}" == hiro ]]; then
+              selection+=(-only-testing:TrioTests/GlucoseAlertCoordinatorTests -only-testing:TrioTests/CGMOwnershipSuppressionScopeTests -only-testing:TrioTests/TrioAlertCategoryTests -only-testing:TrioTests/BasalOnlyDosingModeTests)
+              selection+=(-only-testing:TrioTests/LogExportTests -only-testing:TrioTests/HiroMealReminderSchedulingTests -only-testing:TrioTests/HiroMealReminderPrivacyTests)
+              selection+=(-only-testing:TrioTests/HiroDeliveryConfirmationTests -only-testing:TrioTests/HiroTelemetryRecoveryTests -only-testing:TrioTests/TelemetrySendGateTests -only-testing:TrioTests/HiroRapidGlucoseTests -only-testing:TrioTests/HiroAlarmControlsTests -only-testing:TrioTests/NotLoopingMonitorTests)
+            fi
+          fi
+          xcodebuild test-without-building "${selection[@]}" \
             -workspace Trio.xcworkspace \
             -scheme "Trio Tests" \
             -destination "$DESTINATION" \
+            -resultBundlePath "$RUNNER_TEMP/trio-tests.xcresult" \
             -parallel-testing-enabled NO \
             2>&1 | tee xcodebuild.log || _rc=$?
           echo "Run tests|$(( $(date +%s) - _start ))" >> "$GITHUB_WORKSPACE/.timings"
@@ -306,7 +336,73 @@ jobs:
         with:
           name: xcodebuild-test-log
           path: xcodebuild.log
+          retention-days: 1
           if-no-files-found: ignore
+
+      - name: Capture actual test and source evidence
+        if: always()
+        run: |
+          git diff --binary > ci-source.patch
+          if [[ "${{ inputs.scope }}" == cgm || "${{ inputs.scope }}" == hiro ]]; then
+            cmp "$RUNNER_TEMP/cgm-tested-project.pbxproj" Trio.xcodeproj/project.pbxproj
+            cp "$RUNNER_TEMP/cgm-tested-project.pbxproj" ci-cgm-test-project.pbxproj
+          fi
+          if [ -d "$RUNNER_TEMP/trio-tests.xcresult" ]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/trio-tests.xcresult" > ci-test-summary.json
+          fi
+
+      - name: Require executed focused App tests
+        if: inputs.scope == 'cgm' || inputs.scope == 'hiro'
+        run: |
+          python3 - <<'PY'
+          import json
+          summary = json.load(open('ci-test-summary.json'))
+          assert summary.get('failedTests', 0) == 0, summary
+          assert summary.get('passedTests', 0) > 0, 'No selected App tests executed'
+          print('Focused App executed tests:', summary['passedTests'])
+          PY
+
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hiro-app-verification
+          path: |
+            ci-source.patch
+            ci-cgm-test-project.pbxproj
+            ci-test-summary.json
+            xcodebuild-build.log
+            xcodebuild.log
+          retention-days: 1
+          if-no-files-found: ignore
+
+      # Keep the cache small so it doesn't thrash the 10 GB per-repo limit.
+      # Do NOT touch CompilationCache.noindex — that's the cross-commit cache.
+      # Save after tests & verification upload so test feedback is immediate.
+      - name: Trim DerivedData before caching
+        if: always()
+        run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          find "$DD" -type d -name 'Logs' -prune -exec rm -rf {} + 2>/dev/null || true
+          find "$DD" -name '*.xcactivitylog' -delete 2>/dev/null || true
+          find "$DD" -type d -name 'Index.noindex' -prune -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Save DerivedData
+        # dev pushes only: refreshes the shared 5.4 GB baseline (and lets the
+        # compilation cache accumulate). PRs restore it warm but never re-upload
+        # it, so a PR run pays no save cost and PRs don't evict each other.
+        if: always() && github.event_name == 'push' && steps.dd-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-dd-${{ hashFiles('**/Package.resolved', '.submodule-status', 'Trio/Sources/Localizations/Dependencies/zh-Hans.json', 'scripts/apply_zh_hans.py') }}-${{ github.sha }}
+
+      - name: Save manual regression build products
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-loop-recovery-${{ inputs.runner || 'standard' }}-${{ github.sha }}
 
       # Per-phase wall-clock + cache signals, written to the run SUMMARY panel
       # (not the step log). On a failed build only the phases that ran appear.
@@ -333,5 +429,42 @@ jobs:
             dd_size=$(du -sh "$DD" 2>/dev/null | cut -f1 || echo "n/a")
             cc_size=$(du -sh "$DD/CompilationCache.noindex" 2>/dev/null | cut -f1 || echo "absent")
             echo "- DerivedData size (post-trim): \`${dd_size}\`"
-            echo "- CompilationCache.noindex size: \`${cc_size}\` (grows across runs as the Xcode cache warms up)"
+            echo "- CompilationCache.noindex size: \`${cc_size}\` (grows across runs as the Xcode 26 cache warms up)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  watch:
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'watch'
+    name: Watch App simulator tests
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Test the watchOS target on the release toolchain
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+          python3 scripts/apply_zh_hans.py
+          if ! xcrun simctl list runtimes available | grep 'watchOS' >/dev/null; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+          watch_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next((d["udid"] for os in sorted(devices, reverse=True) if "watchOS" in os for d in devices[os]), ""))')
+          if [[ -z "$watch_id" ]]; then
+            runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "watchOS" in r["identifier"]][-1])')
+            model=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print([m["identifier"] for m in json.load(sys.stdin)["devicetypes"] if "Apple Watch Series 10" in m["name"]][-1])')
+            watch_id=$(xcrun simctl create "hiro watch" "$model" "$runtime")
+          fi
+          xcodebuild test -workspace Trio.xcworkspace -scheme 'Trio Watch AppTests' \
+            -destination "platform=watchOS Simulator,id=$watch_id" \
+            -resultBundlePath "$RUNNER_TEMP/watch-tests.xcresult" -parallel-testing-enabled NO \
+            -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation -skipMacroValidation \
+            -quiet CODE_SIGN_IDENTITY='-' CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM='' PROVISIONING_PROFILE_SPECIFIER=''
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/watch-tests.xcresult" > watch-summary.json
+          python3 -c 'import json; s=json.load(open("watch-summary.json")); print(s); assert s["passedTests"] > 0 and s["failedTests"] == 0'

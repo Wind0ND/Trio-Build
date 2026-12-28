@@ -42,6 +42,10 @@ import WatchKit
     @Test("Bolus limits have correct default values") func testBolusLimits() throws {
         #expect(watchState.maxBolus == Decimal(10))
         #expect(watchState.bolusIncrement == Decimal(0.05))
+        #expect(WatchBolusSteps.crownStep(for: Decimal(string: "0.01")!) == Decimal(string: "0.05")!)
+        #expect(WatchBolusSteps.crownStep(for: Decimal(string: "0.025")!) == Decimal(string: "0.05")!)
+        #expect(WatchBolusSteps.crownStep(for: Decimal(string: "0.02")!) == Decimal(string: "0.06")!)
+        #expect(WatchBolusSteps.valid(WatchBolusSteps.crownStep(for: Decimal(string: "0.02")!), step: Decimal(string: "0.02")!, limit: Decimal(10)))
     }
 
     @Test("Carb limits have correct default values") func testCarbLimits() throws {
@@ -130,6 +134,37 @@ import WatchKit
         }
     }
 
+    @Test("Requests the Watch Usage Mode does not allow are refused before sending") func testUsageModeRefusesRequests() throws {
+        watchState.session = nil
+        defer { watchState.watchUsageMode = .companion }
+        let treatments: [() -> Void] = [
+            { self.watchState.sendBolusRequest(3) },
+            { self.watchState.sendCarbsRequest(20) }
+        ]
+        let adjustments: [() -> Void] = [
+            { self.watchState.sendCancelOverrideRequest() },
+            { self.watchState.sendActivateOverrideRequest(presetName: "Exercise") },
+            { self.watchState.sendCancelTempTargetRequest() },
+            { self.watchState.sendActivateTempTargetRequest(presetName: "Eating soon") }
+        ]
+        let cases: [(WatchUsageMode, [() -> Void], String)] = [
+            (.adjustments, treatments, WatchUsageMode.notAllowedMessage),
+            (.adjustments, adjustments, WatchState.phoneUnreachableMessage),
+            (.view, treatments + adjustments, WatchUsageMode.notAllowedMessage)
+        ]
+
+        for (mode, requests, message) in cases {
+            watchState.watchUsageMode = mode
+            for request in requests {
+                watchState.acknowledgementStatus = .pending
+                watchState.acknowledgmentMessage = ""
+                request()
+                #expect(watchState.acknowledgementStatus == .failure)
+                #expect(watchState.acknowledgmentMessage == message)
+            }
+        }
+    }
+
     // MARK: - Waiting for the phone's answer
 
     @Test("Processing ends with a check-your-phone message when the phone never answers") func testAcknowledgmentTimeout() async throws {
@@ -178,6 +213,102 @@ import WatchKit
         #expect(watchState.acknowledgmentMessage == "Bolus enacted successfully.")
     }
 
+    @Test("A saved meal does not stop the timeout for its bolus")
+    func mealProgressKeepsTimeout() async throws {
+        let receipt = WatchRequestReceipt(
+            message: [WatchMessageKeys.carbs: 20, WatchMessageKeys.bolus: 0.3], requiresID: true
+        )
+        watchState.beginAwaitingAcknowledgment(timeout: 0.1, receipt: receipt)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: receipt.id, WatchMessageKeys.acknowledged: true,
+            WatchMessageKeys.message: "Enacting", WatchMessageKeys.ackCode: "enacting_bolus"
+        ])
+        #expect(watchState.isMealBolusCombo)
+        #expect(watchState.acknowledgementStatus == .pending)
+        try await waitForMainQueue(0.6)
+        #expect(!watchState.isMealBolusCombo)
+        #expect(!watchState.showCommsAnimation)
+        #expect(watchState.acknowledgementStatus == .failure)
+        #expect(watchState.acknowledgmentMessage.hasSuffix(WatchState.noAnswerMessage))
+        #expect(watchState.acknowledgmentMessage != WatchState.noAnswerMessage)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: receipt.id, WatchMessageKeys.acknowledged: true,
+            WatchMessageKeys.message: "Done", WatchMessageKeys.ackCode: "combo_complete"
+        ])
+        #expect(watchState.acknowledgementStatus == .failure)
+    }
+
+    @Test("A mismatched override amount cannot enter confirmation")
+    func mismatchedOverrideRefused() {
+        let receipt = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: true)
+        watchState.beginAwaitingAcknowledgment(receipt: receipt)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: receipt.id, WatchMessageKeys.acknowledged: false,
+            WatchMessageKeys.message: "Review", WatchMessageKeys.ackCode: "bolus_needs_override",
+            WatchMessageKeys.bolus: 0.35, WatchMessageKeys.overriddenBolusChecks: ["maxIOB"],
+            WatchMessageKeys.bolusOverrideIssuedAt: Date().timeIntervalSince1970
+        ])
+        #expect(watchState.pendingBolusOverride == nil)
+        #expect(watchState.acknowledgementStatus == .failure)
+    }
+
+    @Test("Editing and opening a new meal discard old recommendations")
+    func manualEditCancelsRecommendation() {
+        let old = WatchRecommendationRequest(carbs: 20, requiresID: true, deadline: 3)
+        watchState.carbsAmount = 20
+        watchState.recommendationRequest = old
+        watchState.cancelRecommendation()
+        watchState.applyRecommendation(2, reply: old.id, uptime: 1)
+        #expect(watchState.recommendedBolus == 0)
+
+        let current = WatchRecommendationRequest(carbs: 20, requiresID: true, deadline: 5)
+        watchState.recommendationRequest = current
+        watchState.applyRecommendation(2, reply: old.id, uptime: 2)
+        #expect(watchState.recommendedBolus == 0)
+        watchState.applyRecommendation(1, reply: current.id, uptime: 2)
+        #expect(watchState.recommendedBolus == 1)
+    }
+
+    @Test("A completed response survives a missed banner animation and resets for the next request")
+    func acknowledgmentRemainsFinished() async throws {
+        watchState.handleAcknowledgment(success: true, message: "Done")
+        try await waitForMainQueue(2.5)
+        #expect(!watchState.showAcknowledgmentBanner)
+        #expect(watchState.acknowledgmentFinished)
+        watchState.beginAwaitingAcknowledgment()
+        #expect(!watchState.acknowledgmentFinished)
+    }
+
+    @Test("A late untagged failure cannot end a different action after a legacy timeout")
+    func ambiguousLegacyFailure() {
+        let earlier = WatchRequestReceipt(message: [WatchMessageKeys.cancelOverride: true], requiresID: false)
+        watchState.beginAwaitingAcknowledgment(receipt: earlier)
+        watchState.handleMissingAcknowledgment()
+        let current = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: false)
+        watchState.beginAwaitingAcknowledgment(receipt: current)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.acknowledged: false, WatchMessageKeys.message: "Failed",
+            WatchMessageKeys.ackCode: WatchAcknowledgmentCode.genericFailure.rawValue
+        ])
+        #expect(watchState.pendingReceipt?.id == current.id)
+        #expect(watchState.acknowledgementStatus == .pending)
+        watchState.receiveAcknowledgment([
+            WatchMessageKeys.requestID: current.id, WatchMessageKeys.acknowledged: false,
+            WatchMessageKeys.message: "Failed", WatchMessageKeys.ackCode: WatchAcknowledgmentCode.genericFailure.rawValue
+        ])
+        #expect(watchState.pendingReceipt == nil)
+        #expect(watchState.acknowledgementStatus == .failure)
+    }
+
+    @Test("Unanswered legacy bolus cannot be mistaken for the next one")
+    func legacyTimeout() {
+        let receipt = WatchRequestReceipt(message: [WatchMessageKeys.bolus: 0.3], requiresID: false)
+        watchState.beginAwaitingAcknowledgment(receipt: receipt)
+        watchState.handleMissingAcknowledgment()
+        #expect(watchState.ambiguousLegacyReplies.contains(.genericSuccess))
+        #expect(watchState.ambiguousLegacyReplies.contains(.comboComplete))
+    }
+
     // MARK: - Entries expire after 2 minutes
 
     private let entryStart = Date(timeIntervalSince1970: 1_800_000_000)
@@ -211,10 +342,20 @@ import WatchKit
         #expect(watchState.isEntryFresh(at: entryStart.addingTimeInterval(200)))
     }
 
+    @Test("A changed meal cannot be sent with an older confirmation")
+    func confirmationSnapshotMustMatch() {
+        enterMealBolus()
+        watchState.carbsAmount = 30
+        watchState.sendConfirmedEntry(bolusAmount: 3, confirmedCarbs: 20, at: entryStart)
+        #expect(watchState.acknowledgementStatus == .failure)
+        #expect(watchState.pendingReceipt == nil)
+        expectEntryCleared()
+    }
+
     @Test("Confirming an entry older than 2 minutes sends nothing and clears it") func testExpiredEntryNotSent() throws {
         enterMealBolus()
 
-        watchState.sendConfirmedEntry(bolusAmount: 3.0, at: entryStart.addingTimeInterval(121))
+        watchState.sendConfirmedEntry(bolusAmount: 3.0, confirmedCarbs: 20, at: entryStart.addingTimeInterval(121))
 
         // The expired message, not "phone unreachable", shows nothing was attempted
         #expect(watchState.acknowledgementStatus == .failure)
@@ -225,7 +366,7 @@ import WatchKit
     @Test("Confirming an entry with no recorded edit sends nothing") func testUneditedEntryNotSent() throws {
         watchState.bolusAmount = 3.0
 
-        watchState.sendConfirmedEntry(bolusAmount: 3.0, at: entryStart)
+        watchState.sendConfirmedEntry(bolusAmount: 3.0, confirmedCarbs: 20, at: entryStart)
 
         #expect(watchState.acknowledgmentMessage == WatchState.entryExpiredMessage)
         expectEntryCleared()
@@ -236,7 +377,7 @@ import WatchKit
         // No phone in tests: reaching the "unreachable" refusal proves the send was attempted
         watchState.session = nil
 
-        watchState.sendConfirmedEntry(bolusAmount: 3.0, at: entryStart.addingTimeInterval(60))
+        watchState.sendConfirmedEntry(bolusAmount: 3.0, confirmedCarbs: 20, at: entryStart.addingTimeInterval(60))
 
         #expect(watchState.acknowledgmentMessage == WatchState.phoneUnreachableMessage)
         expectEntryCleared()

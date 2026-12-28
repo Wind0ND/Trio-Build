@@ -292,10 +292,10 @@ extension MainChartView {
     /// markers `CarbView` pins to the old baseline) render fully instead of straddling the
     /// plot edge. Also gives the plot visual breathing room at top and bottom.
     var paddedGlucoseYDomain: ClosedRange<Decimal> {
-        let padding: Decimal = 25 // mg/dL
-        let lower = state.minYAxisValue - padding
-        let upper = state.maxYAxisValue + padding
-        return units == .mgdL ? lower ... upper : lower.asMmolL ... upper.asMmolL
+        HiroCompactChartPresentation.domain(glucose: state.glucoseFromPersistence,
+            forecast: state.preprocessedData, determinationDate: state.determinationsFromPersistence.first?.deliverAt ?? .distantPast,
+            start: scrollPosition, end: scrollPosition.addingTimeInterval(visibleSeconds), now: Date(),
+            lowGlucose: lowGlucose, units: units)
     }
 }
 
@@ -964,7 +964,7 @@ extension MainChartCanvas {
                 minForecast: state.minForecast,
                 maxForecast: state.maxForecast,
                 units: state.units,
-                maxValue: state.maxYAxisValue,
+                maxValue: glucoseYDomain.upperBound,
                 forecastDisplayType: state.forecastDisplayType,
                 lastDeterminationDate: state.determinationsFromPersistence.first?.deliverAt ?? .distantPast
             )

@@ -1,7 +1,8 @@
-import CGMBLEKit
 import Combine
+import Foundation
 import G7SensorKit
 import LoopKitUI
+import MockKit
 import SwiftUI
 
 /// For a full description of the events that can happen for the CGM lifecycle, see comment at the top
@@ -50,11 +51,21 @@ extension CGMSettings {
         @Published var shouldDisplayCGMSetupSheet: Bool = false
         @Published var cgmCurrent = cgmDefaultModel
         @Published var smoothGlucose = false
-        @Published var cgmTransmitterDeviceAddress: String? = nil
+        @Published var xDrip4iOSCGMState: XDrip4iOSCGMState?
         @Published var listOfCGM: [CGMModel] = []
         @Published var url: URL?
 
         var shouldRunDeleteOnSettingsChange = true
+        private var xDrip4iOSStateSubscription: AnyCancellable?
+
+        private var simulatorAllowed: Bool {
+            guard let pump = provider?.deviceManager?.pumpManager else { return true }
+            return pump is MockPumpManager
+        }
+
+        var availableSources: [CGMCatalogEntry] {
+            DeviceCatalog.cgms.filter { $0.cgmType != .simulator || simulatorAllowed }
+        }
 
         override func subscribe() {
             units = settingsManager.settings.units
@@ -93,13 +104,16 @@ extension CGMSettings {
             default: break
             }
 
-            cgmTransmitterDeviceAddress = UserDefaults.standard.cgmTransmitterDeviceAddress
+            xDrip4iOSStateSubscription = fetchGlucoseManager.xDrip4iOSCGMState
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] information in self?.xDrip4iOSCGMState = information }
 
             subscribeSetting(\.smoothGlucose, on: $smoothGlucose, initial: { smoothGlucose = $0 })
         }
 
         // this function will get called for all CGM types (plugin and non plugin)
         func addCGM(cgm: CGMModel) {
+            guard cgm.type != .simulator || simulatorAllowed else { return }
             cgmCurrent = cgm
             switch cgm.type {
             case .plugin:

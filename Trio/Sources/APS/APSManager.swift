@@ -3,8 +3,10 @@ import CoreData
 import Foundation
 import LoopKit
 import LoopKitUI
+import MockKit
 import SwiftDate
 import Swinject
+import UIKit
 
 protocol APSManager {
     func heartbeat(date: Date)
@@ -32,6 +34,8 @@ protocol APSManager {
     /// before the change landed. Concurrent calls collapse into the one already running. Algorithm
     /// errors propagate to the caller.
     func determineBasalSync() async throws
+    func beginTherapyProfileMutation() async
+    func endTherapyProfileMutation() async
     func simulateDetermineBasal(
         simulatedCarbsAmount: Decimal,
         simulatedBolusAmount: Decimal,
@@ -44,6 +48,10 @@ protocol APSManager {
 }
 
 extension APSManager {
+    // Test/dry-run APS implementations do not dispatch pump commands.
+    func beginTherapyProfileMutation() async {}
+    func endTherapyProfileMutation() async {}
+
     /// `enactBolus(amount:isSMB:completion:)`, reporting success and the message.
     func enactBolus(amount: Double, isSMB: Bool, callback: ((Bool, String) -> Void)?) async {
         await enactBolus(amount: amount, isSMB: isSMB) { (result: BolusEnactmentResult) in
@@ -95,16 +103,30 @@ protocol BolusFailureObserver {
 enum APSError: LocalizedError {
     case pumpError(Error)
     case invalidPumpState(message: String)
+    case manualBolusInProgress
     case glucoseError(message: String)
     case apsError(message: String)
     case manualBasalTemp(message: String)
 
+    static func forActiveBolus(_ state: PumpManagerStatus.BolusState) -> Self {
+        if case let .inProgress(dose) = state, dose.automatic == false {
+            return .manualBolusInProgress
+        }
+        return .invalidPumpState(message: "Pump delivery state changed")
+    }
+
     var errorDescription: String? {
         switch self {
         case let .pumpError(error):
+            if case PumpManagerError.uncertainDelivery = error,
+               let episode = try? HiroDeliveryConfirmationWindow.shared.current(), episode.deadline > Date() {
+                return String(localized: "Reconnecting and verifying pump delivery…")
+            }
             return String(localized: "Pump Error (\(error.localizedDescription)).")
         case let .invalidPumpState(message):
             return String(localized: "Invalid Pump State (\(message)).")
+        case .manualBolusInProgress:
+            return String(localized: "The pump is delivering a manual bolus. This loop skipped automatic delivery.")
         case let .glucoseError(message):
             return String(localized: "Invalid Glucose (\(message)).")
         case let .apsError(message):
@@ -118,26 +140,165 @@ enum APSError: LocalizedError {
 // MARK: - Thread-safe loop serialization
 
 /// Ensures only one loop runs at a time via actor isolation
-private actor LoopGuard {
+struct LoopRetryLease: Sendable {
+    let end: @Sendable () async -> Void
+    static let none = LoopRetryLease(end: {})
+}
+
+actor LoopGuard {
     private var isRunning = false
+    private var isChangingTherapy = false
+    private var therapyWaiters: [CheckedContinuation<Void, Never>] = []
     private var isDeterminingStandalone = false
     private var loopWaiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var pendingRetryDate: Date?
+    private let retrySleep: @Sendable (TimeInterval) async throws -> Void
+    private let makeRetryLease: @Sendable () async -> LoopRetryLease
+    private var pendingRetry: Task<Void, Never>?
+    private var pendingRetryID: UUID?
+    private var pendingLease: LoopRetryLease?
+    private var activeRetryLease: LoopRetryLease?
+    private var lastAdmittedStart: Date?
+    private var lastSuccessfulCompletion: Date?
+    private var retryLeaseWaiters: [CheckedContinuation<Void, Never>] = []
 
-    /// Atomically checks whether a new loop can start and marks it as running if so.
-    func tryStart(minInterval: TimeInterval, lastLoopDate: Date, lastLoopStartDate: Date) -> Bool {
-        // If the last loop completed after it started, enforce minimum interval
-        if lastLoopDate > lastLoopStartDate {
-            guard lastLoopStartDate.addingTimeInterval(minInterval) < Date() else { return false }
+    init(retrySleep: @escaping @Sendable (TimeInterval) async throws -> Void = { interval in
+        try await Task.sleep(nanoseconds: UInt64(max(0, interval) * 1_000_000_000))
+    }, makeRetryLease: @escaping @Sendable () async -> LoopRetryLease = { .none }) {
+        self.retrySleep = retrySleep
+        self.makeRetryLease = makeRetryLease
+    }
+
+    deinit {
+        pendingRetry?.cancel()
+        retryLeaseWaiters.forEach { $0.resume() }
+        loopWaiters.forEach { $0.resume() }
+        therapyWaiters.forEach { $0.resume() }
+        let pending = pendingLease, active = activeRetryLease
+        Task { await pending?.end(); await active?.end() }
+    }
+
+    func requestStart(minInterval: TimeInterval, lastLoopDate: Date, lastLoopStartDate: Date,
+                      now: Date = Date(), retry: @escaping @Sendable (UUID) -> Void, allowsRetry: Bool = true,
+                      retryID: UUID? = nil) -> Bool {
+        if let retryID {
+            guard pendingRetryID == retryID else { return false }
+            guard allowsRetry else { cancelPendingRetry(id: retryID); return false }
         }
-        guard !isRunning else { return false }
+        if !allowsRetry { cancelPendingRetry() }
+        guard !isRunning, !isChangingTherapy else {
+            if let retryID { cancelPendingRetry(id: retryID) }
+            return false
+        }
+        let previousStart = max(lastLoopStartDate, lastAdmittedStart ?? .distantPast)
+        let previousSuccess = max(lastLoopDate, lastSuccessfulCompletion ?? .distantPast)
+        if previousSuccess > previousStart {
+            let earliest = previousStart.addingTimeInterval(minInterval)
+            if earliest > now {
+                // A wall-clock correction can make a dispatched callback early again.
+                if allowsRetry, pendingRetryDate != earliest || (retryID != nil && pendingRetry == nil) {
+                    cancelPendingRetry()
+                    let id = UUID()
+                    pendingRetryID = id
+                    pendingRetryDate = earliest
+                    let sleep = retrySleep
+                    let makeLease = makeRetryLease
+                    let delay = earliest.timeIntervalSince(now)
+                    pendingRetry = Task { [weak self] in
+                        let lease = await makeLease()
+                        guard await self?.installLease(lease, id: id) == true else { await lease.end(); return }
+                        do { try await sleep(delay) }
+                        catch { await self?.cancelPendingRetry(id: id); return }
+                        await self?.fireRetry(id: id, retry: retry)
+                    }
+                    debug(.loop, "Loop request deferred until \(earliest)")
+                    DiagnosticEventStore.shared.record(feature: "loop", stage: "request", outcome: "deferred")
+                }
+                return false
+            }
+        }
+        // Transfer any waiting grant through the whole admitted loop. A competing
+        // ordinary start also invalidates the old token without creating a grant gap.
+        activeRetryLease = pendingLease
+        pendingLease = nil
+        cancelPendingRetry()
+        lastAdmittedStart = now
         isRunning = true
         return true
     }
 
-    func finish() {
+    private func installLease(_ lease: LoopRetryLease, id: UUID) -> Bool {
+        guard pendingRetryID == id else { return false }
+        pendingLease = lease
+        resumeRetryLeaseWaiters()
+        return true
+    }
+
+    func waitForPendingLease() async {
+        guard pendingRetryID != nil, pendingLease == nil else { return }
+        await withCheckedContinuation { retryLeaseWaiters.append($0) }
+    }
+
+    private func resumeRetryLeaseWaiters() {
+        let waiters = retryLeaseWaiters
+        retryLeaseWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+    }
+
+    func cancelPendingRetry(id: UUID? = nil) {
+        if let id, pendingRetryID != id { return }
+        let hadPending = pendingRetryID != nil
+        let lease = pendingLease
+        pendingLease = nil
+        pendingRetryID = nil
+        pendingRetryDate = nil
+        pendingRetry?.cancel()
+        pendingRetry = nil
+        resumeRetryLeaseWaiters()
+        if let lease { Task { await lease.end() } }
+        if hadPending { DiagnosticEventStore.shared.record(feature: "loop", stage: "request", outcome: "cancelled") }
+    }
+
+    func isPendingRetry(id: UUID) -> Bool { pendingRetryID == id }
+
+    private func fireRetry(id: UUID, retry: @Sendable (UUID) -> Void) {
+        guard pendingRetryID == id else { return }
+        pendingRetry = nil
+        guard !isRunning else {
+            cancelPendingRetry(id: id)
+            return
+        }
+        DiagnosticEventStore.shared.record(feature: "loop", stage: "request", outcome: "retried")
+        retry(id)
+    }
+
+    func finish(succeeded: Bool = false, at date: Date = Date()) {
+        if succeeded { lastSuccessfulCompletion = date }
+        let lease = activeRetryLease
+        activeRetryLease = nil
         isRunning = false
+        if let lease { Task { await lease.end() } }
         let waiters = loopWaiters
         loopWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+        resumeTherapyWaiters()
+    }
+
+    func beginTherapyProfileMutation() async {
+        while isRunning || isDeterminingStandalone || isChangingTherapy {
+            await withCheckedContinuation { therapyWaiters.append($0) }
+        }
+        isChangingTherapy = true
+    }
+
+    func endTherapyProfileMutation() {
+        isChangingTherapy = false
+        resumeTherapyWaiters()
+    }
+
+    private func resumeTherapyWaiters() {
+        let waiters = therapyWaiters
+        therapyWaiters.removeAll()
         waiters.forEach { $0.resume() }
     }
 
@@ -148,17 +309,76 @@ private actor LoopGuard {
     }
 
     /// Claims the guard for a determination that runs outside the loop. Refuses while another one
-    /// runs, since it computes the same state. `tryStart` ignores this claim: a skipped loop has a
+    /// runs, since it computes the same state. `requestStart` ignores this claim: a skipped loop has a
     /// therapy cost, an overlapping determination only wastes work.
     func tryStartStandaloneDetermination() -> Bool {
-        guard !isDeterminingStandalone else { return false }
+        guard !isDeterminingStandalone, !isChangingTherapy else { return false }
         isDeterminingStandalone = true
         return true
     }
 
     func finishStandaloneDetermination() {
         isDeterminingStandalone = false
+        resumeTherapyWaiters()
     }
+}
+
+/// A finite OS execution grant while an early request waits. Expiration releases the grant;
+/// the deferred request still rechecks all guards if iOS later resumes the process.
+@MainActor private final class LoopRetryBackgroundLease {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String = "Loop request retry") {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            Task { @MainActor in
+                DiagnosticEventStore.shared.record(feature: "loop", stage: "execution", outcome: "expired")
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+
+struct AutomaticDeliveryContext: Equatable {
+    var mode: DosingMode
+    let modeRevision: UUID
+    let sourceRevision: UUID
+    let pumpID: ObjectIdentifier?
+    let simulatorSource: Bool
+    let mockPump: Bool
+    var automaticBolusAllowed = true
+    var pumpSessionID: Data?
+    var pumpSessionStartedAt: Date?
+    var therapyRevision: UUID?
+
+    func canResumeDeferredRequest(current: Self, refreshedAt: Date?, now: Date, deliveryIsUncertain: Bool) -> Bool {
+        guard self == current, pumpID != nil, mode.automation != .off, !deliveryIsUncertain, let refreshedAt else { return false }
+        let age = now.timeIntervalSince(refreshedAt)
+        return age.isFinite && age >= 0 && age <= 4.5 * 60
+    }
+
+    /// Retry only a known capability transition on the same patch, mode and glucose source.
+    func canRecalculateBasalOnly(current: Self) -> Bool {
+        var expected = self
+        expected.automaticBolusAllowed = false
+        expected.mode = mode.effectiveForDevice(basalOnly: true)
+        return automaticBolusAllowed && !current.automaticBolusAllowed && expected == current
+    }
+
+    func permitsDelivery(current: Self, deliverAt: Date, now: Date) -> Bool {
+        self == current && pumpID != nil && mode.automation != .off &&
+            (!simulatorSource || mockPump) && (0 ... 30 * 60).contains(now.timeIntervalSince(deliverAt))
+    }
+}
+
+private enum AutomaticDeliveryInvalidation: LocalizedError {
+    case contextChanged
+    var errorDescription: String? { String(localized: "Delivery settings changed before the command was sent.") }
 }
 
 final class BaseAPSManager: APSManager, Injectable {
@@ -169,7 +389,6 @@ final class BaseAPSManager: APSManager, Injectable {
     @Injected() private var pumpHistoryStorage: PumpHistoryStorage!
     @Injected() private var carbsStorage: CarbsStorage!
     @Injected() private var glucoseStorage: GlucoseStorage!
-    @Injected() private var determinationStorage: DeterminationStorage!
     @Injected() private var deviceDataManager: DeviceDataManager!
     @Injected() private var settingsManager: SettingsManager!
     @Injected() private var tddStorage: TDDStorage!
@@ -177,6 +396,7 @@ final class BaseAPSManager: APSManager, Injectable {
     @Injected() private var trioAlertManager: TrioAlertManager!
     @Persisted(key: "lastLoopStartDate") private var lastLoopStartDate: Date = .distantPast
     private var lastDosingMode: DosingMode?
+    @SyncAccess private var therapyDeliveryRevision = UUID()
     @Persisted(key: "lastLoopDate") var lastLoopDate: Date = .distantPast {
         didSet {
             lastLoopDateSubject.send(lastLoopDate)
@@ -187,7 +407,10 @@ final class BaseAPSManager: APSManager, Injectable {
 
     private var lifetime = Lifetime()
 
-    private let loopGuard = LoopGuard()
+    private let loopGuard = LoopGuard(makeRetryLease: {
+        let lease = await LoopRetryBackgroundLease()
+        return LoopRetryLease(end: { await lease.end() })
+    })
     /// All reads/writes are dispatched onto `processQueue` so the bolus
     /// trigger sink, `cancelBolus`, and the `DoseProgressReporter`
     /// callback (which the pump manager already invokes on
@@ -239,8 +462,7 @@ final class BaseAPSManager: APSManager, Injectable {
         set { settingsManager.settings = newValue }
     }
 
-    /// The profile manager depends on this manager, so it is resolved on first use, through the app's locked resolver:
-    /// the loop runs on several threads, and Swinject's container is not safe to use from more than one at a time.
+    /// The profile manager depends on this manager, so it is resolved on first use instead of injected.
     private var therapyProfileManager: TherapyProfileManager? {
         therapyProfileManagerLock.lock()
         defer { therapyProfileManagerLock.unlock() }
@@ -284,11 +506,29 @@ final class BaseAPSManager: APSManager, Injectable {
             }
             .store(in: &lifetime)
 
-        deviceDataManager.errorSubject
+        Foundation.NotificationCenter.default.publisher(for: HiroPumpDeliveryConfirmation.resolvedNotification)
             .receive(on: processQueue)
-            .map { APSError.pumpError($0) }
-            .sink { [weak self] in
-                self?.processError($0)
+            .sink { [weak self] _ in
+                guard let self, let error = self.lastError.value,
+                      TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
+                      let pump = self.pumpManager,
+                      (pump as? HiroPumpCapabilities)?.hiroIsInoperablePump != true,
+                      !pump.status.deliveryIsUncertain else { return }
+                do {
+                    if try HiroDeliveryConfirmationWindow.shared.current() == nil { self.lastError.send(nil) }
+                } catch {
+                    warning(.alerts, "Could not verify resolved delivery episode", error: error)
+                }
+            }
+            .store(in: &lifetime)
+
+        deviceDataManager.errorSubject
+            .map { [weak self] error in
+                (APSError.pumpError(error), Date(), self?.pumpManager.flatMap(HiroPumpDeliveryConfirmation.pumpKey))
+            }
+            .receive(on: processQueue)
+            .sink { [weak self] event in
+                self?.processError(event.0, observedAt: event.1, originPump: event.2)
             }
             .store(in: &lifetime)
 
@@ -299,6 +539,9 @@ final class BaseAPSManager: APSManager, Injectable {
                 case .initiating,
                      .inProgress:
                     self?.createBolusReporter()
+                case .canceling:
+                    // The same delivery can resume after a failed cancellation.
+                    break
                 case .noBolus:
                     self?.clearBolusReporter()
                 }
@@ -309,6 +552,7 @@ final class BaseAPSManager: APSManager, Injectable {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] suspended in
                 self?.isSuspended = suspended
+                if suspended { Task { await self?.loopGuard.cancelPendingRetry() } }
             }
             .store(in: &lifetime)
 
@@ -318,6 +562,7 @@ final class BaseAPSManager: APSManager, Injectable {
             .sink { [weak self] manualBasal in
                 if manualBasal {
                     self?.isManualTempBasal = true
+                    Task { await self?.loopGuard.cancelPendingRetry() }
                 } else {
                     if self?.isManualTempBasal == true {
                         self?.isManualTempBasal = false
@@ -333,38 +578,75 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     // Loop entry point
-    private func loop() {
+    private func loop(retryID: UUID? = nil, expectedContext: AutomaticDeliveryContext? = nil) {
         Task { [weak self] in
             guard let self else { return }
+            let isDeferred = retryID != nil
+            if let retryID, !(await loopGuard.isPendingRetry(id: retryID)) { return }
 
             // Consume the user-initiated flag unconditionally — it was set
             // for the loop the user just triggered. If the guards below block
             // (suspended, too-soon, no pump), the next scheduled tick must
             // not inherit it and bypass dwell suppression for an error the
             // user didn't request.
-            let userInitiated = self.nextLoopUserInitiated
-            self.nextLoopUserInitiated = false
+            let userInitiated = isDeferred ? false : self.nextLoopUserInitiated
+            if !isDeferred { self.nextLoopUserInitiated = false }
+            let automaticRecoveryAllowed = !isManualTempBasal && !isSuspended && settings.dosingMode.automation != .off
+            if isDeferred, !automaticRecoveryAllowed {
+                await loopGuard.cancelPendingRetry(id: retryID)
+                return
+            }
 
             // Don't try to run a loop while pump setup / pod pairing is in
             // progress — `verifyStatus` would throw `invalidPumpState("Pump
             // not set")` and surface a modal banner on top of the pod
             // activation sheet, closing the sheet (reported by tester during
             // O5 pairing).
-            guard self.pumpManager != nil else {
+            guard let pump = self.pumpManager else {
+                await loopGuard.cancelPendingRetry(id: retryID)
                 debug(.loop, "Loop skipped: no pump configured")
                 return
             }
 
             // Before the loop starts, so the loop doses with the new profile.
             await self.therapyProfileManager?.runDueScheduledSwitch()
+            let executionLease = await LoopRetryBackgroundLease(name: "Loop starting")
+            if let retryID {
+                guard let expectedContext, expectedContext == automaticDeliveryContext else {
+                    await loopGuard.cancelPendingRetry(id: retryID)
+                    await executionLease.end()
+                    return
+                }
+                let refreshedAt: Date? = await withCheckedContinuation { continuation in
+                    pump.ensureCurrentPumpData { continuation.resume(returning: $0) }
+                }
+                let currentContext = automaticDeliveryContext
+                guard await loopGuard.isPendingRetry(id: retryID),
+                      expectedContext.canResumeDeferredRequest(current: currentContext, refreshedAt: refreshedAt,
+                                                               now: Date(), deliveryIsUncertain: pump.status.deliveryIsUncertain),
+                      let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: pump.status.basalDeliveryState,
+                          uncertain: pump.status.deliveryIsUncertain, isCurrentPump: currentContext.pumpID == ObjectIdentifier(pump)),
+                      observed.permitsAutomaticDelivery(manualFlag: isManualTempBasal)
+                else {
+                    await loopGuard.cancelPendingRetry(id: retryID)
+                    await executionLease.end()
+                    return
+                }
+            }
+            let requestContext = automaticDeliveryContext
 
             // Atomic check-and-set via actor — eliminates the race between
             // checking isLooping.value and sending isLooping(true).
-            guard await loopGuard.tryStart(
+            guard await loopGuard.requestStart(
                 minInterval: Config.loopInterval,
                 lastLoopDate: lastLoopDate,
-                lastLoopStartDate: lastLoopStartDate
+                lastLoopStartDate: lastLoopStartDate,
+                retry: { [weak self] token in self?.loop(retryID: token, expectedContext: requestContext) },
+                allowsRetry: automaticRecoveryAllowed,
+                retryID: retryID
             ) else {
+                await loopGuard.waitForPendingLease()
+                await executionLease.end()
                 debug(.loop, "Loop skipped: already running or too soon")
                 return
             }
@@ -374,20 +656,8 @@ final class BaseAPSManager: APSManager, Injectable {
             self.currentLoopUserInitiated = userInitiated
             defer { self.currentLoopUserInitiated = false }
 
-            // Start background task
-            // we probably need to refactor this when implementing Swift 6 due to mutation of a captured var in an async context
-            var taskID: UIBackgroundTaskIdentifier = .invalid
-            taskID = await UIApplication.shared.beginBackgroundTask(withName: "Loop starting") {
-                // closure runs on the Main Thread
-                // removed the Task that provided no guarantee to end the background task
-                if taskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(taskID)
-                    taskID = .invalid
-                }
-            }
-
             isLooping.send(true)
-            info(.loop, "Loop started, mode \(settings.dosingMode.rawValue)\(userInitiated ? ", requested by user" : "")")
+            info(.loop, "Loop started, mode \(automaticDeliveryContext.mode.rawValue), selected \(settings.dosingMode.rawValue)\(userInitiated ? ", requested by user" : "")")
 
             let loopStartDate = Date()
             lastLoopStartDate = loopStartDate
@@ -400,12 +670,12 @@ final class BaseAPSManager: APSManager, Injectable {
             )
 
             do {
-                let enacted = try await executeLoop(loopStatRecord: &loopStatRecord)
+                try await executeLoop(loopStatRecord: &loopStatRecord, expectedContext: expectedContext)
                 requestNightscoutUpload(
                     [.carbs, .pumpHistory, .overrides, .tempTargets, .profiles],
                     source: "APSManager"
                 )
-                await finalizeLoop(enacted: enacted, loopStatRecord: loopStatRecord)
+                await finalizeLoop(loopStatRecord: loopStatRecord)
             } catch {
                 let endDate = Date()
                 loopStatRecord.end = endDate
@@ -414,29 +684,89 @@ final class BaseAPSManager: APSManager, Injectable {
                 await finalizeLoop(error: error, loopStatRecord: loopStatRecord)
             }
 
-            // End the background task
-            if taskID != .invalid {
-                await UIApplication.shared.endBackgroundTask(taskID)
-                taskID = .invalid
-            }
+            await executionLease.end()
         }
     }
 
-    /// Returns whether the determination was enacted.
-    private func executeLoop(loopStatRecord: inout LoopStats) async throws -> Bool {
-        try await determineBasal()
+    private var automaticDeliveryContext: AutomaticDeliveryContext {
+        let pump = pumpManager
+        let settings = settingsManager.settings
+        let capability = (pump as? HiroPumpCapabilities)?.hiroAutomaticBolusContext
+        return AutomaticDeliveryContext(
+            mode: settings.dosingMode.effectiveForPump(pump),
+            modeRevision: settingsManager.dosingModeRevision,
+            sourceRevision: deviceDataManager.glucoseSourceRevision,
+            pumpID: pump.map { ObjectIdentifier($0) },
+            simulatorSource: settings.cgm == .simulator,
+            mockPump: pump is MockPumpManager,
+            automaticBolusAllowed: capability?.allowsAutomaticBolus ?? true,
+            pumpSessionID: capability?.sessionID,
+            pumpSessionStartedAt: capability?.sessionStartedAt,
+            therapyRevision: therapyDeliveryRevision
+        )
+    }
 
-        // Closed loop: also enact the determination.
-        var enacted = false
-        if settings.dosingMode.automation != .off {
-            enacted = try await enactDetermination()
+    private func executeLoop(loopStatRecord: inout LoopStats, expectedContext: AutomaticDeliveryContext? = nil) async throws {
+        let initialInputs = automaticDeliveryContext
+        if let expectedContext, initialInputs != expectedContext { throw AutomaticDeliveryInvalidation.contextChanged }
+        for attempt in 0 ... 1 {
+            let inputs = attempt == 0 ? initialInputs : automaticDeliveryContext
+            if attempt > 0, !initialInputs.canRecalculateBasalOnly(current: inputs) { throw AutomaticDeliveryInvalidation.contextChanged }
+            if let pumpCapabilities = pumpManager as? HiroPumpCapabilities {
+                DiagnosticEventStore.shared.record(feature: "medtrum", stage: "automatic_mode",
+                                                   outcome: pumpCapabilities.hiroAutomaticBolusContext.restrictionReason)
+            }
+            let determinationID = try await calculateDetermination(
+                for: inputs.mode, simulatedPump: inputs.mockPump, automaticBolusAllowed: inputs.automaticBolusAllowed
+            )
+            if inputs.mode.automation == .off { break }
+            if isPumpReplacementOrNoActiveSession(pumpManager) {
+                trioAlertManager?.retractAlert(
+                    identifier: Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: TrioAlertCategory.hardwareFault.alertIdentifier)
+                )
+                debug(.loop, "Enact skipped: pump replacement in progress or no active pump session")
+                break
+            }
+            // Recalculate only before entering any driver. Once a command has been attempted,
+            // confirmed-event persistence may still be asynchronous; the next normal loop handles it.
+            if attempt == 0, inputs.canRecalculateBasalOnly(current: automaticDeliveryContext) {
+                await reportEnacted(determinationID, wasEnacted: false)
+                DiagnosticEventStore.shared.record(feature: "medtrum", stage: "delivery_guard", outcome: "invalidated")
+                continue
+            }
+            do {
+                let enacted = try await enactDetermination(determinationID, inputs: inputs)
+                await reportEnacted(determinationID, wasEnacted: enacted)
+                break
+            } catch {
+                await reportEnacted(determinationID, wasEnacted: false)
+                if inputs.mode.usesBasalPulse, Self.isPulsePreflightFailure(error) {
+                    // Only a proven no-write preflight refusal may recalculate through pure basal.
+                    let fallbackID = try await calculateDetermination(for: .basalOnly,
+                        simulatedPump: inputs.mockPump, automaticBolusAllowed: false)
+                    let enacted = try await enactDetermination(fallbackID, inputs: inputs)
+                    await reportEnacted(fallbackID, wasEnacted: enacted)
+                    info(.loop, "Pulse preflight unavailable; enacted a fresh native basal-only determination")
+                    break
+                }
+                throw error
+            }
         }
 
         let endDate = Date()
         loopStatRecord.end = endDate
         loopStatRecord.duration = roundDouble((endDate - loopStatRecord.start).timeInterval / 60, 2)
         loopStatRecord.loopStatus = "Success"
-        return enacted
+    }
+
+    static func isPulsePreflightFailure(_ error: Error) -> Bool {
+        if let deliveryError = error as? HiroNonFatalDeliveryError {
+            return deliveryError.isPulsePreflightFailure
+        }
+        if let pumpError = error as? PumpManagerError, case let .configuration(cause) = pumpError {
+            return (cause as? HiroNonFatalDeliveryError)?.isPulsePreflightFailure == true
+        }
+        return false
     }
 
     private func calculateLoopInterval(loopStartDate: Date) async -> Double? {
@@ -466,10 +796,7 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     /// Single exit point for loop — replaces the old `loopCompleted()`.
-    private func finalizeLoop(error: Error? = nil, enacted: Bool = false, loopStatRecord: LoopStats) async {
-        await loopGuard.finish()
-        isLooping.send(false)
-
+    private func finalizeLoop(error: Error? = nil, loopStatRecord: LoopStats) async {
         if let error = error {
             warning(.loop, "Loop failed", error: error)
             processError(error)
@@ -481,17 +808,18 @@ final class BaseAPSManager: APSManager, Injectable {
             transientCategoryCount.removeAll()
         }
 
+        isLooping.send(false)
+        await loopGuard.finish(succeeded: error == nil, at: error == nil ? lastLoopDate : Date())
+
         loopStats(loopStatRecord: loopStatRecord)
 
-        if settings.dosingMode.automation != .off {
-            await reportEnacted(wasEnacted: error == nil && enacted)
-        }
     }
 
     private func verifyStatus() -> Error? {
         guard let pump = pumpManager else {
             return APSError.invalidPumpState(message: String(localized: "Pump not set"))
         }
+        guard !pump.status.deliveryIsUncertain else { return PumpManagerError.uncertainDelivery }
         let status = pump.status.pumpStatus
 
         guard !status.bolusing else {
@@ -505,12 +833,16 @@ final class BaseAPSManager: APSManager, Injectable {
         return nil
     }
 
-    private func autosense() async throws -> Bool {
-        guard let autosense = await storage.retrieveAsync(OpenAPS.Settings.autosense, as: Autosens.self),
+    func autosense() async throws -> Bool {
+        try await autosense(simulatedPump: pumpManager is MockPumpManager)
+    }
+
+    private func autosense(simulatedPump: Bool) async throws -> Bool {
+        guard let autosense = await storage.retrieveAsync(OpenAPS.Settings.autosenseCache(simulated: simulatedPump), as: Autosens.self),
               (autosense.timestamp ?? .distantPast).addingTimeInterval(30.minutes.timeInterval) > Date()
         else {
             let result = try await openAPS.autosense(
-                shouldSmoothGlucose: settingsManager.settings.smoothGlucose
+                shouldSmoothGlucose: settingsManager.settings.smoothGlucose, simulatedPump: simulatedPump
             )
             return result != nil
         }
@@ -527,15 +859,41 @@ final class BaseAPSManager: APSManager, Injectable {
         // Calculate TDD; uncovered gaps are inferred from the basal profile in memory
         let tddResult = try await tddStorage.calculateTDD(
             pumpManager: pumpManager,
-            pumpHistory: pumpHistoryStorage.getPumpHistory(),
+            pumpHistory: pumpHistoryStorage.getPumpHistory(simulated: pumpManager is MockPumpManager),
             basalProfile: basalProfile
         )
 
         // Store TDD in Core Data
-        await tddStorage.storeTDD(tddResult)
+        await tddStorage.storeTDD(tddResult, simulated: pumpManager is MockPumpManager)
     }
 
-    private func determineBasal() async throws {
+    func determineBasal() async throws {
+        let inputs = automaticDeliveryContext
+        _ = try await calculateDetermination(for: inputs.mode, simulatedPump: inputs.mockPump,
+                                             automaticBolusAllowed: inputs.automaticBolusAllowed)
+    }
+
+    static func validationGlucosePredicate(simulated: Bool, now: Date) -> NSPredicate {
+        NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "date >= %@ AND date <= %@", now.addingTimeInterval(-3600) as NSDate,
+                        now.addingTimeInterval(300) as NSDate),
+            BaseGlucoseStorage.provenancePredicate(simulated: simulated)
+        ])
+    }
+
+    /// Historical noise is absent from the algorithm snapshot. A current fault marker
+    /// still needs the algorithm's explicit protection path after the original raw-row checks.
+    static func hasRequiredGlucose(_ readings: [BloodGlucose], now: Date) -> Bool {
+        guard let latest = readings.first,
+              (-300.0 ... 720.0).contains(now.timeIntervalSince(latest.dateString)) else { return false }
+        if (latest.noise ?? 0) >= 3 || latest.isSensorError { return true }
+        return readings.lazy.filter {
+            ($0.noise ?? 0) < 3 && (-300.0 ... 3600.0).contains(now.timeIntervalSince($0.dateString))
+        }.prefix(3).count == 3
+    }
+
+    private func calculateDetermination(for mode: DosingMode, simulatedPump: Bool,
+                                        automaticBolusAllowed: Bool) async throws -> NSManagedObjectID {
         try await calculateAndStoreTDD()
 
         var invalidGlucoseError: String?
@@ -551,7 +909,7 @@ final class BaseAPSManager: APSManager, Injectable {
             do {
                 glucose = try self.fetchGlucose(
                     on: validationContext,
-                    predicate: NSPredicate.predicateForOneHourAgo,
+                    predicate: Self.validationGlucosePredicate(simulated: self.settings.cgm == .simulator, now: Date()),
                     fetchLimit: 6
                 )
             } catch {
@@ -584,36 +942,42 @@ final class BaseAPSManager: APSManager, Injectable {
             let now = Date()
 
             // put profile creation up front since autosens needs it
-            try await openAPS.createProfiles(for: settingsManager.settings.dosingMode)
-            let currentTemp = try await fetchCurrentTempBasal(date: now)
-            _ = try await autosense()
+            try await openAPS.createProfiles(for: mode)
+            let currentTemp = try await fetchCurrentTempBasal(date: now, simulatedPump: simulatedPump)
+            _ = try await autosense(simulatedPump: simulatedPump)
 
-            let determination = try await openAPS.determineBasal(
-                for: settingsManager.settings.dosingMode,
+            let (determination, storedID) = try await openAPS.determineBasal(
+                for: mode,
+                simulatedPump: simulatedPump,
                 currentTemp: currentTemp,
                 supportedBasalRates: supportedBasalRates,
                 shouldSmoothGlucose: settingsManager.settings.smoothGlucose,
-                clock: now
+                automaticBolusAllowed: automaticBolusAllowed,
+                lastBasalPulseAt: (pumpManager as? HiroPumpCapabilities)?.hiroLastBasalPulseAt,
+                clock: now,
+                validateGlucose: { readings in
+                    guard isValidGlucoseData, Self.hasRequiredGlucose(readings, now: Date()) else {
+                        throw APSError.glucoseError(message: "Glucose validation failed")
+                    }
+                }
             )
             iobFileDidUpdate.send(())
 
-            guard isValidGlucoseData else {
-                throw APSError.glucoseError(message: "Glucose validation failed")
-            }
-
-            if let determination = determination {
-                info(
-                    .loop,
-                    "Determination: eventual BG \(determination.eventualBG.map { "\($0) mg/dL" } ?? "none"), temp basal \(determination.rate.map { "\($0) U/h for \(determination.duration ?? 0) min" } ?? "none"), SMB \(determination.units ?? 0) U"
-                )
-                // Capture weak self in closure
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    self.broadcaster.notify(DeterminationObserver.self, on: .main) {
-                        $0.determinationDidUpdate(determination)
-                    }
+            guard let storedID else { throw APSError.apsError(message: "Determination was not saved") }
+            let whyNoForecast = determination.eventualBG == nil ? ", reason: \(determination.reason)" : ""
+            info(
+                .loop,
+                "Determination: eventual BG \(determination.eventualBG.map { "\($0) mg/dL" } ?? "none"), temp basal \(determination.rate.map { "\($0) U/h for \(determination.duration ?? 0) min" } ?? "none"), SMB \(determination.units ?? 0) U" +
+                    whyNoForecast
+            )
+            // Capture weak self in closure
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.broadcaster.notify(DeterminationObserver.self, on: .main) {
+                    $0.determinationDidUpdate(determination)
                 }
             }
+            return storedID
         } catch {
             iobFileDidUpdate.send(())
 
@@ -627,6 +991,16 @@ final class BaseAPSManager: APSManager, Injectable {
                 throw APSError.apsError(message: "Error determining basal: \(error.localizedDescription)")
             }
         }
+    }
+
+    func beginTherapyProfileMutation() async {
+        await loopGuard.beginTherapyProfileMutation()
+        therapyDeliveryRevision = UUID()
+    }
+
+    func endTherapyProfileMutation() async {
+        therapyDeliveryRevision = UUID()
+        await loopGuard.endTherapyProfileMutation()
     }
 
     func determineBasalSync() async throws {
@@ -650,18 +1024,22 @@ final class BaseAPSManager: APSManager, Injectable {
         simulatedCarbsDate: Date? = nil
     ) async -> Determination? {
         do {
-            let temp = try await fetchCurrentTempBasal(date: Date.now)
+            let inputs = automaticDeliveryContext
+            let simulatedPump = inputs.mockPump
+            let temp = try await fetchCurrentTempBasal(date: Date.now, simulatedPump: simulatedPump)
             return try await openAPS.determineBasal(
-                for: settingsManager.settings.dosingMode,
+                for: inputs.mode,
+                simulatedPump: simulatedPump,
                 currentTemp: temp,
                 supportedBasalRates: supportedBasalRates,
                 shouldSmoothGlucose: settingsManager.settings.smoothGlucose,
+                automaticBolusAllowed: inputs.automaticBolusAllowed,
                 clock: Date(),
                 simulatedCarbsAmount: simulatedCarbsAmount,
                 simulatedBolusAmount: simulatedBolusAmount,
                 simulatedCarbsDate: simulatedCarbsDate,
                 simulation: true
-            )
+            ).determination
         } catch {
             warning(.algorithm, "Simulated determination failed", error: error)
             return nil
@@ -769,11 +1147,15 @@ final class BaseAPSManager: APSManager, Injectable {
     )
 
     func cancelBolus(_ callback: ((Bool, String) -> Void)?) async {
-        guard let pump = pumpManager, pump.status.pumpStatus.bolusing else { return }
+        guard let pump = pumpManager, pump.status.pumpStatus.bolusing else {
+            callback?(false, String(localized: "No bolus is currently in progress."))
+            return
+        }
         debug(.bolus, "Cancelling bolus")
         do {
             _ = try await pump.cancelBolus()
             info(.bolus, "Bolus cancelled")
+            clearBolusReporter()
             callback?(true, String(localized: "Bolus cancelled successfully.", comment: "Success message for canceling a bolus"))
         } catch let cancelError {
             error(.bolus, "Bolus cancellation failed", error: cancelError)
@@ -791,16 +1173,15 @@ final class BaseAPSManager: APSManager, Injectable {
                 )
             )
         }
-        clearBolusReporter()
     }
 
-    private func fetchCurrentTempBasal(date: Date) async throws -> TempBasal {
+    private func fetchCurrentTempBasal(date: Date, simulatedPump: Bool) async throws -> TempBasal {
         let context = CoreDataStack.shared.newTaskContext()
         context.name = "fetchCurrentTempBasal"
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: PumpEventStored.self,
             onContext: context,
-            predicate: NSPredicate.recentPumpHistory,
+            predicate: NSPredicate.forPump(.recentPumpHistory, simulated: simulatedPump),
             key: "timestamp",
             ascending: false,
             fetchLimit: 1,
@@ -837,87 +1218,139 @@ final class BaseAPSManager: APSManager, Injectable {
         }
     }
 
-    /// Returns false when the determination is skipped because the pump is suspended.
-    private func enactDetermination() async throws -> Bool {
-        guard let determinationID = try await determinationStorage
-            .fetchLastDeterminationObjectID(predicate: NSPredicate.predicateFor30MinAgoForDetermination).first
-        else {
-            throw APSError.apsError(message: "Determination not found")
+    /// Genuine pump unavailability throws; a valid no-change determination completes successfully.
+    private func enactDetermination(_ determinationID: NSManagedObjectID, inputs: AutomaticDeliveryContext) async throws -> Bool {
+        guard let pump = pumpManager, ObjectIdentifier(pump) == inputs.pumpID else {
+            throw APSError.apsError(message: "Pump changed during determination")
         }
 
-        guard let pump = pumpManager else {
-            throw APSError.apsError(message: "Pump not set")
-        }
-
-        if pump.status.pumpStatus.suspended {
-            info(.loop, "Determination not enacted: pump suspended")
-            return false
+        guard !pump.status.deliveryIsUncertain else { throw PumpManagerError.uncertainDelivery }
+        guard let basalState = pump.status.basalDeliveryState,
+              !basalState.isSuspended, basalState != .pumpInoperable, !pump.status.pumpStatus.suspended else {
+            throw APSError.invalidPumpState(message: "Pump is suspended or unavailable")
         }
 
         // Unable to do temp basal during manual temp basal 😁
-        if isManualTempBasal {
+        if isManualTempBasal || basalState.isManualTempBasal {
             throw APSError.manualBasalTemp(message: "Loop not possible during the manual basal temp")
         }
 
-        let (rateDecimal, durationInSeconds, smbToDeliver) = try await setValues(determinationID: determinationID)
+        let (rateDecimal, durationInSeconds, smbToDeliver, deliverAt) = try await setValues(determinationID: determinationID)
+        func checkDelivery(allowReservedBolus: Bool = false) throws {
+            guard inputs.permitsDelivery(current: automaticDeliveryContext, deliverAt: deliverAt, now: Date()) else {
+                throw AutomaticDeliveryInvalidation.contextChanged
+            }
+            let status = pump.status
+            guard !status.deliveryIsUncertain else { throw PumpManagerError.uncertainDelivery }
+            guard let basalState = status.basalDeliveryState,
+                  !basalState.isSuspended, basalState != .pumpInoperable,
+                  let observed = ConfirmedPumpDeliveryObservation.confirmed(basal: basalState, uncertain: status.deliveryIsUncertain, isCurrentPump: true),
+                  observed.permitsAutomaticDelivery(manualFlag: isManualTempBasal), !status.pumpStatus.suspended else {
+                throw APSError.invalidPumpState(message: "Pump delivery state changed")
+            }
+            guard allowReservedBolus || !status.pumpStatus.bolusing else {
+                throw APSError.forActiveBolus(status.bolusState)
+            }
+        }
+        try checkDelivery()
+        func commandStillValid() -> Bool {
+            do { try checkDelivery(allowReservedBolus: true); return true } catch { return false }
+        }
+
+        if inputs.mode.usesBasalPulse {
+            guard let pulsePump = pump as? HiroPumpCapabilities, pulsePump.hiroSupportsAutomaticBasalPulse else {
+                throw APSError.invalidPumpState(message: String(localized: "Basal pulse requires a supported Medtrum pump"))
+            }
+            if pulsePump.hiroHasActiveBasalPulse {
+                if let rate = rateDecimal, let duration = durationInSeconds,
+                   pulsePump.hiroPermitsProtectivePulseInterruption(rate: rate.doubleValue, duration: duration) {
+                    try await performBasal(pump: pump, rate: rate, duration: duration, validation: commandStillValid)
+                    return (smbToDeliver?.doubleValue ?? 0) <= 0 // A protective interruption does not execute a new SMB.
+                }
+                return false // Supervise the owned pulse; never label a second SMB suggestion as delivered.
+            }
+            if let smb = smbToDeliver, smb.doubleValue > 0 {
+                try await pulsePump.hiroEnactAutomaticBasalPulse(
+                    units: smb.doubleValue,
+                    companionRate: rateDecimal?.doubleValue,
+                    companionMinutes: durationInSeconds.map { Int($0 / 60) },
+                    deliverAt: deliverAt,
+                    durationInSeconds: durationInSeconds,
+                    isValid: commandStillValid
+                )
+                info(.loop, "Native SMB plan accepted through basal pulse; delivery follows confirmed basal history")
+            } else if let rate = rateDecimal, let duration = durationInSeconds {
+                try await performBasal(pump: pump, rate: rate, duration: duration, validation: commandStillValid)
+            }
+            return true // The pulse route cannot fall through to performBolus, including on error.
+        }
 
         if let rate = rateDecimal, let duration = durationInSeconds {
-            try await performBasal(pump: pump, rate: rate, duration: duration)
+            try await performBasal(pump: pump, rate: rate, duration: duration, validation: commandStillValid)
             info(.loop, "Temp basal enacted: \(rate) U/h for \(Int(duration / 60)) min")
         }
 
         // only perform a bolus if smbToDeliver is > 0
         if let smb = smbToDeliver, smb.compare(NSDecimalNumber(value: 0)) == .orderedDescending {
-            try await performBolus(pump: pump, smbToDeliver: smb)
+            try checkDelivery()
+            try await performBolus(pump: pump, smbToDeliver: smb, validation: commandStillValid)
             info(.loop, "SMB enacted: \(smb) U")
         }
         return true
     }
 
     private func setValues(determinationID: NSManagedObjectID) async throws
-        -> (NSDecimalNumber?, TimeInterval?, NSDecimalNumber?)
+        -> (NSDecimalNumber?, TimeInterval?, NSDecimalNumber?, Date)
     {
         let context = CoreDataStack.shared.newTaskContext()
         context.name = "setValues"
         return try await context.perform {
-            do {
-                let determination = try context.existingObject(with: determinationID) as? OrefDetermination
-
-                let rate = determination?.rate
-                let duration = determination?.duration.flatMap { TimeInterval(truncating: $0) * 60 }
-                let smbToDeliver = determination?.smbToDeliver ?? 0
-
-                return (rate, duration, smbToDeliver)
-            } catch {
-                throw error
+            guard let determination = try context.existingObject(with: determinationID) as? OrefDetermination,
+                  !determination.enacted, let deliverAt = determination.deliverAt
+            else {
+                throw APSError.apsError(message: "Determination is missing or already enacted")
             }
+            let duration = determination.duration.map { TimeInterval(truncating: $0) * 60 }
+            return (determination.rate, duration, determination.smbToDeliver, deliverAt)
         }
     }
 
-    private func performBasal(pump: PumpManager, rate: NSDecimalNumber, duration: TimeInterval) async throws {
+    private func performBasal(pump: PumpManager, rate: NSDecimalNumber, duration: TimeInterval,
+                              validation: @escaping () -> Bool) async throws {
         // the algorithm already floored this against the pump's own table, so don't floor it
         // again here: the Decimal -> Double hop can land a hair low and cost a whole increment
         let unitsPerHour = rate.decimalValue.nearestDouble
         if pump.roundToSupportedBasalRate(unitsPerHour: unitsPerHour) != unitsPerHour {
             debug(.pump, "Temp basal \(unitsPerHour) U/h is not on the pump's rate table")
         }
-        try await pump.enactTempBasal(unitsPerHour: unitsPerHour, for: duration)
+        if let guardedPump = pump as? HiroPumpCapabilities {
+            try await guardedPump.hiroEnactGuardedAutomaticTempBasal(
+                unitsPerHour: unitsPerHour,
+                duration: duration,
+                isValid: validation
+            )
+        } else {
+            guard validation() else { throw AutomaticDeliveryInvalidation.contextChanged }
+            try await pump.enactTempBasal(unitsPerHour: unitsPerHour, for: duration)
+        }
     }
 
-    private func performBolus(pump: PumpManager, smbToDeliver: NSDecimalNumber) async throws {
-        try await pump.enactBolus(units: smbToDeliver.decimalValue.nearestDouble, automatic: true)
+    private func performBolus(pump: PumpManager, smbToDeliver: NSDecimalNumber, validation: @escaping () -> Bool) async throws {
+        guard !automaticDeliveryContext.mode.usesBasalPulse else { throw AutomaticDeliveryInvalidation.contextChanged }
+        if let guardedPump = pump as? HiroPumpCapabilities {
+            try await guardedPump.hiroEnactGuardedAutomaticBolus(
+                units: smbToDeliver.decimalValue.nearestDouble,
+                isValid: validation
+            )
+        } else {
+            guard validation() else { throw AutomaticDeliveryInvalidation.contextChanged }
+            try await pump.enactBolus(units: smbToDeliver.decimalValue.nearestDouble, automatic: true)
+        }
         bolusProgress.send(0)
     }
 
-    private func reportEnacted(wasEnacted: Bool) async {
+    private func reportEnacted(_ determinationID: NSManagedObjectID, wasEnacted: Bool) async {
         do {
-            guard let determinationID = try await determinationStorage
-                .fetchLastDeterminationObjectID(predicate: NSPredicate.predicateFor30MinAgoForDetermination).first
-            else {
-                debug(.loop, "No recent determination to mark as enacted")
-                return
-            }
-
             let context = CoreDataStack.shared.newTaskContext()
             context.name = "reportEnacted"
             try await context.perform {
@@ -930,7 +1363,7 @@ final class BaseAPSManager: APSManager, Injectable {
 
                 determinationUpdated.timestamp = Date()
                 determinationUpdated.enacted = wasEnacted
-                determinationUpdated.isUploadedToNS = false
+                determinationUpdated.isUploadedToNS = determinationUpdated.isSimulated?.boolValue == true
 
                 guard context.hasChanges else { return }
                 try context.save()
@@ -1003,19 +1436,63 @@ final class BaseAPSManager: APSManager, Injectable {
         nextLoopUserInitiated = true
     }
 
-    private func processError(_ error: Error) {
+    private func processError(_ error: Error, observedAt: Date = Date(), originPump: String? = nil) {
+        if TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
+           let originPump, pumpManager.flatMap(HiroPumpDeliveryConfirmation.pumpKey) != originPump {
+            info(.alerts, "Ignoring detached pump delivery error")
+            return
+        }
+        if TrioAlertClassifier.categorize(error: error) == .deliveryUncertain,
+           let pump = pumpManager,
+           let capabilities = pump as? HiroPumpCapabilities,
+           !capabilities.hiroIsInoperablePump,
+           let key = capabilities.hiroPumpConfirmationKey,
+           let confirmedAt = capabilities.hiroLastConfirmedSyncAt {
+            if confirmedAt >= observedAt, !pump.status.deliveryIsUncertain {
+                info(.alerts, "Queued delivery error already resolved by fresh current-pump confirmation")
+                (trioAlertManager as? HiroDeliveryConfirmationResolving)?.resolveDeliveryConfirmation(
+                    pump: key, confirmedAt: confirmedAt, deliveryIsUncertain: false)
+                return
+            }
+        }
         lastError.send(error)
-        surfaceErrorIfNeeded(error)
+        surfaceErrorIfNeeded(error, observedAt: observedAt)
     }
 
-    private func surfaceErrorIfNeeded(_ error: Error) {
+    static func shouldSuppressPumpFaultAlert(
+        category: TrioAlertCategory,
+        hasPumpManager: Bool,
+        isOnboarded: Bool,
+        hasNoActiveSession: Bool
+    ) -> Bool {
+        guard category == .hardwareFault || category == .suspendTimeExpired else { return false }
+        return !hasPumpManager || !isOnboarded || hasNoActiveSession
+    }
+
+    private func isPumpReplacementOrNoActiveSession(_ pump: PumpManager?) -> Bool {
+        guard let pump else { return true }
+        if !pump.isOnboarded { return true }
+        if (pump as? HiroPumpCapabilities)?.hiroHasNoActivePumpSession == true { return true }
+        return false
+    }
+
+    private func surfaceErrorIfNeeded(_ error: Error, observedAt: Date) {
         let category = TrioAlertClassifier.categorize(error: error)
+        if Self.shouldSuppressPumpFaultAlert(
+            category: category,
+            hasPumpManager: pumpManager != nil,
+            isOnboarded: pumpManager?.isOnboarded ?? false,
+            hasNoActiveSession: (pumpManager as? HiroPumpCapabilities)?.hiroHasNoActivePumpSession == true
+        ) {
+            debug(.alerts, "Suppressed \(category) alert while no active pump or patch session")
+            return
+        }
         let key = String(describing: category)
 
         if category.shouldFireImmediately || currentLoopUserInitiated {
             transientCategoryFirstSeen.removeValue(forKey: key)
             transientCategoryCount.removeValue(forKey: key)
-            issueAlertForError(error, category: category)
+            issueAlertForError(error, category: category, observedAt: observedAt)
             return
         }
 
@@ -1029,7 +1506,7 @@ final class BaseAPSManager: APSManager, Injectable {
         if dwellMet || countMet {
             transientCategoryFirstSeen.removeValue(forKey: key)
             transientCategoryCount.removeValue(forKey: key)
-            issueAlertForError(error, category: category)
+            issueAlertForError(error, category: category, observedAt: observedAt)
         } else {
             transientCategoryFirstSeen[key] = firstSeen
             transientCategoryCount[key] = count
@@ -1056,21 +1533,40 @@ final class BaseAPSManager: APSManager, Injectable {
         trioAlertManager?.issueAlert(alert)
     }
 
-    private func issueAlertForError(_ error: Error, category: TrioAlertCategory) {
+    private func issueAlertForError(_ error: Error, category: TrioAlertCategory, observedAt: Date) {
         let (title, body) = describeForAlert(error)
         let content = Alert.Content(
             title: title,
             body: body,
             acknowledgeActionButtonLabel: "OK"
         )
+        var metadata: Alert.Metadata?
+        if category == .deliveryUncertain, let pump = pumpManager,
+           let capabilities = pump as? HiroPumpCapabilities,
+           !capabilities.hiroIsInoperablePump,
+           let key = capabilities.hiroPumpConfirmationKey {
+            metadata = [HiroDeliveryConfirmationWindow.markerKey: .init(key),
+                        HiroPumpDeliveryConfirmation.observedAtKey: .init(observedAt.timeIntervalSince1970)]
+        }
         let alert = Alert(
             identifier: Alert.Identifier(managerIdentifier: "trio.aps", alertIdentifier: category.alertIdentifier),
             foregroundContent: content,
             backgroundContent: content,
             trigger: .immediate,
-            interruptionLevel: category.interruptionLevel
+            interruptionLevel: category.interruptionLevel,
+            metadata: metadata
         )
         trioAlertManager?.issueAlert(alert)
+        // Confirmation may have arrived before this queued error established its window.
+        if let pump = pumpManager,
+           let capabilities = pump as? HiroPumpCapabilities,
+           !capabilities.hiroIsInoperablePump,
+           let key = metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String,
+           capabilities.hiroPumpConfirmationKey == key,
+           let confirmedAt = capabilities.hiroLastConfirmedSyncAt {
+            (trioAlertManager as? HiroDeliveryConfirmationResolving)?.resolveDeliveryConfirmation(
+                pump: key, confirmedAt: confirmedAt, deliveryIsUncertain: pump.status.deliveryIsUncertain)
+        }
     }
 
     private func describeForAlert(_ error: Error) -> (title: String, body: String) {
@@ -1083,6 +1579,8 @@ final class BaseAPSManager: APSManager, Injectable {
                         + "\n\n\(inner.localizedDescription)"
                 )
             case let .invalidPumpState(message): return (String(localized: "Pump State Error"), message)
+            case .manualBolusInProgress:
+                return (String(localized: "Manual Bolus in Progress"), apsError.localizedDescription)
             case let .glucoseError(message): return (String(localized: "Glucose Error"), message)
             case let .apsError(message): return (String(localized: "Algorithm Error"), message)
             case let .manualBasalTemp(message): return (String(localized: "Manual Temp Basal Active"), message)
@@ -1163,6 +1661,10 @@ extension BaseAPSManager: SettingsObserver {
     func settingsDidChange(_ settings: TrioSettings) {
         let previous = lastDosingMode
         lastDosingMode = settings.dosingMode
+        if settings.dosingMode.usesBasalPulse, previous != settings.dosingMode {
+            Task { @MainActor in await CriticalAlertAlarmScheduler.requestAuthorization() }
+        }
+        if settings.dosingMode.automation == .off { Task { await loopGuard.cancelPendingRetry() } }
 
         // Only basal testing clears a running temp. Elsewhere it may be protecting against a low,
         // and dropping back to scheduled basal would remove that protection.

@@ -1,17 +1,23 @@
+import BackgroundKeepAliveKit
 import Combine
 import CoreData
 import Foundation
 import LoopKit
 import LoopKitUI
+import MockKit
 import SwiftDate
 import Swinject
 import UIKit
 
 protocol FetchGlucoseManager: SourceInfoProvider {
     func updateGlucoseSource(cgmGlucoseSourceType: CGMType, cgmGlucosePluginId: String, newManager: CGMManagerUI?)
-    func deleteGlucoseSource() async
+    func deleteGlucoseSource(ifManager: ObjectIdentifier?, source: ObjectIdentifier?, revision: UUID?) async
     func removeCalibrations()
-    func newGlucoseFromCgmManager(newGlucose: [BloodGlucose])
+    func newGlucoseFromCgmManager(newGlucose: [BloodGlucose], revision: UUID, completion: @escaping (Bool) -> Void)
+    func requestRecovery(completion: @escaping @Sendable (Bool) -> Void)
+    func requestRecovery(isAuthorized: @escaping @Sendable () -> Bool, completion: @escaping @Sendable (Bool) -> Void)
+    var recoverySourceRevision: UUID { get }
+    var freshnessSourceID: String { get }
     /// Notes to Nightscout a sensor state without reliable glucose, once per
     /// state; see `CGMSensorStateLog`. Call on every reading.
     func reportCGMSensorObservation(_ observation: CGMSensorObservation)
@@ -23,6 +29,7 @@ protocol FetchGlucoseManager: SourceInfoProvider {
     var settingsManager: SettingsManager! { get }
     var shouldSyncToRemoteService: Bool { get }
     var cgmDisplayState: CurrentValueSubject<CgmDisplayState?, Never> { get }
+    var xDrip4iOSCGMState: CurrentValueSubject<XDrip4iOSCGMState?, Never> { get }
     var cgmProgressHighlight: CurrentValueSubject<DeviceLifecycleProgress?, Never> { get }
     /// Routes CGMManager-issued alerts (sensor failure, signal loss, expiry,
     /// etc.) into the unified `TrioAlertManager` pipeline. Read by
@@ -31,12 +38,25 @@ protocol FetchGlucoseManager: SourceInfoProvider {
 }
 
 extension FetchGlucoseManager {
+    func deleteGlucoseSource() async { await deleteGlucoseSource(ifManager: nil, source: nil, revision: nil) }
+    var freshnessSourceID: String { cgmGlucoseSourceType.rawValue }
+    var recoverySourceRevision: UUID { UUID(uuidString: "00000000-0000-0000-0000-000000000000")! }
+    func requestRecovery(isAuthorized: @escaping @Sendable () -> Bool, completion: @escaping @Sendable (Bool) -> Void) {
+        guard isAuthorized() else { completion(false); return }
+        requestRecovery(completion: completion)
+    }
+    func requestRecovery(completion: @escaping @Sendable (Bool) -> Void) { completion(false) }
     func updateGlucoseSource(cgmGlucoseSourceType: CGMType, cgmGlucosePluginId: String) {
         updateGlucoseSource(cgmGlucoseSourceType: cgmGlucoseSourceType, cgmGlucosePluginId: cgmGlucosePluginId, newManager: nil)
     }
 }
 
 final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
+    private let sourceChangeLock = NSRecursiveLock()
+    private let freshnessIdentity = KeepAliveSourceIdentity()
+    var freshnessSourceID: String { freshnessIdentity.id }
+    private typealias SourceResult = (glucose: [BloodGlucose], owner: String, revision: UUID)
+    var recoverySourceRevision: UUID { deviceDataManager.glucoseSourceRevision }
     private let processQueue = DispatchQueue(label: "BaseGlucoseManager.processQueue")
 
     @Injected() var broadcaster: Broadcaster!
@@ -55,6 +75,8 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     private let sensorStateLock = NSRecursiveLock()
 
     private var lifetime = Lifetime()
+    // Mutated on processQueue only. Completed one-shot requests must not live with the timer.
+    private var recoveryRequests = [UUID: AnyCancellable]()
     private let timer = DispatchTimer(timeInterval: 1.minutes.timeInterval)
     var cgmGlucoseSourceType: CGMType = .none
     var cgmGlucosePluginId: String = ""
@@ -99,35 +121,33 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     private func subscribe() {
         timer.publisher
             .receive(on: processQueue)
-            .flatMap { [self] _ -> AnyPublisher<[BloodGlucose], Never> in
-                if let glucoseSource = self.glucoseSource {
-                    return glucoseSource.fetch(self.timer).eraseToAnyPublisher()
-                } else {
-                    return Empty(completeImmediately: false).eraseToAnyPublisher()
+            .flatMap { [weak self] _ -> AnyPublisher<SourceResult, Never> in
+                guard let self else { return Empty<SourceResult, Never>().eraseToAnyPublisher() }
+                let (source, owner, revision) = self.sourceChangeLock.perform {
+                    (self.glucoseSource, self.freshnessSourceID, self.recoverySourceRevision)
                 }
+                guard let source else { return Empty<SourceResult, Never>().eraseToAnyPublisher() }
+                return source.fetch(self.timer)
+                    .map { (glucose: $0, owner: owner, revision: revision) }
+                    .eraseToAnyPublisher()
             }
-            .sink { glucose in
-                debug(.cgm, "Glucose source returned \(glucose.count) readings")
-                Publishers.CombineLatest(
-                    Just(glucose),
-                    Just(self.glucoseStorage.syncDate())
-                )
-                .eraseToAnyPublisher()
-                .sink { newGlucose, syncDate in
-                    self.glucoseStoreAndHeartLock.wait()
-                    Task {
-                        do {
-                            try await self.glucoseStoreAndHeartDecision(
-                                syncDate: syncDate,
-                                glucose: newGlucose
-                            )
-                        } catch {
-                            warning(.cgm, "Storing glucose failed", error: error)
-                        }
-                        self.glucoseStoreAndHeartLock.signal()
+            .receive(on: processQueue)
+            .sink { [weak self] result in
+                guard let self, self.recoverySourceRevision == result.revision else { return }
+                debug(.cgm, "Glucose source returned \(result.glucose.count) readings")
+                self.glucoseStoreAndHeartLock.wait()
+                let syncDate = self.glucoseStorage.syncDate()
+                Task {
+                    defer { self.glucoseStoreAndHeartLock.signal() }
+                    do {
+                        try await self.glucoseStoreAndHeartDecision(
+                            syncDate: syncDate, glucose: result.glucose,
+                            isAuthorized: { self.recoverySourceRevision == result.revision }, sourceID: result.owner
+                        )
+                    } catch {
+                        warning(.cgm, "Storing glucose failed", error: error)
                     }
                 }
-                .store(in: &self.lifetime)
             }
             .store(in: &lifetime)
         timer.fire()
@@ -136,36 +156,90 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         broadcaster.register(SettingsObserver.self, observer: self)
     }
 
+    /// Uses the same source and serialized storage path for plugins, xDrip and Nightscout.
+    func requestRecovery(completion: @escaping @Sendable (Bool) -> Void) {
+        requestRecovery(isAuthorized: { true }, completion: completion)
+    }
+
+    func requestRecovery(isAuthorized: @escaping @Sendable () -> Bool, completion: @escaping @Sendable (Bool) -> Void) {
+        let (revision, owner) = sourceChangeLock.perform { (recoverySourceRevision, freshnessSourceID) }
+        let current: @Sendable () -> Bool = { [weak self] in
+            isAuthorized() && self?.recoverySourceRevision == revision
+        }
+        processQueue.async { [weak self] in
+            guard let self, current(), let source = self.glucoseSource else { completion(false); return }
+            let token = UUID()
+            self.recoveryRequests[token] = source.fetch(nil)
+                .prefix(1)
+                .timeout(15, scheduler: self.processQueue)
+                .replaceEmpty(with: [])
+                .receive(on: self.processQueue)
+                .sink(receiveCompletion: { [weak self] _ in
+                    self?.recoveryRequests[token] = nil
+                }, receiveValue: { glucose in
+                    self.glucoseStoreAndHeartLock.wait()
+                    let syncDate = self.glucoseStorage.syncDate()
+                    Task {
+                        defer { self.glucoseStoreAndHeartLock.signal() }
+                        guard current() else { completion(false); return }
+                        do {
+                            let stored = try await self.glucoseStoreAndHeartDecision(syncDate: syncDate, glucose: glucose, isAuthorized: current, sourceID: owner)
+                            completion(current() && stored)
+                        } catch {
+                            warning(.cgm, "Recovery storage failed", error: error)
+                            completion(false)
+                        }
+                    }
+                })
+        }
+    }
+
     /// Store new glucose readings from the CGM manager
     ///
     /// This function enables plugin CGM managers to send new glucose readings directly
     /// to the FetchGlucoseManager, bypassing the Combine pipeline. By bypassing the
     /// Combine pipeline CGM managers can send backfill glucose readings, which come
     /// right after a new glucose reading, typically.
-    func newGlucoseFromCgmManager(newGlucose: [BloodGlucose]) {
+    func newGlucoseFromCgmManager(newGlucose: [BloodGlucose], revision: UUID, completion: @escaping (Bool) -> Void) {
+        let (currentRevision, owner) = sourceChangeLock.perform { (recoverySourceRevision, freshnessSourceID) }
+        guard revision == currentRevision else { completion(false); return }
         glucoseStoreAndHeartLock.wait()
         let syncDate = glucoseStorage.syncDate()
         Task {
+            let outcome: Bool
             do {
                 try await glucoseStoreAndHeartDecision(
                     syncDate: syncDate,
-                    glucose: newGlucose
+                    glucose: newGlucose,
+                    isAuthorized: { self.recoverySourceRevision == revision }, sourceID: owner
                 )
+                outcome = recoverySourceRevision == revision
             } catch {
                 warning(.cgm, "Storing glucose from the CGM failed", error: error)
+                outcome = false
             }
             glucoseStoreAndHeartLock.signal()
+            completion(outcome)
         }
     }
 
     let cgmDisplayState = CurrentValueSubject<CgmDisplayState?, Never>(nil)
+    let xDrip4iOSCGMState = CurrentValueSubject<XDrip4iOSCGMState?, Never>(nil)
     let cgmProgressHighlight = CurrentValueSubject<DeviceLifecycleProgress?, Never>(nil)
     private var cgmStatusSubscriptions = Set<AnyCancellable>()
 
     var glucoseSource: GlucoseSource? {
         didSet {
+            deviceDataManager.glucoseSourceRevision = UUID()
             // Drop prior subscriptions so source swaps don't dupe emissions.
             cgmStatusSubscriptions.removeAll()
+            let appGroupSource = glucoseSource as? AppGroupSource
+            // Clear bridge metadata immediately when switching away from the app group.
+            xDrip4iOSCGMState.value = appGroupSource?.xDrip4iOSCGMState.value
+            appGroupSource?.xDrip4iOSCGMState
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] state in self?.xDrip4iOSCGMState.value = state }
+                .store(in: &cgmStatusSubscriptions)
             cgmDisplayState.value = glucoseSource?.cgmDisplayState.value
             cgmProgressHighlight.value = glucoseSource?.cgmProgressHighlight.value
             guard let glucoseSource else { return }
@@ -202,18 +276,40 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     func startCGMSensorSession(startedAt: Date) {
-        sensorStateLock.perform { sensorStateLog.startSensor(startedAt: startedAt) }
+        let changed = sensorStateLock.perform {
+            guard sensorStateLog.sensorSessionStart != startedAt else { return false }
+            sensorStateLog.startSensor(startedAt: startedAt)
+            return true
+        }
+        if changed {
+            removeCalibrations()
+            HiroRapidGlucoseAlarms.shared.reset()
+            Self.notifySensorChange()
+        }
     }
 
-    @MainActor func deleteGlucoseSource() async {
-        cgmManager = nil
-        glucoseSource = nil
-        settingsManager.settings.cgm = cgmDefaultModel.type
-        settingsManager.settings.cgmPluginIdentifier = cgmDefaultModel.id
-        updateGlucoseSource(
-            cgmGlucoseSourceType: cgmDefaultModel.type,
-            cgmGlucosePluginId: cgmDefaultModel.id
-        )
+    static func ownsPluginCallback(
+        manager: ObjectIdentifier?, currentManager: ObjectIdentifier?, source: ObjectIdentifier?, currentSource: ObjectIdentifier?,
+        revision: UUID?, currentRevision: UUID
+    ) -> Bool {
+        manager != nil && manager == currentManager && source != nil && source == currentSource && revision == currentRevision
+    }
+
+    @MainActor func deleteGlucoseSource(ifManager expected: ObjectIdentifier?, source: ObjectIdentifier?, revision: UUID?) async {
+        sourceChangeLock.perform {
+            if let expected {
+                guard Self.ownsPluginCallback(
+                    manager: expected, currentManager: cgmManager.map { ObjectIdentifier($0 as AnyObject) },
+                    source: source, currentSource: glucoseSource.map { ObjectIdentifier($0 as AnyObject) },
+                    revision: revision, currentRevision: recoverySourceRevision
+                ) else { return }
+            }
+            cgmManager = nil
+            glucoseSource = nil
+            settingsManager.settings.cgm = cgmDefaultModel.type
+            settingsManager.settings.cgmPluginIdentifier = cgmDefaultModel.id
+            updateGlucoseSource(cgmGlucoseSourceType: cgmDefaultModel.type, cgmGlucosePluginId: cgmDefaultModel.id)
+        }
     }
 
     func saveConfigManager() {
@@ -236,6 +332,17 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     func updateGlucoseSource(cgmGlucoseSourceType: CGMType, cgmGlucosePluginId: String, newManager: CGMManagerUI?) {
+        sourceChangeLock.lock()
+        defer { sourceChangeLock.unlock() }
+        let replacing = KeepAliveSourceIdentity.isReplacement(
+            current: cgmManager.map { $0 as AnyObject }, proposed: newManager.map { $0 as AnyObject }
+        )
+        let type = cgmGlucoseSourceType.rawValue
+        // Native selections historically passed their type as the plug-in ID on
+        // onboarding and an empty string on relaunch. Preserve either existing epoch.
+        let native = cgmGlucoseSourceType != .plugin
+        freshnessIdentity.select(type + "/" + (native ? "" : cgmGlucosePluginId), replacing: replacing,
+                                 legacySelection: native ? type + "/" + type : nil)
         // if changed, remove all calibrations
         if self.cgmGlucoseSourceType != cgmGlucoseSourceType || self.cgmGlucosePluginId != cgmGlucosePluginId {
             info(
@@ -255,11 +362,18 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         // if plugin, if not the same pluginID, need to reset the cgmManager
         // if plugin and newManager provides, update cgmManager
         if let manager = newManager {
+            if replacing {
+                glucoseSource = nil
+                removeCalibrations()
+            }
             cgmManager = manager
-            removeCalibrations()
         } else if self.cgmGlucoseSourceType == .plugin, cgmManager == nil, let rawCGMManager = rawCGMManager {
-            cgmManager = cgmManagerFromRawValue(rawCGMManager)
-            updateManagerUnits(cgmManager)
+            if let restored = cgmManagerFromRawValue(rawCGMManager) {
+                cgmManager = restored
+                updateManagerUnits(restored)
+            } else {
+                warning(.cgm, "CGM state could not be restored; preserved its saved configuration")
+            }
 
         } else {
             saveConfigManager()
@@ -287,6 +401,8 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         // Only an active plugin CGM with its own BLE connection can wake the app; otherwise the pump must heartbeat
         let cgmProvidesHeartbeat = cgmGlucoseSourceType == .plugin && (cgmManager?.providesBLEHeartbeat ?? false)
         deviceDataManager.updateCGMHeartbeatCapability(providesBLEHeartbeat: cgmProvidesHeartbeat)
+        // A replacement or sensor-clock update may have no glucose to publish during warmup.
+        Task { @MainActor in BackgroundKeepAlive.shared.settingsChanged() }
     }
 
     /// Upload cgmManager from raw value
@@ -299,77 +415,81 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         return Manager.init(rawState: rawState)
     }
 
-    private func glucoseStoreAndHeartDecision(syncDate: Date, glucose: [BloodGlucose]) async throws {
-        // calibration add if required only for sensor
+    @discardableResult private func glucoseStoreAndHeartDecision(
+        syncDate: Date, glucose: [BloodGlucose], isAuthorized: @Sendable () -> Bool = { true }, sourceID: String? = nil
+    ) async throws -> Bool {
+        guard isAuthorized() else { return false }
+        if glucose.contains(where: \.isSimulated),
+           let pump = deviceDataManager.pumpManager, !(pump is MockPumpManager) { return false }
         let newGlucose = overcalibrate(entries: glucose.filter { $0.sgv != nil })
+        // Alarm-only raw cadence, before persistence frequency selection and smoothing.
+        sourceChangeLock.perform {
+            guard isAuthorized() else { return }
+            HiroRapidGlucoseAlarms.shared.consume(newGlucose, source: sourceID ?? freshnessSourceID,
+                units: settingsManager.settings.units, expectedInterval: cgmManager?.expectedGlucoseSampleInterval)
+        }
+        var backgroundTaskID = startBackgroundTask(withName: "Glucose Store and Heartbeat Decision")
+        defer { endBackgroundTaskSafely(&backgroundTaskID, taskName: "Glucose Store and Heartbeat Decision") }
 
-        var filteredByDate: [BloodGlucose] = []
-        var filtered: [BloodGlucose] = []
-
-        // Start background task
-        var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-        backgroundTaskID = startBackgroundTask(withName: "Glucose Store and Heartbeat Decision")
-
-        // Check if sensor emitted calibrations
         let calibrations = glucose.filter { $0.mbg != nil }
-        if calibrations.isNotEmpty {
-            debug(.cgm, "Storing \(calibrations.count) calibrations")
+        if !calibrations.isEmpty {
+            guard isAuthorized() else { return false }
             try await glucoseStorage.storeGlucose(calibrations)
         }
 
-        guard newGlucose.isNotEmpty else {
-            endBackgroundTaskSafely(&backgroundTaskID, taskName: "Glucose Store and Heartbeat Decision")
-            return
-        }
-
-        let backfillGlucose = newGlucose.filter { $0.dateString <= syncDate }
-        if backfillGlucose.isNotEmpty {
-            debug(.cgm, "Backfilling \(backfillGlucose.count) glucose readings")
+        let backfill = newGlucose.filter { $0.dateString <= syncDate }
+        var storedBackfill: [BloodGlucose] = []
+        if !backfill.isEmpty, isAuthorized() {
             do {
-                try await glucoseStorage.backfillGlucose(backfillGlucose)
+                storedBackfill = try await glucoseStorage.backfillGlucose(backfill)
+                reportAcceptedSamples(storedBackfill, sourceID: sourceID)
             } catch {
-                warning(.cgm, "Backfilling glucose failed", error: error)
+                warning(.cgm, "Backfill glucose failed", error: error)
             }
         }
 
-        filteredByDate = newGlucose.filter { $0.dateString > syncDate }
-        filtered = glucoseStorage.filterTooFrequentGlucose(filteredByDate, at: syncDate)
-        if filtered.count < filteredByDate.count {
-            debug(
-                .cgm,
-                "Skipped \(filteredByDate.count - filtered.count) glucose readings too close to last CGM reading at \(syncDate)"
-            )
-        }
-
-        guard filtered.isNotEmpty else {
-            endBackgroundTaskSafely(&backgroundTaskID, taskName: "Glucose Store and Heartbeat Decision")
-            return
-        }
-        debug(.cgm, "Storing \(filtered.count) new glucose readings")
-
-        try await glucoseStorage.storeGlucose(filtered)
-
+        let fresh = glucoseStorage.filterTooFrequentGlucose(newGlucose.filter { $0.dateString > syncDate }, at: syncDate)
+        guard !fresh.isEmpty, isAuthorized() else { return storedBackfill.contains(where: Self.isValidStoredSample) }
+        let stored = try await glucoseStorage.storeGlucose(fresh)
+        guard !stored.isEmpty else { return storedBackfill.contains(where: Self.isValidStoredSample) }
+        reportAcceptedSamples(stored, sourceID: sourceID, fresh: true)
         if settingsManager.settings.smoothGlucose {
             let smoothingContext = CoreDataStack.shared.newTaskContext()
-            smoothingContext.name = "exponentialSmoothingGlucose"
-            await exponentialSmoothingGlucose(context: smoothingContext)
+            smoothingContext.name = "smoothingGlucose"
+            await applyGlucoseSmoothing(context: smoothingContext)
         }
 
-        // Push the fresh reading schedule so the pump can align its BLE heartbeat
+        guard isAuthorized() else { return false }
         deviceDataManager.updatePumpBLEHeartbeat(
-            lastCGMReadingDate: filtered.map(\.dateString).max(),
+            lastCGMReadingDate: stored.map(\.dateString).max(),
             expectedCGMReadingInterval: cgmManager?.expectedGlucoseSampleInterval
         )
-
         deviceDataManager.heartbeat(date: Date())
-
         TelemetryClient.shared.checkAndSendIfOverdueInBackground()
+        return (stored + storedBackfill).contains(where: Self.isValidStoredSample)
+    }
 
-        endBackgroundTaskSafely(&backgroundTaskID, taskName: "Glucose Store and Heartbeat Decision")
+    private static func isValidStoredSample(_ sample: BloodGlucose) -> Bool {
+        sample.mbg == nil && (sample.glucose ?? 0) > 0 && (sample.noise ?? 0) < 3
+            && sample.dateString <= Date().addingTimeInterval(BaseGlucoseStorage.maxFutureClockSkew)
     }
 
     func sourceInfo() -> [String: Any]? {
         glucoseSource?.sourceInfo()
+    }
+
+    private func reportAcceptedSamples(_ samples: [BloodGlucose], sourceID: String?, fresh: Bool = false) {
+        sourceChangeLock.lock()
+        defer { sourceChangeLock.unlock() }
+        guard let sourceID, sourceID == freshnessSourceID else { return }
+        let valid = samples.filter(Self.isValidStoredSample)
+        guard let latest = valid.max(by: { $0.dateString < $1.dateString }) else { return }
+        let cgmCapabilities = cgmManager as? HiroCGMCapabilities
+        if fresh, cgmGlucoseSourceType == .plugin, cgmCapabilities?.hiroRecordsLibreCalibration == true {
+            calibrationService.recordLibreSample(latest)
+        }
+        cgmCapabilities?.hiroRecordAcceptedReadings(at: Set(valid.map(\.dateString)))
+        BackgroundKeepAlive.reportStoredSample(at: latest.dateString, sourceID: sourceID)
     }
 
     private func overcalibrate(entries: [BloodGlucose]) -> [BloodGlucose] {
@@ -383,7 +503,7 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
         if let overcalibration = overcalibration {
             return entries.map { entry in
                 var entry = entry
-                guard entry.glucose != nil else { return entry }
+                guard entry.glucose != nil, (entry.noise ?? 0) < 3 else { return entry }
                 entry.glucose = Int(overcalibration(entry.glucose!))
                 entry.sgv = Int(overcalibration(entry.sgv!))
                 return entry
@@ -426,6 +546,7 @@ extension CGMManager {
 extension BaseFetchGlucoseManager: SettingsObserver {
     /// Smooth glucose data when smoothing is turned on.
     func settingsDidChange(_: TrioSettings) {
+        Task { @MainActor in BackgroundKeepAlive.shared.settingsChanged() }
         let smoothingWasEnabled = shouldSmoothGlucose
         let smoothingIsEnabled = settingsManager.settings.smoothGlucose
         shouldSmoothGlucose = smoothingIsEnabled
@@ -437,9 +558,9 @@ extension BaseFetchGlucoseManager: SettingsObserver {
 
             self.glucoseStoreAndHeartLock.wait()
             Task {
-                let context = CoreDataStack.shared.newTaskContext()
-                context.name = "exponentialSmoothingGlucose"
-                await self.exponentialSmoothingGlucose(context: context)
+                let smoothingContext = CoreDataStack.shared.newTaskContext()
+                smoothingContext.name = "smoothingGlucose"
+                await self.applyGlucoseSmoothing(context: smoothingContext)
                 self.glucoseStoreAndHeartLock.signal()
             }
         }
@@ -448,29 +569,27 @@ extension BaseFetchGlucoseManager: SettingsObserver {
 
 extension BaseFetchGlucoseManager {
     func fetchGlucose(context: NSManagedObjectContext) async throws -> [NSManagedObjectID] {
-        // Compound predicate: time window + non-manual + valid date
-        let timePredicate = NSPredicate.predicateForOneDayAgoInMinutes
+        // 34 h (24 h + 10 h maximum DIA), the history AndroidAPS feeds its smoother.
+        let timePredicate = NSPredicate.predicateForThirtyFourHoursAgo
         let manualPredicate = NSPredicate.cgmGlucose
         let datePredicate = NSPredicate(format: "date != nil")
 
         let compoundPredicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             timePredicate,
             manualPredicate,
-            datePredicate
+            datePredicate,
+            BaseGlucoseStorage.provenancePredicate(simulated: settingsManager.settings.cgm == .simulator)
         ])
 
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: GlucoseStored.self,
             onContext: context,
-            // Predicate must cover at least the full glucose horizon used by downstream algorithm consumers.
-            // If autosens / oref / smoothing logic ever starts looking back further (e.g. 36h),
-            // this fetch window must be expanded accordingly.
-            // Fetch descending (newest first) so the limit always keeps the most recent 350 readings.
-            // Reversed before return so callers receive oldest-first (chronological) order.
+            // Newest first so the cap keeps the most recent; reversed below. 500 covers 34 h at 5-min spacing
+            // (408 readings); a 1-min CGM gets its newest 8 h.
             predicate: compoundPredicate,
             key: "date",
             ascending: false,
-            fetchLimit: 350
+            fetchLimit: 500
         )
 
         guard let glucoseArray = results as? [GlucoseStored] else {
@@ -480,38 +599,19 @@ extension BaseFetchGlucoseManager {
         return Array(glucoseArray.map(\.objectID).reversed())
     }
 
-    /// CoreData-friendly AAPS exponential smoothing + storage.
-    /// - Important: Only stores `smoothedGlucose`. UI/alerts should still use `glucose`.
-    ///
-    func exponentialSmoothingGlucose(context: NSManagedObjectContext) async {
+    /// Writes the UKF's values to `smoothedGlucose` and logs them beside the exponential smoother's for
+    /// comparison. UI and alerts keep using `glucose`.
+    func applyGlucoseSmoothing(context: NSManagedObjectContext) async {
         let startTime = Date()
-
         do {
-            // get objectIDs
             let objectIDs = try await fetchGlucose(context: context)
 
             try await context.perform {
-                // Load managed objects from object IDs
-                // Filtering (isManual, date) already done at DB level in fetchGlucose
                 let glucoseReadings = objectIDs.compactMap {
                     context.object(with: $0) as? GlucoseStored
                 }
-
                 guard !glucoseReadings.isEmpty else { return }
-
-                // Static method call to avoid self-capture
-                Self.applyExponentialSmoothingAndStore(
-                    glucoseReadings: glucoseReadings,
-                    minimumWindowSize: 4,
-                    maximumAllowedGapMinutes: 12,
-                    xDripErrorGlucose: 38,
-                    minimumSmoothedGlucose: 39,
-                    firstOrderWeight: 0.4,
-                    firstOrderAlpha: 0.5,
-                    secondOrderAlpha: 0.4,
-                    secondOrderBeta: 1.0
-                )
-
+                Self.applySmoothingAndStore(glucoseReadings: glucoseReadings)
                 try context.save()
             }
 
@@ -522,121 +622,117 @@ extension BaseFetchGlucoseManager {
         }
     }
 
-    private static func applyExponentialSmoothingAndStore(
-        glucoseReadings data: [GlucoseStored],
-        minimumWindowSize: Int,
-        maximumAllowedGapMinutes: Int,
-        xDripErrorGlucose: Int,
-        minimumSmoothedGlucose: Decimal,
-        firstOrderWeight: Decimal,
-        firstOrderAlpha: Decimal,
-        secondOrderAlpha: Decimal,
-        secondOrderBeta: Decimal
-    ) {
-        guard !data.isEmpty else { return }
+    /// The UKF keeps learned state across cycles (as AAPS does), so one shared instance, serialised by
+    /// `smootherLock` and saved under `ukfStateKey` so it survives a restart.
+    private static let smootherLock = NSLock()
+    private static let ukfStateKey = "adaptiveSmoothing.ukfPersistedState"
+    /// Set from the CGM sensor-start path; the next pass resets learning, as AAPS does on SENSOR_CHANGE.
+    private static var pendingSensorChange = false
+    private static var didRestoreUkfState = false
+    private static var sharedSmoother = makeSharedSmoother()
 
-        // Determine the size of the valid most-recent smoothing window.
-        // We walk adjacent pairs from newest -> oldest to preserve the same window semantics
-        // as the original implementation, but avoid manual reverse indexing.
-        var validWindowCount = max(data.count - 1, 0)
+    private static func makeSharedSmoother() -> UnscentedKalmanFilter {
+        UnscentedKalmanFilter(sensorChangedSinceLastCall: {
+            let changed = pendingSensorChange
+            pendingSensorChange = false
+            return changed
+        })
+    }
 
-        for (recentOffset, pair) in zip(data.dropFirst().reversed(), data.dropLast().reversed()).enumerated() {
-            let (newer, older) = pair
+    static func notifySensorChange() {
+        smootherLock.lock()
+        pendingSensorChange = true
+        smootherLock.unlock()
+    }
 
-            guard let newerDate = newer.date, let olderDate = older.date else { continue }
+    /// Clean-start smoother with no persisted state, for test isolation.
+    static func resetSharedSmoother() {
+        smootherLock.lock()
+        sharedSmoother = makeSharedSmoother()
+        pendingSensorChange = false
+        didRestoreUkfState = true
+        UserDefaults.standard.removeObject(forKey: ukfStateKey)
+        smootherLock.unlock()
+    }
 
-            let gapSeconds = newerDate.timeIntervalSince(olderDate)
-            let gapMinutesRounded = Int((gapSeconds / 60.0).rounded())
+    /// `data` is oldest-first. Runs on the context queue; static to avoid capturing self.
+    static func applySmoothingAndStore(glucoseReadings data: [GlucoseStored]) {
+        let exponential = ExponentialSmoother.smooth(values: data.map { Int($0.glucose) }, dates: data.map(\.date))
+        let ukf = ukfSmoothed(data)
 
-            if gapMinutesRounded >= maximumAllowedGapMinutes {
-                validWindowCount = recentOffset + 1 // include the more recent reading
-                break
+        for (stored, value) in zip(data, ukf.values) {
+            // A 38 holds no smoothed value, clearing one an earlier build wrote, so oref reads the raw error value
+            if stored.glucose == 38 {
+                stored.smoothedGlucose = nil
+                continue
             }
+            guard let value else { continue }
+            stored.smoothedGlucose = value as NSDecimalNumber
+        }
 
-            // Ported from AAPS: 38 mg/dL may represent an xDrip error state.
-            if Int(newer.glucose) == xDripErrorGlucose {
-                validWindowCount = recentOffset // exclude this 38 value
-                break
+        func describe(_ values: [Decimal?]) -> String {
+            guard let now = values.last ?? nil else { return "nil" }
+            let previous = values.count > 1 ? values[values.count - 2] : nil
+            return "\(now)" + (previous.map { " (delta \(now - $0))" } ?? "")
+        }
+        debug(
+            .cgm,
+            "Smoothing in mg/dL (ukf feeds oref): raw=\(data.last.map { Int($0.glucose) } ?? 0) " +
+                "exponential=\(describe(exponential)) ukf=\(describe(ukf.values)) " +
+                "ukfWindow=\(ukf.windowCount) points learnedR=\(String(format: "%.1f", ukf.learnedR)) (mg/dL)²" +
+                (ukf.didReset ? " ukfLearningReset" : "")
+        )
+    }
+
+    /// UKF values aligned with `data` (oldest-first): nil for rows before the newest gap of 12 min or
+    /// more or the newest 38, floored raw while fewer than 4 readings follow it (as the exponential
+    /// smoother does).
+    private static func ukfSmoothed(_ data: [GlucoseStored])
+        -> (values: [Decimal?], windowCount: Int, learnedR: Double, didReset: Bool)
+    {
+        let minimumSmoothedGlucose: Decimal = 39
+        let timestamps = data.map { $0.date.map { Int64($0.timeIntervalSince1970 * 1000) } }
+        let newestFirst = zip(data, timestamps).reversed().compactMap { stored, ts in
+            ts.map { InMemoryGlucoseValue(timestamp: $0, value: Double(stored.glucose)) }
+        }
+        let window = GlucoseBucketing.recentWindow(newestFirst)
+        var values = [Decimal?](repeating: nil, count: data.count)
+
+        smootherLock.lock()
+        defer { smootherLock.unlock() }
+        if !didRestoreUkfState {
+            if let saved = UserDefaults.standard.data(forKey: ukfStateKey),
+               let state = try? JSONDecoder().decode(UnscentedKalmanFilter.PersistedState.self, from: saved)
+            {
+                sharedSmoother.restore(state)
             }
+            didRestoreUkfState = true
         }
 
-        // Not enough recent contiguous readings to smooth (e.g. after CGM gap).
-        // IMPORTANT: Only apply fallback to the recent window, not all data.
-        // Otherwise a recent gap would overwrite historical smoothed values.
-        guard validWindowCount >= minimumWindowSize else {
-            let recentWindow = data.suffix(validWindowCount)
+        // A merge keeps the newest timestamp, so absorbed rows sit up to 2 min before the oldest point.
+        guard let oldest = window.last?.timestamp else {
+            return (values, 0, sharedSmoother.persistedState.learnedR, false)
+        }
+        let cutoff = oldest - 2 * 60000
+        let rows = data.indices.filter { (timestamps[$0] ?? .min) >= cutoff && data[$0].glucose > 38 }
 
-            for object in recentWindow {
-                let raw = Decimal(Int(object.glucose))
-                object.smoothedGlucose = max(raw, minimumSmoothedGlucose) as NSDecimalNumber
-            }
-
-            return
+        // Count stored readings, as the exponential smoother does, not merged points.
+        guard rows.count >= 4 else {
+            for i in rows { values[i] = max(Decimal(Int(data[i].glucose)), minimumSmoothedGlucose) }
+            return (values, window.count, sharedSmoother.persistedState.learnedR, false)
         }
 
-        // Restrict smoothing to the valid most-recent window, still in chronological order.
-        let validWindow = data.suffix(validWindowCount)
-
-        guard let oldest = validWindow.first else { return }
-
-        // ---- 1st order smoothing ----
-        var firstOrderSmoothed: [Decimal] = []
-        firstOrderSmoothed.reserveCapacity(validWindow.count)
-
-        var firstOrderCurrent = Decimal(Int(oldest.glucose))
-        firstOrderSmoothed.append(firstOrderCurrent)
-
-        for sample in validWindow.dropFirst() {
-            let raw = Decimal(Int(sample.glucose))
-            firstOrderCurrent = firstOrderCurrent + firstOrderAlpha * (raw - firstOrderCurrent)
-            firstOrderSmoothed.append(firstOrderCurrent)
+        let sessionBefore = sharedSmoother.persistedState.sensorSessionId
+        let grid = sharedSmoother.smooth(window)
+        let state = sharedSmoother.persistedState
+        if let encoded = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(encoded, forKey: ukfStateKey)
         }
 
-        // ---- 2nd order smoothing ----
-        let secondOrderInput = Array(validWindow)
-        guard secondOrderInput.count >= 2 else { return }
-
-        var secondOrderSmoothed: [Decimal] = []
-        secondOrderSmoothed.reserveCapacity(secondOrderInput.count)
-
-        var secondOrderDeltas: [Decimal] = []
-        secondOrderDeltas.reserveCapacity(secondOrderInput.count)
-
-        var previousSecondOrderSmoothed = Decimal(Int(secondOrderInput[0].glucose))
-        var previousSecondOrderDelta =
-            Decimal(Int(secondOrderInput[1].glucose) - Int(secondOrderInput[0].glucose))
-
-        secondOrderSmoothed.append(previousSecondOrderSmoothed)
-        secondOrderDeltas.append(previousSecondOrderDelta)
-
-        for sample in secondOrderInput.dropFirst() {
-            let raw = Decimal(Int(sample.glucose))
-
-            let nextSmoothed =
-                secondOrderAlpha * raw
-                    + (1 - secondOrderAlpha) * (previousSecondOrderSmoothed + previousSecondOrderDelta)
-
-            let nextDelta =
-                secondOrderBeta * (nextSmoothed - previousSecondOrderSmoothed)
-                    + (1 - secondOrderBeta) * previousSecondOrderDelta
-
-            previousSecondOrderSmoothed = nextSmoothed
-            previousSecondOrderDelta = nextDelta
-
-            secondOrderSmoothed.append(nextSmoothed)
-            secondOrderDeltas.append(nextDelta)
+        for i in rows {
+            guard let ts = timestamps[i], let s = GlucoseBucketing.interpolatedSmoothed(at: ts, grid: grid) else { continue }
+            values[i] = max(Decimal(s).rounded(toPlaces: 0), minimumSmoothedGlucose)
         }
-
-        // ---- Weighted blend ----
-        let blended = zip(firstOrderSmoothed, secondOrderSmoothed).map { firstOrder, secondOrder in
-            firstOrderWeight * firstOrder + (1 - firstOrderWeight) * secondOrder
-        }
-
-        // Apply to the most recent valid-window readings.
-        for (object, blendedValue) in zip(validWindow, blended) {
-            let rounded = blendedValue.rounded(toPlaces: 0) // nearest integer, ties away from zero
-            let clamped = max(rounded, minimumSmoothedGlucose)
-            object.smoothedGlucose = clamped as NSDecimalNumber
-        }
+        return (values, window.count, state.learnedR, state.sensorSessionId != sessionBefore)
     }
 }

@@ -7,6 +7,16 @@ import Testing
         try JSONDecoder().decode(TrioSettings.self, from: Data(json.utf8))
     }
 
+    @Test("Settings can render mode status before its services are injected")
+    @MainActor func settingsModeBeforeInjection() {
+        let state = Settings.StateModel()
+        #expect(state.effectiveDosingMode == .open)
+        state.dosingMode = .closed
+        #expect(state.effectiveDosingMode == .closed)
+        state.dosingMode = .basalOnly
+        #expect(state.effectiveDosingMode == .basalOnly)
+    }
+
     @Test("Legacy closedLoop true migrates to closed") func legacyClosedLoopTrue() throws {
         #expect(try decode(#"{"closedLoop": true}"#).dosingMode == .closed)
     }
@@ -38,11 +48,14 @@ import Testing
         #expect(DosingMode.basalTesting.automation == .hypoSuspendOnly)
         #expect(DosingMode.lowGlucoseSuspend.automation == .reductionsOnly)
         #expect(DosingMode.closed.automation == .full)
+        #expect(DosingMode.basalOnly.automation == .full)
+        #expect(DosingMode.basalPulse.automation == .full)
     }
 
-    @Test("Only closed loop may dose above scheduled basal") func onlyClosedLoopCorrects() {
-        for mode in DosingMode.allCases where mode != .closed {
-            #expect(mode.automation != .full)
+    @Test("Only the three closed-loop modes may adjust above scheduled basal") func onlyClosedLoopModesCorrect() {
+        let correctingModes: [DosingMode] = [.closed, .basalOnly, .basalPulse]
+        for mode in DosingMode.allCases {
+            #expect((mode.automation == .full) == correctingModes.contains(mode))
         }
     }
 

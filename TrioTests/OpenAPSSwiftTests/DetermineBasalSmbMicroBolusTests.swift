@@ -3,6 +3,49 @@ import Testing
 @testable import Trio
 
 @Suite("determineBasal SMB microbolus behavior") struct DetermineBasalSmbMicroBolusTests {
+    @Test("Device SMB restriction selects the complete native basal-only algorithm", arguments: [-3, -1, 0, 1, 2, 5], [80, 95, 110, 140, 190])
+    func deviceRestrictionMatchesNativeBasalOnly(delta: Decimal, glucose: Decimal) throws {
+        let inputs = buildInputs(lastBolusOffsetMinutes: 10)
+        var profile = inputs.profile
+        profile.skipNeutralTemps = false
+        let glucoseStatus = GlucoseStatus(
+            delta: delta, glucose: glucose, noise: 1, shortAvgDelta: delta, longAvgDelta: delta,
+            date: inputs.currentTime, lastCalIndex: nil, device: "test"
+        )
+        let iobForecast = (0 ..< 48).map { index -> IobResult in
+            let remaining = Decimal(48 - index) / 48
+            let time = inputs.currentTime.addingTimeInterval(Double(index) * 300)
+            return IobResult(
+                iob: 1.2 * remaining, activity: 0.008 * remaining,
+                basaliob: 1.2 * remaining, bolusiob: 0, netbasalinsulin: 0, bolusinsulin: 0, time: time,
+                iobWithZeroTemp: IobResult.IobWithZeroTemp(
+                    iob: 1.2 * remaining, activity: 0.008 * remaining,
+                    basaliob: 1.2 * remaining, bolusiob: 0, netbasalinsulin: 0, bolusinsulin: 0, time: time
+                ), lastBolusTime: inputs.iobData.first?.lastBolusTime, lastTemp: inputs.iobData.first?.lastTemp
+            )
+        }
+        func calculate(deviceAllowsSMB: Bool, userDisablesSMB: Bool) throws -> Determination? {
+            var variables = inputs.trioCustomOrefVariables
+            variables.smbIsOff = userDisablesSMB
+            return try DeterminationGenerator.determineBasal(
+                profile: profile, preferences: inputs.preferences, currentTemp: inputs.currentTemp,
+                iobData: iobForecast, mealData: inputs.mealData, autosensData: inputs.autosensData,
+                glucoseStatus: glucoseStatus, microBolusAllowed: deviceAllowsSMB,
+                trioCustomOrefVariables: variables, currentTime: inputs.currentTime
+            )
+        }
+        let nativeResult = try calculate(deviceAllowsSMB: true, userDisablesSMB: true)
+        let restrictedResult = try calculate(deviceAllowsSMB: false, userDisablesSMB: false)
+        let native = try #require(nativeResult)
+        let restricted = try #require(restrictedResult)
+        #expect(native.units == nil)
+        #expect(restricted.units == nil)
+        #expect(restricted.rate == native.rate)
+        #expect(restricted.duration == native.duration)
+        #expect(restricted.iob == native.iob)
+        #expect(restricted.reason == native.reason)
+    }
+
     private func buildInputs(lastBolusOffsetMinutes: Decimal) -> (
         profile: Profile,
         preferences: Preferences,

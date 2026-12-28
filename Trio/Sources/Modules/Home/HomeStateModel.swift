@@ -1,19 +1,11 @@
-import AccuChekKit
-import CGMBLEKit
-import CGMBLEKitUI
 import Combine
 import CoreData
-import EversenseKit
 import Foundation
-import G7SensorKit
-import LibreLoop
-import LibreTransmitter
 import LoopKit
 import LoopKitUI
 import Observation
 import SwiftDate
 import SwiftUI
-import SyaiKit
 
 extension Home {
     @Observable final class StateModel: BaseStateModel<Provider> {
@@ -87,6 +79,7 @@ extension Home {
         var eventualBG: Int?
         var units: GlucoseUnits = .mgdL
         var pumpDisplayState: PumpDisplayState?
+        @ObservationIgnored private var displayingMockPump = false
         var alarm: GlucoseAlarm?
         var manualTempBasal = false
         /// Nil while Default is the only profile.
@@ -129,7 +122,6 @@ extension Home {
         var suspendAndResumeEvents: [PumpEventStored] = []
         var batteryFromPersistence: [OpenAPS_Battery] = []
         var bolusStatus: BolusStatus = .noBolus
-        var lastPumpBolus: PumpEventStored?
         var overrides: [OverrideStored] = []
         var overrideRunStored: [OverrideRunStored] = []
         var tempTargetStored: [TempTargetStored] = []
@@ -305,7 +297,7 @@ extension Home {
         @ObservationIgnored private(set) lazy var insulinController: NSFetchedResultsController<PumpEventStored> = {
             let request = NSFetchRequest<PumpEventStored>(entityName: "PumpEventStored")
             request.sortDescriptors = [NSSortDescriptor(keyPath: \PumpEventStored.timestamp, ascending: true)]
-            request.predicate = NSPredicate.pumpHistory(since: chartHistoryStartDate)
+            request.predicate = .forPump(.pumpHistory(since: chartHistoryStartDate), simulated: glucoseStorage.mockPumpConnected == true)
             request.fetchBatchSize = 30
             let controller = NSFetchedResultsController(
                 fetchRequest: request,
@@ -314,22 +306,6 @@ extension Home {
                 cacheName: nil
             )
             controller.delegate = insulinControllerDelegate
-            return controller
-        }()
-
-        @ObservationIgnored let lastBolusControllerDelegate = FetchedResultsControllerDelegate()
-        @ObservationIgnored private(set) lazy var lastBolusController: NSFetchedResultsController<PumpEventStored> = {
-            let request = NSFetchRequest<PumpEventStored>(entityName: "PumpEventStored")
-            request.sortDescriptors = [NSSortDescriptor(keyPath: \PumpEventStored.timestamp, ascending: false)]
-            request.predicate = NSPredicate.lastPumpBolus
-            request.fetchLimit = 1
-            let controller = NSFetchedResultsController(
-                fetchRequest: request,
-                managedObjectContext: viewContext,
-                sectionNameKeyPath: nil,
-                cacheName: nil
-            )
-            controller.delegate = lastBolusControllerDelegate
             return controller
         }()
 
@@ -412,7 +388,7 @@ extension Home {
         @ObservationIgnored private(set) lazy var tddController: NSFetchedResultsController<TDDStored> = {
             let request = NSFetchRequest<TDDStored>(entityName: "TDDStored")
             request.sortDescriptors = [NSSortDescriptor(keyPath: \TDDStored.date, ascending: false)]
-            request.predicate = NSPredicate.predicateForOneDayAgo
+            request.predicate = .forTDD(.predicateForOneDayAgo, simulated: glucoseStorage.mockPumpConnected == true)
             request.fetchLimit = 1
             let controller = NSFetchedResultsController(
                 fetchRequest: request,
@@ -445,7 +421,7 @@ extension Home {
             reanchor(determinationController, with: NSPredicate.determinationsForCobIobCharts(since: chartHistoryStartDate)) {
                 self.updateDeterminationsFromController()
             }
-            reanchor(insulinController, with: NSPredicate.pumpHistory(since: chartHistoryStartDate)) {
+            reanchor(insulinController, with: .forPump(.pumpHistory(since: chartHistoryStartDate), simulated: glucoseStorage.mockPumpConnected == true)) {
                 self.updateInsulinFromController() }
             reanchor(overrideRunController, with: NSPredicate.predicateForStartDate(since: chartHistoryStartDate)) {
                 self.updateOverrideRunsFromController()
@@ -457,6 +433,9 @@ extension Home {
                 self.updateTempTargetRunsFromController()
             }
             reanchor(batteryController, with: NSPredicate.predicateFor30MinAgo) { self.updateBatteryFromController() }
+            reanchor(tddController, with: .forTDD(.predicateForOneDayAgo, simulated: glucoseStorage.mockPumpConnected == true)) {
+                self.updateTDDFromController()
+            }
         }
 
         @MainActor private func reanchor<T: NSFetchRequestResult>(
@@ -503,6 +482,9 @@ extension Home {
                 await self.setupPumpSettings()
                 await self.setupCGMSettings()
                 self.registerObservers()
+                // After registering, so a change made meanwhile is not missed. This task is not on
+                // the main actor, and SwiftUI reads the name on the main thread.
+                await self.updateActiveTherapyProfileName()
 
                 // Set up the NSFetchedResultsControllers. These are bound to the viewContext,
                 // so `performFetch` and the initial population must run on the main actor.
@@ -512,7 +494,6 @@ extension Home {
                 await self.setupEnactedDeterminationController()
                 await self.setupDeterminationController()
                 await self.setupInsulinController()
-                await self.setupLastBolusController()
                 await self.setupOverrideController()
                 await self.setupOverrideRunController()
                 await self.setupTempTargetController()
@@ -560,12 +541,12 @@ extension Home {
                 .store(in: &subscriptions)
         }
 
-        private func updateActiveTherapyProfileName() {
+        /// Main actor because SwiftUI reads `activeTherapyProfileName` while drawing the chart.
+        @MainActor func updateActiveTherapyProfileName() {
             activeTherapyProfileName = therapyProfileManager.profiles().count > 1 ? therapyProfileManager.activeProfileName : nil
         }
 
         private func registerObservers() {
-            updateActiveTherapyProfileName()
             broadcaster.register(TherapyProfilesObserver.self, observer: self)
             broadcaster.register(DeterminationObserver.self, observer: self)
             broadcaster.register(SettingsObserver.self, observer: self)
@@ -581,6 +562,7 @@ extension Home {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.timerDate = Date()
+                    self.dosingMode = self.settingsManager.settings.dosingMode.effectiveForPump(self.apsManager.pumpManager)
                     // pump status is not observable; a status-only change writes no event
                     if self.manualTempBasal != self.apsManager.isManualTempBasal {
                         self.manualTempBasal = self.apsManager.isManualTempBasal
@@ -594,6 +576,8 @@ extension Home {
                     // sources publish their own state through `GlucoseSource`.
                     let manager = self.fetchGlucoseManager.cgmManager
                     let source = self.fetchGlucoseManager.glucoseSource
+                    // Recalculate bridge countdowns and freshness without another glucose fetch.
+                    (source as? AppGroupSource)?.refreshCGMStatus(at: self.timerDate)
                     let progress: DeviceLifecycleProgress?
                     let displayState: CgmDisplayState?
                     if let manager {
@@ -620,11 +604,7 @@ extension Home {
                     }
                     self.cgmProgressHighlight = progress
                     self.cgmDisplayState = displayState
-                    self.cgmSensorExpiresAt = Self.resolveSensorExpiresAt(
-                        manager: manager,
-                        glucoseSource: source
-                    )
-                    self.cgmWarmupEndsAt = Self.resolveWarmupEndsAt(manager: manager)
+                    self.updateSensorDates(manager: manager, source: source)
                 }
             }
             timer.resume()
@@ -632,6 +612,7 @@ extension Home {
             Foundation.NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
                 .sink { [weak self] _ in
                     Task { @MainActor in
+                        (self?.fetchGlucoseManager.glucoseSource as? AppGroupSource)?.refreshCGMStatus()
                         self?.reanchorFetchWindows()
                     }
                 }
@@ -646,12 +627,9 @@ extension Home {
                 .sink { [weak self] progress in
                     guard let self else { return }
                     self.cgmProgressHighlight = progress
-                    self.cgmSensorExpiresAt = Self.resolveSensorExpiresAt(
+                    self.updateSensorDates(
                         manager: self.fetchGlucoseManager.cgmManager,
-                        glucoseSource: self.fetchGlucoseManager.glucoseSource
-                    )
-                    self.cgmWarmupEndsAt = Self.resolveWarmupEndsAt(
-                        manager: self.fetchGlucoseManager.cgmManager
+                        source: self.fetchGlucoseManager.glucoseSource
                     )
                 }
                 .store(in: &lifetime)
@@ -705,6 +683,16 @@ extension Home {
                 .sink { [weak self] state in
                     guard let self = self else { return }
                     self.pumpDisplayState = state
+                    let simulated = self.glucoseStorage.mockPumpConnected == true
+                    if self.displayingMockPump != simulated {
+                        self.displayingMockPump = simulated
+                        Task { @MainActor in
+                            self.updateGlucoseFromController()
+                            self.updateDeterminationsFromController()
+                            self.setupEnactedDeterminationController()
+                            self.setupInsulinController()
+                        }
+                    }
                     if state == nil {
                         self.reservoir = nil
                         self.battery = nil
@@ -730,7 +718,7 @@ extension Home {
 
         @MainActor private func setupSettings() async {
             units = settingsManager.settings.units
-            dosingMode = settingsManager.settings.dosingMode
+            dosingMode = settingsManager.settings.dosingMode.effectiveForPump(apsManager.pumpManager)
             lastLoopDate = apsManager.lastLoopDate
             alarm = provider.glucoseStorage.alarm
             manualTempBasal = apsManager.isManualTempBasal
@@ -918,6 +906,11 @@ extension Home {
             }
         }
 
+        private func updateSensorDates(manager: CGMManagerUI?, source: GlucoseSource?) {
+            cgmSensorExpiresAt = Self.resolveSensorExpiresAt(manager: manager, glucoseSource: source)
+            cgmWarmupEndsAt = CGMWarmup.dates(manager: manager, source: source)?.end
+        }
+
         /// Sensor expiration for the home label. Prefers manager-reported
         /// dates; reverse-derives from `lifecycle.percentComplete` when not.
         /// `activatedAt` must be session start, not transmitter activation.
@@ -928,95 +921,11 @@ extension Home {
             if let sim = glucoseSource as? GlucoseSimulatorSource {
                 return sim.simulatedSensorExpiresAt
             }
-
-            switch manager {
-            case let g7 as G7CGMManager:
-                // Once a G7 enters grace period, `sensorExpiresAt` is in the past
-                // and would collapse the bobble countdown to "<1m" while the arc
-                // (driven by lifecycle.percentComplete against `sensorEndsAt`) is
-                // still mid-progress. Fall back to `sensorEndsAt` so bobble and
-                // arc agree, and the user sees grace-period time remaining.
-                if let exp = g7.sensorExpiresAt, exp > Date.now {
-                    return exp
-                }
-                return g7.sensorEndsAt ?? g7.sensorExpiresAt
-
-            case let g6 as G6CGMManager:
-                return g6.latestReading?.sessionExpDate
-
-            case let g5 as G5CGMManager:
-                return g5.latestReading?.sessionExpDate
-
-            case let libreTransmitter as LibreTransmitterManagerV3:
-                return libreTransmitter.sensorInfoObservable.expiresAt
-
-            case let libreLoop as LibreLoopCGMManager:
-                if case let .active(remaining, _) = libreLoop.sensorLifecycle, remaining > 0 {
-                    return Date().addingTimeInterval(remaining)
-                }
-                // Warmup / initializing / expired: no meaningful expiry yet.
-                return nil
-
-            case let eversense as EversenseCGMManager:
-                return eversense.state.expiresAt
-
-            case let accuChek as AccuChekCgmManager:
-                return accuChek.state.cgmEndTime
-
-            case let syai as SyaiCGMManager:
-                return syai.sensorExpirationDate
-
-            default:
-                return nil
+            if let source = glucoseSource as? AppGroupSource {
+                return source.xDrip4iOSCGMState.value?.lifecycleEnd
             }
-        }
 
-        /// Wall-clock end of the sensor's warmup window; `nil` when not warming up.
-        /// Note: Libre 2 & Eversense do not emit/have warming up periods
-        private static func resolveWarmupEndsAt(manager: CGMManagerUI?) -> Date? {
-            switch manager {
-            case let g7 as G7CGMManager:
-                guard let ends = g7.sensorFinishesWarmupAt, ends > Date.now else {
-                    return nil
-                }
-
-                return ends
-
-            case let g6 as G6CGMManager:
-                guard let start = g6.latestReading?.sessionStartDate else {
-                    return nil
-                }
-
-                let window: TimeInterval = g6.isAnubis ? 50 * 60 : 2 * 60 * 60
-                let ends = start.addingTimeInterval(window)
-                return ends > Date.now ? ends : nil
-
-            case let g5 as G5CGMManager:
-                guard let start = g5.latestReading?.sessionStartDate else {
-                    return nil
-                }
-
-                let ends = start.addingTimeInterval(2 * 60 * 60)
-                return ends > Date.now ? ends : nil
-
-            case let libreLoop as LibreLoopCGMManager:
-                if case let .warmup(_, remaining) = libreLoop.sensorLifecycle, remaining > 0 {
-                    return Date.now.addingTimeInterval(remaining)
-                }
-                return nil
-
-            case let accuChek as AccuChekCgmManager:
-                if accuChek.state.calibrationPhase != .done, let warmupCompleted = accuChek.state.cgmWarmupCompleted {
-                    return warmupCompleted
-                }
-                return nil
-
-            case let syai as SyaiCGMManager:
-                return syai.sensorWarmupEndDate
-
-            default:
-                return nil
-            }
+            return (manager as? HiroCGMCapabilities)?.hiroSensorExpirationDate
         }
     }
 }
@@ -1042,7 +951,7 @@ extension Home.StateModel:
     }
 
     func settingsDidChange(_ settings: TrioSettings) {
-        dosingMode = settings.dosingMode
+        dosingMode = settings.dosingMode.effectiveForPump(apsManager.pumpManager)
         units = settingsManager.settings.units
         manualTempBasal = apsManager.isManualTempBasal
         isSmoothingEnabled = settingsManager.settings.smoothGlucose
@@ -1061,8 +970,9 @@ extension Home.StateModel:
         enableQuickPickTreatments = settingsManager.settings.enableQuickPickTreatments
         forecastDisplayType = settingsManager.settings.forecastDisplayType
         homeStatsPanelRange = settingsManager.settings.homeStatsPanelRange
-        // range, face or time-in-range type may have changed
+        // Source changes also invalidate the current reading and chart selection.
         Task { @MainActor in
+            updateGlucoseFromController()
             refreshExtendedStatsPanel(force: true)
         }
         cgmAvailable = (fetchGlucoseManager.cgmGlucoseSourceType != CGMType.none)
@@ -1102,7 +1012,10 @@ extension Home.StateModel:
     }
 
     func therapyProfilesDidChange() {
-        updateActiveTherapyProfileName()
+        // TherapyProfileManager notifies on the main queue.
+        MainActor.assumeIsolated {
+            updateActiveTherapyProfileName()
+        }
     }
 
     func basalProfileDidChange(_: [BasalProfileEntry]) {

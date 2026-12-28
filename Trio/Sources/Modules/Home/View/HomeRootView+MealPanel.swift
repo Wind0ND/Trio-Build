@@ -136,24 +136,42 @@ extension Home.RootView {
         }.padding(.horizontal)
     }
 
-    /// Bell pill matching the header pills; countdown replaces the label while snoozed.
+    /// Bell pill matching the header pills; countdown replaces the label while snoozed or in Emergency Quiet Mode.
     @ViewBuilder var alarmsPill: some View {
         // timerDate keeps the countdown ticking
         // measure from now, so calculation is not based off stale tick date
         // cf. https://github.com/nightscout/Trio/issues/1381
-        let isSnoozed = state.alarmsSnoozeUntil > state.timerDate
-        let remainingMinutes = max(Int(ceil(state.alarmsSnoozeUntil.timeIntervalSince(max(state.timerDate, Date())) / 60)), 0)
+        let now = max(state.timerDate, Date())
+        let quietUntil = HiroQuietMode.shared.untilDate(at: now)
+        let isQuietMode = quietUntil != nil
+        let isSnoozed = !isQuietMode && state.alarmsSnoozeUntil > state.timerDate
+        let activeDeadline = quietUntil ?? state.alarmsSnoozeUntil
+        let remainingMinutes = max(Int(ceil(activeDeadline.timeIntervalSince(now) / 60)), 0)
         let remaining = Duration.seconds(remainingMinutes * 60)
 
         Button {
             showSnoozeSheet = true
         } label: {
             Group {
-                if isSnoozed {
+                if isQuietMode {
+                    HStack(spacing: 5) {
+                        Image(systemName: "moon.fill")
+                            .font(.callout)
+                        Text(remaining.formattedTimeSpan(.largestTwoUnits))
+                            .font(.callout).fontWeight(.bold).fontDesign(.rounded)
+                    }
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 10)
+                    .foregroundStyle(.indigo)
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.indigo.opacity(0.65), lineWidth: 2)
+                    )
+                } else if isSnoozed {
                     HStack(spacing: 5) {
                         Image(systemName: "bell.slash.fill")
                             .font(.callout)
-                        Text(remaining.formattedTimeSpan(.minutes))
+                        Text(remaining.formattedTimeSpan(.largestTwoUnits))
                             .font(.callout).fontWeight(.bold).fontDesign(.rounded)
                     }
                     .padding(.vertical, 5)
@@ -176,12 +194,15 @@ extension Home.RootView {
             }
         }
         .buttonStyle(.plain)
+        .onReceive(Foundation.NotificationCenter.default.publisher(for: HiroQuietMode.changedNotification)) { _ in
+            state.timerDate = Date()
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Alarms"))
+        .accessibilityLabel(Text(isQuietMode ? "Emergency Quiet Mode" : "Alarms"))
         .accessibilityValue(Text(
-            isSnoozed
+            (isQuietMode || isSnoozed)
                 ? String(
-                    localized: "snoozed, \(remaining.formattedSpokenTimeSpan(.minutes)) remaining",
+                    localized: "snoozed, \(remaining.formattedSpokenTimeSpan(.largestTwoUnits)) remaining",
                     comment: "Accessibility: alarm snooze; %@ is a duration like \"15 minutes\". Word it so %@ stays unchanged."
                 )
                 : String(localized: "active", comment: "Accessibility: alarms active")

@@ -14,6 +14,7 @@ struct CancelTempPresetIntent: AppIntent {
     /// - Returns: A confirmation dialog indicating that the temporary target has been canceled.
     /// - Throws: An error if the cancellation process fails.
     @MainActor func perform() async throws -> some ProvidesDialog {
+        await TrioApp.waitForInitialization()
         await TempPresetsIntentRequest().cancelTempTarget()
         return .result(
             dialog: IntentDialog(stringLiteral: String(localized: "Temporary Target canceled"))

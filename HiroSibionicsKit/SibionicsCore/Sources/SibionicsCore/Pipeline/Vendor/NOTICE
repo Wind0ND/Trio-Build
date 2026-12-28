@@ -1,0 +1,59 @@
+# Vendor conversion pipeline provenance
+
+The files in this directory are a recovered port of the SiBionics sensor's conversion
+pipeline. They were produced from the official binary, not from the author's source code:
+an offline oracle runs the vendor's ARM64 `connect_decode()` under Unicorn, and the Kotlin
+in JugglucoNG is the recovered result. See the repository root NOTICE for the licence
+position on this directory.
+
+## Inputs
+
+Source repository: JugglucoNG (`Common/src/main/java/tk/glucodata/drivers/sibionics/`).
+Source commit: `86c81f7717610aa7d018043224697e6219020a94`.
+
+| Kotlin source | SHA-256 |
+|---|---|
+| `SibionicsExactV115GCore.kt` | `4da19f96ec02bec41ccc6dac8ce34ee78a6107e7d4a9f4e080d242f215f05adb` |
+| `SibionicsExactV115GClip.kt` | `1b75664b6cf9ebf566cc005714f9215af947bd64e6e917b3b804e562f0be2a6d` |
+| `v116a/SibionicsExactV116A.kt` | `9a04eafa026c6c75fde62657422992654162b693a54188035149b8d639707949` |
+
+The two shared pipeline value types (`SibionicsChemicalSignal`,
+`SibionicsSensorObservation`) are hand-written Swift equivalents of the same-named
+`internal data class` declarations in
+`SibionicsAlgorithm.kt` (commit `86c81f7`, SHA-256
+`727a2cfe34d94d662fcd6ff8f08ecb8a1503d19309a0009a6bd1ff476de27d63`); they are not
+vendor-derived code.
+
+## Generated outputs
+
+Produced by `Scripts/port-vendor-cores.py` version **v0.3**. Every generated file
+carries its source path, source commit, source SHA-256 and the translator version in
+its header; `--check` regenerates into a temporary directory and diffs.
+
+| Generated file | Input |
+|---|---|
+| `SibionicsExactV115GClip.swift` | `SibionicsExactV115GClip.kt` |
+| `SibionicsExactV115GCore.swift` | `SibionicsExactV115GCore.kt` |
+| `SibionicsExactV116A.swift` | `v116a/SibionicsExactV116A.kt` |
+| `VendorRuntime.swift` | shared Kotlin preamble, token SHA-256 `05077db062898bbdad4fe43af1ff54886bad8e95b4c6a6940341e44b4c019408` |
+
+The files are never hand-edited.
+
+## Translation contract
+
+`Float` stays `Float` (`f32()` truncation), Kotlin `Int`/`Long` become wrapping
+`Int32`/`Int64`, `Long.toInt()` truncates, `Double/Float.toInt()` clamps,
+`Integer.compareUnsigned` compares the `UInt32` bit patterns, and `exp`/`pow` come from
+Foundation. Kotlin shift counts are masked to 5 bits for `Int` and 6 for `Long`, and
+the emitted Swift masks the same way (`shl`/`shr`/`ushr`), because Swift is not
+JVM-masked on overshift. Parity is identical after the algorithm's own rounding, with
+`1e-6` relative tolerance on intermediates; it is not claimed bit-exact against Kotlin
+across libm implementations.
+
+Kotlin safe calls (`?.`) are rejected by the translator rather than lowered to a
+force-unwrap, so a nil result can never silently become a trap. Explicit
+`error`/`require`/`check` inside a `runCatching` block are rejected too: Kotlin would
+catch the throw and yield the `getOrDefault` sentinel, and a flattened Swift block has
+no exception to catch. `DataInputStream` reads are total: a read past the end sets an
+underflow flag and makes `available()` return a negative sentinel, so a truncated
+snapshot makes the generated restore return `false` instead of trapping.

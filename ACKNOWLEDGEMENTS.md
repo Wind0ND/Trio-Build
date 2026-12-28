@@ -2,6 +2,22 @@
 
 Third-party material bundled with Trio, and the terms it is used under.
 
+## Adaptive glucose smoothing (UKF)
+
+`GlucoseSmoothing/Sources/GlucoseSmoothingCore/UnscentedKalmanFilter.swift` is a Swift port, by Tim
+Street, of AndroidAPS's `UnscentedKalmanFilterPlugin.kt`, and `InMemoryGlucoseValue.swift` mirrors the
+AndroidAPS types it uses. The UKF smoothing algorithm, a filter with learned measurement noise and an
+RTS backward pass, was written for AndroidAPS by piecycle (AndroidAPS commit `efd1a3c417`, May 2026)
+and refactored there by Milos Kozak. The source project is released under the
+[GNU Affero General Public License v3.0](https://github.com/nightscout/AndroidAPS/blob/master/LICENSE.txt).
+
+## xDrip4iOS app icon
+
+The xDrip4iOS icon in CGM Settings is the unmodified
+[xDrip4iOS app icon preview](https://github.com/JohanDegraeve/xdripswift/blob/7.0.0/xDrip/Resources/Assets.xcassets/AppIconPreview.imageset/AppIconPreview%403x.png)
+from xDrip4iOS 7.0.0. The source project is released under the
+[GNU General Public License v3.0](https://github.com/JohanDegraeve/xdripswift/blob/7.0.0/LICENSE).
+
 ## Alarm and alert sounds
 
 The themed alarm sets (`acoustic_*.caf`, `electronic_*.caf`) and the one-off
@@ -50,3 +66,16 @@ Trio's spoken alert sounds were generated with
 - Licence: **Public domain.** Credited here as a courtesy; no attribution is
   required.
 - Changes made by Trio: looped to a minimum duration of five seconds, as above.
+
+## Ottai CGM driver
+
+`OttaiKit` and `OttaiKitUI` are a self-contained fork of the MIT-licensed
+`SyaiKit` driver in this repository, adapted for the mainland-China Ottai M8
+service.
+
+- Original copyright: **Copyright (c) 2026 Nightscout Foundation**
+- Licence: **MIT** — see `OttaiKit/LICENSE`
+- Source: the vendored `SyaiKit` tree in this repository at commit `cedcd4163`
+- Changes: Ottai-specific product naming and module isolation, an isolated
+  `Documents/ottai/` log/history location, and an NFC-first activation flow.
+  The BLE protocol, backend routes and signing preimages are unchanged.

@@ -81,3 +81,10 @@ fastlane/test_output
 fastlane/FastlaneRunner
 
 ConfigOverride.xcconfig
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local engineering docs (keep out of public repo)
+/docs/

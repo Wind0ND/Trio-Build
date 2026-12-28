@@ -2,6 +2,7 @@ import Combine
 import CoreData
 import Foundation
 import LoopKit
+import MedtrumLifecycleKit
 import SwiftDate
 import Swinject
 
@@ -11,17 +12,69 @@ protocol PumpHistoryObserver {
 
 protocol PumpHistoryStorage {
     var updatePublisher: AnyPublisher<Void, Never> { get }
-    func getPumpHistory() async throws -> [PumpHistoryEvent]
+    func getPumpHistory(simulated: Bool) async throws -> [PumpHistoryEvent]
     /// Returns the ids of purged events that were already uploaded to NS,
     /// so the caller can delete the now-withdrawn treatments remotely.
-    @discardableResult func storePumpEvents(_ events: [NewPumpEvent], replacePendingEvents: Bool) async throws -> [String]
-    func storeExternalInsulinEvent(amount: Decimal, timestamp: Date) async
+    /// `coveredSince` limits the purge to pending events inside the history window the pump manager requested.
+    @discardableResult func storePumpEvents(
+        _ events: [NewPumpEvent],
+        replacePendingEvents: Bool,
+        simulated: Bool,
+        coveredSince: Date?
+    ) async throws -> [String]
+    func storeExternalInsulinEvent(amount: Decimal, timestamp: Date) async throws
     func getPumpHistoryNotYetUploadedToNightscout() async throws -> [NightscoutTreatment]
     func getPumpHistoryNotYetUploadedToHealth() async throws -> [PumpHistoryEvent]
     func getPumpHistoryNotYetUploadedToTidepool() async throws -> [PumpHistoryEvent]
 }
 
+extension PumpHistoryStorage {
+    /// A failed save throws. Once the dose is saved, refresh failure cannot turn it into an unrecorded treatment.
+    func recordExternalInsulin(amount: Decimal, timestamp: Date, refresh: () async throws -> Void) async throws -> Bool {
+        try await storeExternalInsulinEvent(amount: amount, timestamp: timestamp)
+        do {
+            try await refresh()
+            return true
+        } catch {
+            warning(.loop, "Insulin saved; refreshing the determination failed", error: error)
+            return false
+        }
+    }
+
+    func getPumpHistory() async throws -> [PumpHistoryEvent] { try await getPumpHistory(simulated: false) }
+
+    @discardableResult func storePumpEvents(_ events: [NewPumpEvent], replacePendingEvents: Bool) async throws -> [String] {
+        try await storePumpEvents(events, replacePendingEvents: replacePendingEvents, simulated: false, coveredSince: nil)
+    }
+
+    @discardableResult func storePumpEvents(
+        _ events: [NewPumpEvent],
+        replacePendingEvents: Bool,
+        simulated: Bool
+    ) async throws -> [String] {
+        try await storePumpEvents(events, replacePendingEvents: replacePendingEvents, simulated: simulated, coveredSince: nil)
+    }
+
+    @discardableResult func storePumpEvents(
+        _ events: [NewPumpEvent],
+        replacePendingEvents: Bool,
+        coveredSince: Date?
+    ) async throws -> [String] {
+        try await storePumpEvents(events, replacePendingEvents: replacePendingEvents, simulated: false, coveredSince: coveredSince)
+    }
+}
+
 final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
+    /// Display metadata only. Exact command identity is required; durations,
+    /// rates and the current dosing mode do not establish pulse provenance.
+    static func annotatePulseHistory(_ row: PumpEventStored, from event: NewPumpEvent,
+                                     history: MedtrumBasalPulseHistory = .shared) {
+        guard row.tempBasal?.isScheduledBasal == false,
+              event.type == .tempBasal, event.dose?.type == .tempBasal,
+              history.contains(event.dose?.decisionId) else { return }
+        row.note = MedtrumBasalPulseHistory.eventMarker
+    }
+
     private let processQueue = DispatchQueue(label: "BasePumpHistoryStorage.processQueue")
     @Injected() var storage: FileStorage!
     @Injected() private var broadcaster: Broadcaster!
@@ -60,7 +113,12 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         ).map { Decimal($0) as NSDecimalNumber }
     }
 
-    @discardableResult func storePumpEvents(_ events: [NewPumpEvent], replacePendingEvents: Bool) async throws -> [String] {
+    @discardableResult func storePumpEvents(
+        _ events: [NewPumpEvent],
+        replacePendingEvents: Bool,
+        simulated: Bool,
+        coveredSince: Date?
+    ) async throws -> [String] {
         let context = makeContext()
         context.name = "storePumpEvents"
         // on constraint conflicts the persisted row wins: finalized rows never change
@@ -68,13 +126,17 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         return try await context.perform {
             // upsert candidates: dose syncIdentifier, timestamp+type as fallback
             // LoopKit derives dose.syncIdentifier from raw; empty raw must not become a shared identity
-            let syncIdentifiers = events.compactMap(\.dose?.syncIdentifier).filter { !$0.isEmpty }
+            func identifier(_ raw: String?) -> String? {
+                guard let raw, !raw.isEmpty else { return nil }
+                return simulated ? "simulator:" + raw : raw
+            }
+            let syncIdentifiers = events.compactMap { identifier($0.dose?.syncIdentifier) }
             let timestamps = events.map(\.date)
             let request = PumpEventStored.fetchRequest() as NSFetchRequest<PumpEventStored>
-            request.predicate = NSCompoundPredicate(orPredicateWithSubpredicates: [
+            request.predicate = .forPump(NSCompoundPredicate(orPredicateWithSubpredicates: [
                 NSPredicate(format: "syncIdentifier IN %@", syncIdentifiers),
                 NSPredicate(format: "timestamp IN %@", timestamps)
-            ])
+            ]), simulated: simulated)
             request.relationshipKeyPathsForPrefetching = ["tempBasal"]
             let existingRows = try context.fetch(request)
 
@@ -111,13 +173,17 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                     type: storedType.rawValue,
                     isScheduledBasal: event.type == .basal
                 )
-                let syncIdentifier = event.dose?.syncIdentifier.flatMap { $0.isEmpty ? nil : $0 }
+                let syncIdentifier = identifier(event.dose?.syncIdentifier)
                 let match = syncIdentifier.flatMap { bySyncIdentifier[$0] }
                     ?? byTimestampAndType[fallbackKey]
 
                 if let match = match {
+                    Self.annotatePulseHistory(match, from: event)
                     assertedRows.insert(match.objectID)
-                    // finalized rows never change
+                    if !simulated, let syncIdentifier, match.syncIdentifier == syncIdentifier {
+                        match.isSimulated = false
+                    }
+                    // Finalized dose fields never change; the annotation above is display metadata.
                     if match.isMutable, let dose = event.dose {
                         self.updateMutablePumpEvent(match, with: dose)
                     }
@@ -125,6 +191,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                 }
 
                 let newPumpEvent = PumpEventStored(context: context)
+                newPumpEvent.isSimulated = NSNumber(value: simulated)
                 newPumpEvent.id = UUID().uuidString
                 // restrict entry to now or past
                 newPumpEvent.timestamp = min(event.date, Date())
@@ -183,6 +250,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                 }
 
                 // same-batch dedup
+                Self.annotatePulseHistory(newPumpEvent, from: event)
                 if let syncIdentifier = newPumpEvent.syncIdentifier {
                     bySyncIdentifier[syncIdentifier] = newPumpEvent
                 }
@@ -195,7 +263,12 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
             var purgedUploadedIds: [String] = []
             if replacePendingEvents {
                 let request = PumpEventStored.fetchRequest() as NSFetchRequest<PumpEventStored>
-                request.predicate = NSPredicate(format: "isMutable == YES")
+                request.predicate = .forPump(
+                    coveredSince.map {
+                        NSPredicate(format: "isMutable == YES AND timestamp >= %@", $0 as NSDate)
+                    } ?? NSPredicate(format: "isMutable == YES"),
+                    simulated: simulated
+                )
                 for orphan in try context.fetch(request) where !assertedRows.contains(orphan.objectID) {
                     debug(
                         .storage,
@@ -301,13 +374,14 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         }
     }
 
-    func storeExternalInsulinEvent(amount: Decimal, timestamp: Date) async {
+    func storeExternalInsulinEvent(amount: Decimal, timestamp: Date) async throws {
         let context = makeContext()
         context.name = "storeExternalInsulinEvent"
         context.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy
-        await context.perform {
+        try await context.perform {
             // create pump event
             let newPumpEvent = PumpEventStored(context: context)
+            newPumpEvent.isSimulated = false
             let identifier = UUID().uuidString
             newPumpEvent.id = identifier
             // Trio-created record: it is its own source of truth, born final.
@@ -329,23 +403,23 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
             newBolusEntry.isSMB = false // the dose is manually administered
 
             do {
-                guard context.hasChanges else { return }
                 try context.save()
-                debug(.storage, "Saved external insulin \(amount) U")
-                self.updateSubject.send(())
             } catch {
-                warning(.storage, "Saving external insulin failed", error: error)
+                context.rollback()
+                throw error
             }
+            debug(.storage, "Saved external insulin \(amount) U")
+            self.updateSubject.send(())
         }
     }
 
-    func getPumpHistory() async throws -> [PumpHistoryEvent] {
+    func getPumpHistory(simulated: Bool) async throws -> [PumpHistoryEvent] {
         let context = makeContext()
         context.name = "getPumpHistory"
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: PumpEventStored.self,
             onContext: context,
-            predicate: NSPredicate.pumpHistoryLast24h,
+            predicate: NSPredicate.forPump(.pumpHistoryLast24h, simulated: simulated),
             key: "timestamp",
             ascending: false,
             relationshipKeyPathsForPrefetching: ["bolus", "tempBasal"]
@@ -412,7 +486,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: PumpEventStored.self,
             onContext: context,
-            predicate: NSPredicate.pumpEventsNotYetUploadedToNightscout,
+            predicate: NSPredicate.forPump(.pumpEventsNotYetUploadedToNightscout, simulated: false),
             key: "timestamp",
             ascending: false,
             relationshipKeyPathsForPrefetching: ["bolus", "tempBasal"]
@@ -578,7 +652,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: PumpEventStored.self,
             onContext: context,
-            predicate: NSPredicate.pumpEventsNotYetUploadedToHealth,
+            predicate: NSPredicate.forPump(.pumpEventsNotYetUploadedToHealth, simulated: false),
             key: "timestamp",
             ascending: false,
             relationshipKeyPathsForPrefetching: ["bolus", "tempBasal"]
@@ -629,7 +703,7 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         let results = try await CoreDataStack.shared.fetchEntitiesAsync(
             ofType: PumpEventStored.self,
             onContext: context,
-            predicate: NSPredicate.pumpEventsNotYetUploadedToTidepool,
+            predicate: NSPredicate.forPump(.pumpEventsNotYetUploadedToTidepool, simulated: false),
             key: "timestamp",
             ascending: false,
             relationshipKeyPathsForPrefetching: ["bolus", "tempBasal"]
@@ -706,5 +780,19 @@ extension PumpEventType {
         case .timeZoneSync: return nil
         @unknown default: return nil
         }
+    }
+}
+
+extension NSPredicate {
+    static func forTDD(_ predicate: NSPredicate, simulated: Bool) -> NSPredicate {
+        forPump(predicate, simulated: simulated)
+    }
+
+    /// Pre-migration rows carry no device tag. Keep them available in the real history;
+    /// simulations can consume only rows attested by a simulator callback.
+    static func forPump(_ predicate: NSPredicate, simulated: Bool) -> NSPredicate {
+        let source = simulated ? NSPredicate(format: "isSimulated == YES") :
+            NSPredicate(format: "isSimulated == NO OR isSimulated == nil")
+        return NSCompoundPredicate(andPredicateWithSubpredicates: [predicate, source])
     }
 }

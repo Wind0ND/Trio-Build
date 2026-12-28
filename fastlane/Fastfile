@@ -52,7 +52,10 @@ ENV["BUNDLE_ID"] = xcconfig["BUNDLE_IDENTIFIER"]
 # Plain-text excerpt of the newest release notes that scripts/capture-release-notes.sh bundled
 # into the IPA. Mirrors the in-app sheet (ReleaseNotes.swift): summary, callouts, then highlights.
 def bundled_release_notes(ipa_path)
-  json = IO.popen(["unzip", "-p", ipa_path, "Payload/Trio.app/BundledReleaseNotes.json"], err: File::NULL, &:read).force_encoding("UTF-8")
+  names = IO.popen(["unzip", "-Z1", ipa_path], err: File::NULL, &:read).lines.map(&:strip)
+  resource = names.find { |name| name.match?(%r{\APayload/[^/]+\.app/BundledReleaseNotes\.json\z}) }
+  return nil unless resource
+  json = IO.popen(["unzip", "-p", ipa_path, resource], err: File::NULL, &:read).force_encoding("UTF-8")
   release = JSON.parse(json).first
   return nil unless release
 
@@ -117,6 +120,9 @@ end
 platform :ios do
   desc "Build Trio"
   lane :build_trio do
+    stage_file = File.expand_path('build_stage.txt')
+    File.write(stage_file, 'setup')
+
     setup_ci if ENV['CI']
     BUNDLE_ID = ENV["BUNDLE_ID"]
 
@@ -143,6 +149,7 @@ platform :ios do
       build_number: current_build_number
     )      
     
+    File.write(stage_file, 'match')
     match(
       type: "appstore",
       git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
@@ -154,6 +161,42 @@ platform :ios do
 
       ]
     )
+    File.write(stage_file, 'compile')
+
+    # match reuses profiles made before the App Group was assigned, which still lack it
+    app_group = xcconfig["TRIO_APP_GROUP_ID"]
+    app_group_identifiers = {
+      "#{BUNDLE_ID}" => "Trio",
+      "#{BUNDLE_ID}.watchkitapp" => "Trio Watch App",
+      "#{BUNDLE_ID}.watchkitapp.TrioWatchComplication" => "Trio Watch Complication"
+    }
+    missing_app_group = lambda do
+      app_group_identifiers.keys.reject do |id|
+        profile = FastlaneCore::ProvisioningProfile.parse(ENV["sigh_#{id}_appstore_profile-path"])
+        Array(profile.dig("Entitlements", "com.apple.security.application-groups")).include?(app_group)
+      end
+    end
+
+    stale = missing_app_group.call
+    unless stale.empty?
+      UI.important("Regenerating profiles without #{app_group}: #{stale.join(', ')}")
+      match(
+        type: "appstore",
+        force: true,
+        readonly: false, # setup_ci sets MATCH_READONLY=true, which blocks creating profiles
+        git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+        app_identifier: stale
+      )
+      still_missing = missing_app_group.call
+      unless still_missing.empty?
+        names = still_missing.map { |id| "#{app_group_identifiers[id]} (#{id})" }.join(", ")
+        guide = "#{ENV['GITHUB_SERVER_URL']}/#{ENV['GITHUB_REPOSITORY']}/blob/#{ENV['GITHUB_REF_NAME']}/fastlane/testflight.md#add-app-group-to-bundle-identifiers"
+        message = "Assign the Trio App Group (#{app_group}) to these identifiers on developer.apple.com: #{names}. You only need to do this once. Then run the build again. Steps: #{guide}"
+        # Put the message on the run summary. fastlane's own puts adds a timestamp, and GitHub only reads lines that start with ::error::
+        $stdout.puts "::error::\u274C #{message}"
+        UI.user_error!(message)
+      end
+    end
 
     mapping = Actions.lane_context[
       SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING
@@ -204,19 +247,14 @@ platform :ios do
 
   desc "Push to TestFlight"
   lane :release do
+    Dir.chdir(GITHUB_WORKSPACE) do
+      sh("python3", "scripts/check_bundle_versions.py", "Trio.ipa")
+    end
     api_key = app_store_connect_api_key(
       key_id: "#{FASTLANE_KEY_ID}",
       issuer_id: "#{FASTLANE_ISSUER_ID}",
       key_content: "#{FASTLANE_KEY}"
     )
-
-    # APP_DEV_VERSION only has a 4th component off main (e.g. 1.0.2.33 on dev)
-    dev_version = xcconfig["APP_DEV_VERSION"].to_s
-    on_main = dev_version.split(".").length != 4
-    version_note = on_main ? "" : " "+dev_version
-    notes = git_branch+version_note+" "+last_git_commit[:abbreviated_commit_hash]
-    release_notes = on_main && bundled_release_notes("#{GITHUB_WORKSPACE}/Trio.ipa")
-    notes += "\n\n"+release_notes if release_notes
 
     # changelog alone only updates existing "What to Test" notes, so name the primary locale to create one.
     # Keep changelog too: without it, skip_waiting_for_build_processing returns before notes are set.
@@ -227,17 +265,37 @@ platform :ios do
       nil
     end || "en-US"
 
-    upload_to_testflight(
+    # This personal distribution requires its neutral public copy. Never fall back to upstream release notes.
+    metadata_path = File.join(GITHUB_WORKSPACE, "fastlane", "beta_metadata.json")
+    UI.user_error!("Missing public TestFlight copy: #{metadata_path}") unless File.file?(metadata_path)
+    metadata = JSON.parse(File.read(metadata_path, encoding: "UTF-8"))
+    %w[en-US zh-Hans].each do |locale|
+      entry = metadata[locale]
+      unless entry.is_a?(Hash) && %w[description whats_new].all? { |key| entry[key].is_a?(String) && !entry[key].strip.empty? }
+        UI.user_error!("Missing TestFlight metadata for #{locale}")
+      end
+    end
+    fallback = metadata.fetch("en-US")
+    notes = metadata.fetch(primary_locale, fallback).fetch("whats_new")
+    localized_build_info = { "default" => { whats_new: notes } }
+    localized_app_info = { "default" => { description: metadata.fetch(primary_locale, fallback).fetch("description") } }
+    metadata.each do |locale, entry|
+      localized_build_info[locale] = { whats_new: entry.fetch("whats_new") }
+      localized_app_info[locale] = { description: entry.fetch("description") }
+    end
+    localized_build_info[primary_locale] ||= { whats_new: notes }
+    localized_app_info[primary_locale] ||= { description: fallback.fetch("description") }
+
+    upload_options = {
       api_key: api_key,
       skip_submission: false,
       ipa: "Trio.ipa",
       skip_waiting_for_build_processing: true,
       changelog: notes,
-      localized_build_info: {
-        "default" => { whats_new: notes },
-        primary_locale => { whats_new: notes },
-      },
-    )
+      localized_build_info: localized_build_info,
+    }
+    upload_options[:localized_app_info] = localized_app_info if localized_app_info
+    upload_to_testflight(**upload_options)
   end
 
   desc "Provision Identifiers and Certificates"

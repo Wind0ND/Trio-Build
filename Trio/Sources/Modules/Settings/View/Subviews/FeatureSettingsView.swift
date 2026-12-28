@@ -16,6 +16,7 @@ struct FeatureSettingsView: BaseView {
     @Environment(\.colorScheme) var colorScheme
     @Environment(AppState.self) var appState
 
+
     var body: some View {
         Form {
             Section(
@@ -50,4 +51,5 @@ struct FeatureSettingsView: BaseView {
         .navigationTitle("Feature Settings")
         .navigationBarTitleDisplayMode(.automatic)
     }
+
 }

@@ -10,6 +10,11 @@ extension Date {
         Calendar.current.date(byAdding: .minute, value: -1440, to: Date())!
     }
 
+    /// 34 hours ago: the period AndroidAPS smooths (24 h + 10 h maximum DIA).
+    static var thirtyFourHoursAgo: Date {
+        Date().addingTimeInterval(-34 * 3600)
+    }
+
     static var oneDayAgo: Date {
         Calendar.current.date(byAdding: .day, value: -1, to: Date())!
     }
@@ -20,6 +25,14 @@ extension Date {
 
     static var halfHourAgo: Date {
         Calendar.current.date(byAdding: .minute, value: -30, to: Date())!
+    }
+
+    /// Maximum tolerated forward clock skew (+120 s) shared across storage, alerts, and display predicates.
+    static let maxFutureGlucoseClockSkew: TimeInterval = 120
+
+    /// Glucose dated after this is treated as corrupt. Aligned with `BaseGlucoseStorage.maxFutureClockSkew` (+120 s).
+    static var glucoseFutureLimit: Date {
+        Date().addingTimeInterval(maxFutureGlucoseClockSkew)
     }
 
     static var twentyMinutesAgo: Date {
@@ -42,6 +55,10 @@ extension Date {
         Calendar.current.date(byAdding: .day, value: -7, to: Date())!
     }
 
+    static var twoWeeksAgo: Date {
+        Calendar.current.date(byAdding: .day, value: -14, to: Date())!
+    }
+
     static var oneMonthAgo: Date {
         Calendar.current.date(byAdding: .month, value: -1, to: Date())!
     }
@@ -59,8 +76,22 @@ extension NSPredicate {
     /// GlucoseStored rows from a sensor, excluding manual entries.
     static let cgmGlucose = NSPredicate(format: "isManual == NO")
 
-    static var predicateForOneDayAgoInMinutes: NSPredicate {
-        let date = Date.oneDayAgoInMinutes
+    /// Excludes GlucoseStored rows dated in the future, so a corrupt reading can't become the latest one.
+    static var glucoseNotInFuture: NSPredicate {
+        NSPredicate(format: "date <= %@", Date.glucoseFutureLimit as NSDate)
+    }
+
+    /// Excludes sensor-fault marker rows (`noise >= 3` or non-positive / `<= 38` CGM error codes) and future-dated rows.
+    static var validDisplayGlucose: NSPredicate {
+        NSCompoundPredicate(andPredicateWithSubpredicates: [
+            glucoseNotInFuture,
+            NSPredicate(format: "glucose > 0 AND (noise == nil OR noise < 3) AND (isManual == YES OR glucose > 38)")
+        ])
+    }
+
+    /// The glucose smoothing fetch window.
+    static var predicateForThirtyFourHoursAgo: NSPredicate {
+        let date = Date.thirtyFourHoursAgo
         return NSPredicate(format: "date >= %@", date as NSDate)
     }
 

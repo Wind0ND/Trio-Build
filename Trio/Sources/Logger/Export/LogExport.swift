@@ -7,10 +7,12 @@ import TidepoolServiceKit
 import UIKit
 
 final class LogExport: Injectable {
-    enum Kind {
+    enum Kind: Hashable {
         case all
         case pump
         case cgm
+        /// Allowlisted feature events only. Never contains health logs.
+        case diagnostics
     }
 
     @Injected() private var deviceLogStore: DeviceLogStore!
@@ -38,6 +40,7 @@ final class LogExport: Injectable {
     private let coreDataStack: CoreDataStack?
     private let storedValues: SensitiveValues
     private let requestWatchLogs: (() async -> Void)?
+    private let diagnosticEvents: (DateInterval) -> [DiagnosticEvent]
 
     init(resolver: Resolver) {
         appLog = { TrioLogger.sink }
@@ -46,6 +49,7 @@ final class LogExport: Injectable {
         coreDataStack = CoreDataStack.shared
         storedValues = SensitiveValues()
         requestWatchLogs = { await WatchLogIngest.shared.requestLatest() }
+        diagnosticEvents = { DiagnosticEventStore.shared.events(in: $0) }
         injectServices(resolver)
     }
 
@@ -56,7 +60,8 @@ final class LogExport: Injectable {
         cgm: DeviceManager?,
         storedValues: SensitiveValues = SensitiveValues(),
         coreDataStack: CoreDataStack? = nil,
-        requestWatchLogs: (() async -> Void)? = nil
+        requestWatchLogs: (() async -> Void)? = nil,
+        diagnosticEvents: @escaping (DateInterval) -> [DiagnosticEvent] = { _ in [] }
     ) {
         self.appLog = { appLog }
         managers = { (pump, cgm) }
@@ -64,63 +69,83 @@ final class LogExport: Injectable {
         self.coreDataStack = coreDataStack
         self.storedValues = storedValues
         self.requestWatchLogs = requestWatchLogs
+        self.diagnosticEvents = diagnosticEvents
         self.deviceLogStore = deviceLogStore
     }
 
     func makeFile(_ kind: Kind, days: Int) async throws -> URL {
+        let now = Date()
+        let window = DateInterval(start: now.addingTimeInterval(-Double(max(days, 1)) * 24 * 60 * 60), end: now)
+        return try await makeFile([kind], window: window)
+    }
+
+    func makeFile(_ kinds: [Kind], window: DateInterval) async throws -> URL {
         let backgroundTask = await BackgroundTask(name: "Share Logs")
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let started = Date()
         do {
-            let file = try await writeLog(kind, days: days, into: directory.appendingPathComponent("log", isDirectory: true))
-            try Task.checkCancellation()
-            let written = Date()
-            let archive = try Self.zip(file, in: directory)
+            let archive = try await HiroLogArchive.makeFile { directory in
+                let files = try await self.writeLogs(kinds, window: window, into: directory)
+                return files.count == 1 ? files[0].deletingPathExtension().lastPathComponent
+                    : "Trio Support Logs \(Self.fileStamp(started))"
+            }
             let size = (try? archive.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             info(
                 .storage,
-                "Log file prepared in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, zipped in \(String(format: "%.1f", Date().timeIntervalSince(written))) s, \(size / 1024) KB"
+                "Log archive prepared in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(size / 1024) KB"
             )
             await backgroundTask.end()
             return archive
         } catch {
-            try? FileManager.default.removeItem(at: directory)
             await backgroundTask.end()
             throw error
         }
     }
 
     static func discard(_ file: URL) {
-        // Each file gets its own temporary directory
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        HiroLogArchive.discard(file)
     }
 
-    // NSFileCoordinator zips a directory for upload; the folder name becomes the zip's top level
-    private static func zip(_ file: URL, in directory: URL) throws -> URL {
-        let name = file.deletingPathExtension().lastPathComponent
-        let folder = directory.appendingPathComponent(name, isDirectory: true)
-        try FileManager.default.moveItem(at: file.deletingLastPathComponent(), to: folder)
-        let archive = directory.appendingPathComponent("\(name).zip")
-        var coordinationError: NSError?
-        var copyError: Error?
-        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &coordinationError) { zipped in
-            do {
-                try FileManager.default.copyItem(at: zipped, to: archive)
-            } catch {
-                copyError = error
+    enum SelectionError: Error { case empty, invalidWindow }
+
+    func writeLogs(_ kinds: [Kind], window: DateInterval, into directory: URL) async throws -> [URL] {
+        guard !kinds.isEmpty else { throw SelectionError.empty }
+        guard window.duration > 0, window.duration.isFinite else { throw SelectionError.invalidWindow }
+        var files: [URL] = []
+        var written: Set<Kind> = []
+        var cachedRedactor: Redactor?
+        for kind in kinds where written.insert(kind).inserted {
+            try Task.checkCancellation()
+            if kind != .diagnostics, cachedRedactor == nil {
+                cachedRedactor = Redactor(exactValues: try await sensitiveValues(in: window))
             }
+            files.append(try await writeLog(kind, window: window, redactor: cachedRedactor, into: directory))
         }
-        if let error = coordinationError ?? copyError { throw error }
-        try? FileManager.default.removeItem(at: folder)
-        return archive
+        return files
     }
 
     func writeLog(_ kind: Kind, days: Int, into directory: URL) async throws -> URL {
         let now = Date()
         let window = DateInterval(start: now.addingTimeInterval(-Double(max(days, 1)) * 24 * 60 * 60), end: now)
+        return try await writeLog(kind, window: window, includeWindow: false, redactor: nil, into: directory)
+    }
+
+    private func writeLog(
+        _ kind: Kind,
+        window: DateInterval,
+        includeWindow: Bool = true,
+        redactor precomputedRedactor: Redactor? = nil,
+        into directory: URL
+    ) async throws -> URL {
+        let now = Date()
+        // Early branch: diagnostics must not touch the app/device/algorithm
+        // stores, which is what keeps health logs out of this ZIP by default.
+        if kind == .diagnostics {
+            return try await writeDiagnosticLog(window: window, now: now, into: directory)
+        }
         let (pump, cgm) = await deviceSnapshots()
 
-        var header = LogFileHeader(kind: kind, days: days, created: now, pump: pump, cgm: cgm)
+        var header = LogFileHeader(kind: kind, days: max(1, Int(ceil(window.duration / 86_400))), created: now, pump: pump, cgm: cgm)
+        if includeWindow { header.window = window }
         if kind == .all {
             if let settingsManager {
                 header.settings = LogFileHeader.settingsLines(
@@ -149,7 +174,12 @@ final class LogExport: Injectable {
         }
         await appLog?.flush()
         let traceStore = traceLabels.isEmpty ? nil : try? OSLogStore(scope: .currentProcessIdentifier)
-        let redactor = Redactor(exactValues: try await sensitiveValues(in: window))
+        let redactor: Redactor
+        if let precomputedRedactor {
+            redactor = precomputedRedactor
+        } else {
+            redactor = Redactor(exactValues: try await sensitiveValues(in: window))
+        }
         let algorithmStack = kind == .all ? coreDataStack : nil
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -173,6 +203,78 @@ final class LogExport: Injectable {
             return lines
         }
         return url
+    }
+
+    /// Diagnostic-only export. It deliberately reads no log store, no device
+    /// snapshot and no algorithm data; the only content is the allowlisted
+    /// event stream plus schema/version/window metadata.
+    private func writeDiagnosticLog(window: DateInterval, now: Date, into directory: URL) async throws -> URL {
+        let events = diagnosticEvents(window).filter { window.contains($0.timestamp) && $0.isValid }
+        let header = try Self.diagnosticHeader(window: window, eventCount: events.count, exportedAt: now,
+                                               earliestEvent: events.map(\.timestamp).min(), latestEvent: events.map(\.timestamp).max())
+        let redactor = Redactor(exactValues: storedValues.values)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("Trio Diagnostic Events \(Self.fileStamp(now)).txt")
+        try await LogFileWriter.write(
+            header: header,
+            window: window,
+            to: url,
+            redactor: redactor,
+            sectionTitle: "Diagnostic Events"
+        ) { slice in
+            Self.diagnosticLines(events, in: slice, isLast: slice.end >= window.end)
+        }
+        return url
+    }
+
+    // Use the writer's exact boundary rule before encoding, so each event is serialized just once.
+    static func diagnosticLines(_ events: [DiagnosticEvent], in slice: DateInterval, isLast: Bool) -> [LogLine] {
+        let encoder = DiagnosticEvent.makeExportEncoder()
+        return events.compactMap { event in
+            guard LogFileWriter.contains(slice, event.timestamp, isLast: isLast) else { return nil }
+            return LogLine(date: event.timestamp, source: "event", text: event.jsonLine(using: encoder))
+        }
+    }
+
+    private struct DiagnosticExportHeader: Encodable {
+        let schema: String
+        let schemaVersion: Int
+        let eventSchemaVersion: Int
+        let appVersion: String
+        let appBuild: String
+        let iosVersion: String
+        let exportedAt: Date
+        let windowStart: Date
+        let windowEnd: Date
+        let eventCount: Int
+        let featureAllowlist: [String]
+        let earliestEvent: Date?
+        let latestEvent: Date?
+        let maximumRetainedEvents: Int
+    }
+
+    private static func diagnosticHeader(window: DateInterval, eventCount: Int, exportedAt: Date,
+                                         earliestEvent: Date? = nil, latestEvent: Date? = nil) throws -> String {
+        let info = Bundle.main.infoDictionary
+        let header = DiagnosticExportHeader(
+            schema: DiagnosticEventContract.exportSchema,
+            schemaVersion: DiagnosticEventContract.exportSchemaVersion,
+            eventSchemaVersion: DiagnosticEventContract.schemaVersion,
+            appVersion: info?["CFBundleShortVersionString"] as? String ?? "unknown",
+            appBuild: info?["CFBundleVersion"] as? String ?? "unknown",
+            iosVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            exportedAt: exportedAt,
+            windowStart: window.start,
+            windowEnd: window.end,
+            eventCount: eventCount,
+            featureAllowlist: DiagnosticEventContract.allowedFeatures,
+            earliestEvent: earliestEvent, latestEvent: latestEvent,
+            maximumRetainedEvents: DiagnosticEventStore.maximumEvents
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try encoder.encode(header), as: UTF8.self)
     }
 
     @MainActor private func currentManagers() -> (pump: DeviceManager?, cgm: DeviceManager?) {
@@ -288,6 +390,7 @@ final class LogExport: Injectable {
             values.addTrioIdentifiers()
         }
         values.add(tidepool: tidepoolManager?.getTidepoolServiceUI() as? TidepoolService)
+        values.addPersistedCGMCredentials()
         let (pump, cgm) = currentManagers()
         for manager in [pump, cgm].compactMap({ $0 }) {
             values.add(manager)

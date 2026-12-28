@@ -1,9 +1,10 @@
-
-import Foundation
+import SwiftUI
 import UIKit
 
 enum Icon_: String, CaseIterable, Identifiable {
-    case primary = "trioBlack"
+    case primary
+    case trioBlack
+    case liqglass
     case trioWhiteShadow
     case trioColorBG
     case trioWhite
@@ -12,37 +13,30 @@ enum Icon_: String, CaseIterable, Identifiable {
     case wilford = "diabeetus"
     case catWithPod
     case catWithPodWhite = "catWithPodWhiteBG"
+    case hiroSleepCat, hiroRoundCat, hiroShiba, hiroSpaniel, hiroCorgi
     var id: String { rawValue }
+
+    // The upstream preview namespace is separate from the registered .icon names.
+    var previewAssetName: String { assetName.hasPrefix("hiro") ? assetName : "app_icon_images/\(assetName)" }
+    var image: Image { Image(previewAssetName) }
 }
 
-class Icons: ObservableObject, Equatable {
-    @Published var appIcon: Icon_ = .primary
+@MainActor final class Icons: ObservableObject {
+    @Published private(set) var appIcon: Icon_
 
-    static func == (lhs: Icons, rhs: Icons) -> Bool {
-        lhs.appIcon == rhs.appIcon
+    init() {
+        appIcon = Icon_.resolvedIcon(named: UIApplication.shared.alternateIconName)
     }
 
     func setAlternateAppIcon(icon: Icon_) {
-        let iconName: String? = (icon != .primary) ? icon.rawValue : nil
-
-        guard UIApplication.shared.alternateIconName != iconName else { return }
-
-        UIApplication.shared.setAlternateIconName(iconName) { error in
-            if let error = error {
+        guard icon != appIcon else { return }
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(icon == .primary ? nil : icon.rawValue)
+                appIcon = icon
+            } catch {
                 warning(.ui, "Changing the app icon failed", error: error)
             }
-        }
-
-        appIcon = icon
-    }
-
-    init() {
-        let iconName = UIApplication.shared.alternateIconName
-
-        if iconName == nil {
-            appIcon = .primary
-        } else {
-            appIcon = Icon_(rawValue: iconName!)!
         }
     }
 }

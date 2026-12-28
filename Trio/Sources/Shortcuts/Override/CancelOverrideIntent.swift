@@ -14,6 +14,7 @@ struct CancelOverrideIntent: AppIntent {
     /// - Returns: A confirmation dialog indicating the override has been canceled.
     /// - Throws: An error if the cancellation process fails.
     @MainActor func perform() async throws -> some ProvidesDialog {
+        await TrioApp.waitForInitialization()
         await OverridePresetsIntentRequest().cancelOverride()
         return .result(
             dialog: IntentDialog(stringLiteral: String(localized: "Override canceled"))

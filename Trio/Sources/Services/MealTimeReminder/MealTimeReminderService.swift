@@ -1,5 +1,7 @@
 import Foundation
+import HiroCore
 import LoopKit
+import PrivacyKit
 import Swinject
 
 #if canImport(AlarmKit)
@@ -13,6 +15,10 @@ struct PendingMealTimeReminder: Equatable, Codable {
     /// The AlarmKit alarm backing this reminder (iOS 26+ path only), persisted so a cancel
     /// after an app restart can still reach it.
     var alarmID: UUID?
+
+    func canRetire(afterConfirmedCancellation confirmed: Bool, current: PendingMealTimeReminder?) -> Bool {
+        confirmed && bolusAmount > 0 && current == self
+    }
 }
 
 protocol MealTimeReminderService: AnyObject {
@@ -37,14 +43,48 @@ protocol MealTimeReminderService: AnyObject {
     @MainActor private(set) var pendingReminder: PendingMealTimeReminder?
 
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
+    @ObservationIgnored private var privacyObserver: NSObjectProtocol?
+    @ObservationIgnored private var stopObserver: NSObjectProtocol?
+    @ObservationIgnored private var ringTask: Task<Void, Never>?
+    @ObservationIgnored private let alarmSchedulerOverride: (@MainActor (TimeInterval, Decimal, Decimal) async -> UUID?)?
+    @ObservationIgnored private let alarmExistsOverride: (@MainActor (UUID) -> Bool)?
+    @ObservationIgnored private let alarmCancellerOverride: (@MainActor (UUID) -> Void)?
+    @MainActor private var operationRevision: UInt64 = 0
+    @MainActor private var privacyRevision: UInt64 = 0
+    @MainActor private var ringToken = UUID()
 
     /// The AlarmKit alarm this service scheduled, so cancel never touches foreign alarms (e.g.
     /// the critical safety alarms that share `AlarmManager.shared`).
     @MainActor private var scheduledAlarmID: UUID? { pendingReminder?.alarmID }
 
-    init(resolver: Resolver) {
+    init(resolver: Resolver,
+         alarmScheduler: (@MainActor (TimeInterval, Decimal, Decimal) async -> UUID?)? = nil,
+         alarmCanceller: (@MainActor (UUID) -> Void)? = nil,
+         alarmExists: (@MainActor (UUID) -> Bool)? = nil,
+         restoreOnInit: Bool = true) {
+        alarmSchedulerOverride = alarmScheduler
+        alarmCancellerOverride = alarmCanceller
+        alarmExistsOverride = alarmExists
         injectServices(resolver)
-        Task { await restorePendingReminder() }
+        if restoreOnInit { Task { @MainActor in restorePendingReminder(); consumeStop() } }
+        // Schedule state changes on MainActor without synchronously blocking the posting thread.
+        stopObserver = Foundation.NotificationCenter.default.addObserver(forName: HiroMealAlarmActions.changed, object: nil, queue: nil) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.consumeStop() }
+        }
+        privacyObserver = Foundation.NotificationCenter.default.addObserver(forName: PrivacyPreference.changed, object: nil, queue: nil) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.privacyRevision &+= 1
+                guard let pending = self.pendingReminder, pending.fireDate > Date() else { return }
+                await self.scheduleEatReminder(after: pending.fireDate.timeIntervalSinceNow, carbs: pending.carbs, bolusAmount: pending.bolusAmount)
+            }
+        }
+    }
+
+    deinit {
+        if let privacyObserver { Foundation.NotificationCenter.default.removeObserver(privacyObserver) }
+        if let stopObserver { Foundation.NotificationCenter.default.removeObserver(stopObserver) }
+        expiryTask?.cancel(); ringTask?.cancel()
     }
 
     func requestAuthorization() async {
@@ -58,33 +98,68 @@ protocol MealTimeReminderService: AnyObject {
         #endif
     }
 
-    @discardableResult func scheduleEatReminder(
+    @MainActor @discardableResult func scheduleEatReminder(
         after leadTime: TimeInterval,
         carbs: Decimal,
         bolusAmount: Decimal
     ) async -> Bool {
         guard leadTime > 0 else { return false }
-
-        await cancelPendingReminders()
+        let fireDate = Date().addingTimeInterval(leadTime)
+        cancelPendingReminders()
+        guard pendingReminder == nil else { return false }
+        let revision = operationRevision
 
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *) {
-                if let alarmID = await scheduleAlarm(leadTime: leadTime, carbs: carbs, bolusAmount: bolusAmount) {
-                    await setPendingReminder(PendingMealTimeReminder(
-                        fireDate: Date().addingTimeInterval(leadTime),
+                // AlarmKit always plays a sound. A silent reminder uses the visual alert path below.
+                let isNight = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
+                while fireDate > Date(),
+                      HiroAlarmControls.shared.useSystemAlarm(.meal, isNight: isNight),
+                      !HiroQuietMode.shared.silences(
+                          manager: Self.alertIdentifier.managerIdentifier,
+                          identifier: Self.alertIdentifier.alertIdentifier,
+                          at: fireDate
+                      ) {
+                    let displayRevision = privacyRevision
+                    let remaining = fireDate.timeIntervalSinceNow
+                    let alarmID: UUID?
+                    if let alarmSchedulerOverride {
+                        alarmID = await alarmSchedulerOverride(remaining, carbs, bolusAmount)
+                    } else {
+                        alarmID = await scheduleAlarm(leadTime: remaining, carbs: carbs, bolusAmount: bolusAmount)
+                    }
+                    guard revision == operationRevision else {
+                        if let alarmID { cancelAlarm(alarmID) }
+                        return false
+                    }
+                    guard displayRevision == privacyRevision else {
+                        if let alarmID { cancelAlarm(alarmID) }
+                        continue
+                    }
+                    guard let alarmID else { break }
+                    setPendingReminder(PendingMealTimeReminder(
+                        fireDate: fireDate,
                         carbs: carbs,
                         bolusAmount: bolusAmount,
                         alarmID: alarmID
                     ))
+                    if alarmSchedulerOverride == nil {
+                        HiroAlertJournal.shared.issue(JournalAlert(id: alarmID, source: Self.alertIdentifier.managerIdentifier,
+                            kind: Self.alertIdentifier.alertIdentifier, title: String(localized: "Meal-Time Reminder"),
+                            body: Self.reminderBody(carbs: carbs, bolusAmount: bolusAmount), issuedAt: Date(), scheduledFor: fireDate))
+                        HiroAlertJournal.shared.systemScheduled(id: alarmID)
+                    }
+                    armRingTimeout(id: alarmID, fireDate: fireDate)
                     return true
                 }
                 // Fall through to a LoopKit alert so the user still gets told when to eat.
             }
         #endif
 
-        issueEatAlert(leadTime: leadTime, carbs: carbs, bolusAmount: bolusAmount)
-        await setPendingReminder(PendingMealTimeReminder(
-            fireDate: Date().addingTimeInterval(leadTime),
+        guard revision == operationRevision else { return false }
+        issueEatAlert(leadTime: max(fireDate.timeIntervalSinceNow, 1), carbs: carbs, bolusAmount: bolusAmount)
+        setPendingReminder(PendingMealTimeReminder(
+            fireDate: fireDate,
             carbs: carbs,
             bolusAmount: bolusAmount,
             alarmID: nil
@@ -93,28 +168,32 @@ protocol MealTimeReminderService: AnyObject {
     }
 
     @MainActor func cancelPendingReminders() {
-        // Must run before setPendingReminder(nil), which is what scheduledAlarmID mirrors.
+        // Must run before cancelling ringTask or clearing scheduledAlarmID so a failed stop keeps its ring timeout.
         #if canImport(AlarmKit)
             if #available(iOS 26.0, *), let alarmID = scheduledAlarmID {
-                // cancel clears a scheduled or counting-down alarm; an already alerting one
-                // rejects cancel and needs stop instead.
-                do {
-                    try AlarmManager.shared.cancel(id: alarmID)
-                    debug(.bolus, "Meal-time reminder alarm canceled: \(alarmID)")
-                } catch {
-                    do {
-                        try AlarmManager.shared.stop(id: alarmID)
-                        debug(.bolus, "Meal-time reminder alarm stopped: \(alarmID)")
-                    } catch {
-                        warning(.bolus, "Meal-time reminder alarm cancel/stop failed", error: error)
-                    }
-                }
+                guard cancelAlarm(alarmID) else { return }
             }
         #endif
+        operationRevision &+= 1
+        ringTask?.cancel(); ringTask = nil
 
         setPendingReminder(nil)
-
         trioAlertManager.retractAlert(identifier: Self.alertIdentifier)
+    }
+
+    @MainActor @discardableResult private func cancelAlarm(_ alarmID: UUID) -> Bool {
+        if let alarmExistsOverride, !alarmExistsOverride(alarmID) {
+            HiroAlertJournal.shared.resolve(id: alarmID)
+            return true
+        }
+        if let alarmCancellerOverride { alarmCancellerOverride(alarmID); return true }
+        guard CriticalAlertAlarmScheduler.shared.stopOrCancel(id: alarmID) else {
+            warning(.bolus, "Meal-time reminder alarm cancel/stop failed")
+            return false
+        }
+        debug(.bolus, "Meal-time reminder alarm cancelled: \(alarmID)")
+        HiroAlertJournal.shared.resolve(id: alarmID)
+        return true
     }
 
     // MARK: - Pending-reminder state (in-app banner)
@@ -131,15 +210,41 @@ protocol MealTimeReminderService: AnyObject {
 
         UserDefaults.standard.set(try? JSONEncoder().encode(reminder), forKey: Self.pendingReminderDefaultsKey)
 
-        expiryTask = Task { [weak self] in
-            let delay = reminder.fireDate.timeIntervalSinceNow
-            if delay > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            }
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self, self.pendingReminder == reminder else { return }
+        // AlarmKit retains its ID through ringing. Only the fallback banner expires at fire time.
+        guard reminder.alarmID == nil else { return }
+        expiryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, reminder.fireDate.timeIntervalSinceNow))) }
+            catch { return }
+            guard !Task.isCancelled, self?.pendingReminder == reminder else { return }
+            self?.setPendingReminder(nil)
+        }
+    }
+
+    @MainActor private func consumeStop() {
+        guard let pending = pendingReminder, let id = pending.alarmID,
+              let stoppedAt = HiroMealAlarmActions.take(for: id), stoppedAt >= pending.fireDate.addingTimeInterval(-1) else { return }
+        ringTask?.cancel()
+        ringTask = nil
+        setPendingReminder(nil)
+    }
+
+    @MainActor private func armRingTimeout(id: UUID, fireDate: Date) {
+        ringTask?.cancel()
+        let token = UUID()
+        ringToken = token
+        guard let duration = HiroAlarmControls.shared.ringDuration(manager: Self.alertIdentifier.managerIdentifier,
+            identifier: Self.alertIdentifier.alertIdentifier) else { return }
+        ringTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow + duration))) }
+            catch { return }
+            guard let self, !Task.isCancelled, self.ringToken == token, self.pendingReminder?.alarmID == id else { return }
+            do {
+                guard try CriticalAlertAlarmScheduler.shared.stopIfAlerting(id: id) else { return }
+                HiroAlertJournal.shared.triggered(id: id)
+                self.ringTask = nil
                 self.setPendingReminder(nil)
+            } catch {
+                warning(.bolus, "Timed meal alarm stop failed", error: error)
             }
         }
     }
@@ -150,23 +255,26 @@ protocol MealTimeReminderService: AnyObject {
               let reminder = try? JSONDecoder().decode(PendingMealTimeReminder.self, from: data)
         else { return }
 
-        guard reminder.fireDate > Date() else {
+        var systemStillOwnsAlarm = false
+        if let id = reminder.alarmID {
+            // A read failure does not prove that the system removed our alarm.
+            do { systemStillOwnsAlarm = try CriticalAlertAlarmScheduler.shared.alarmExists(id: id) }
+            catch {
+                systemStillOwnsAlarm = true
+                warning(.bolus, "Could not verify the restored meal alarm", error: error)
+            }
+        }
+        guard reminder.fireDate > Date() || systemStillOwnsAlarm else {
             UserDefaults.standard.removeObject(forKey: Self.pendingReminderDefaultsKey)
             return
         }
 
         setPendingReminder(reminder)
+        if let id = reminder.alarmID { armRingTimeout(id: id, fireDate: reminder.fireDate) }
         debug(
             .bolus,
             "Meal-time reminder restored: fires at \(reminder.fireDate), alarmID \(reminder.alarmID?.uuidString ?? "none")"
         )
-
-        #if canImport(AlarmKit)
-            if #available(iOS 26.0, *) {
-                let alarmCount = (try? AlarmManager.shared.alarms.count) ?? 0
-                debug(.bolus, "Meal-time reminder sees \(alarmCount) system alarm(s)")
-            }
-        #endif
     }
 
     // MARK: - AlarmKit (iOS 26+)
@@ -178,6 +286,7 @@ protocol MealTimeReminderService: AnyObject {
             bolusAmount: Decimal
         ) async -> UUID? {
             let manager = AlarmManager.shared
+            let fireDate = Date().addingTimeInterval(leadTime)
 
             var authorization = manager.authorizationState
             if authorization == .notDetermined {
@@ -188,28 +297,33 @@ protocol MealTimeReminderService: AnyObject {
                 return nil
             }
 
-            let presentation = AlarmPresentation(
-                alert: makeAlert(),
-                countdown: AlarmPresentation.Countdown(title: "Time to eat in")
-            )
+            guard fireDate > Date() else { return nil }
+            let privateDisplay = PrivacyPreference.displayEnabled
+            let values = HiroMealReminderPrivacy.values(carbs: NSDecimalNumber(decimal: carbs).doubleValue,
+                bolusAmount: NSDecimalNumber(decimal: bolusAmount).doubleValue, privateDisplay: privateDisplay)
+            let alarmID = UUID()
+            let presentation = AlarmPresentation(alert: makeAlert())
 
             let attributes = AlarmAttributes<MealTimeReminderMetadata>(
                 presentation: presentation,
                 metadata: MealTimeReminderMetadata(
-                    carbs: NSDecimalNumber(decimal: carbs).doubleValue,
-                    bolusAmount: NSDecimalNumber(decimal: bolusAmount).doubleValue
+                    carbs: values.carbs,
+                    bolusAmount: values.bolusAmount,
+                    privateDisplay: privateDisplay
                 ),
                 tintColor: MealTimeReminderStyle.tint
             )
 
-            let configuration = AlarmManager.AlarmConfiguration.timer(
-                duration: leadTime,
+            // An alert-only fixed schedule keeps the waiting timer off the Dynamic Island.
+            let configuration = AlarmManager.AlarmConfiguration<MealTimeReminderMetadata>.alarm(
+                schedule: .fixed(fireDate),
                 attributes: attributes,
+                stopIntent: StopMealReminderIntent(id: alarmID),
+                secondaryIntent: OpenAlertHistoryIntent(occurrence: alarmID.uuidString),
                 sound: .default
             )
 
             do {
-                let alarmID = UUID()
                 _ = try await manager.schedule(id: alarmID, configuration: configuration)
                 debug(.bolus, "Meal-time reminder alarm scheduled for \(Int(leadTime / 60)) min")
                 return alarmID
@@ -222,20 +336,12 @@ protocol MealTimeReminderService: AnyObject {
         /// `AlarmPresentation.Alert`'s initializer without a stop button is iOS 26.1+; on 26.0 we have to
         /// supply one even though the system no longer renders it.
         @available(iOS 26.0, *) private func makeAlert() -> AlarmPresentation.Alert {
-            let title: LocalizedStringResource = "Time to eat"
+            let title: LocalizedStringResource = PrivacyPreference.displayEnabled ? "Attention" : "Time to eat"
 
-            if #available(iOS 26.1, *) {
-                return AlarmPresentation.Alert(title: title)
-            } else {
-                return AlarmPresentation.Alert(
-                    title: title,
-                    stopButton: AlarmButton(
-                        text: "Eating now",
-                        textColor: .white,
-                        systemImageName: "fork.knife"
-                    )
-                )
-            }
+            return AlarmPresentation.Alert(title: title,
+                stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.circle"),
+                secondaryButton: AlarmButton(text: "Stop and view", textColor: .white, systemImageName: "list.bullet"),
+                secondaryButtonBehavior: .custom)
         }
     #endif
 

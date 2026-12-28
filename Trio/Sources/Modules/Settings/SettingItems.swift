@@ -61,7 +61,8 @@ enum SettingItems {
         SettingItem(
             title: String(localized: "Services", comment: "Services menu item in the Settings main view."),
             view: .serviceSettings
-        )
+        ),
+        SettingItem(title: String(localized: "Extensions"), view: .hiroExtensions)
     ]
 
     static let devicesItems = [
@@ -76,7 +77,7 @@ enum SettingItems {
         SettingItem(
             title: "Apple Watch",
             view: .watch,
-            searchContents: ["Display on Watch", "Show Protein and Fat", "Confirm Bolus Faster"],
+            searchContents: ["Display on Watch", "Show Protein and Fat", "Confirm Bolus Faster", "Watch Usage Mode"],
             path: ["Devices", "Smart Watch", "Apple Watch"]
         ),
         SettingItem(
@@ -227,13 +228,16 @@ enum SettingItems {
                 "Reduced Bolus Factor",
                 "Enable Super Bolus",
                 "Super Bolus Factor",
-                "Very Low Glucose Warning"
+                "Very Low Glucose Warning",
+                "Enable Meal-Time Reminder Option",
+                "Remind Me to Eat"
             ],
             scrollTargetLabels: [
                 "Enable Reduced Bolus Factor": "Enable Reduced Bolus Option",
                 "Reduced Bolus Factor": "Enable Reduced Bolus Option",
                 "Enable Super Bolus": "Enable Super Bolus Option",
-                "Super Bolus Factor": "Enable Super Bolus Option"
+                "Super Bolus Factor": "Enable Super Bolus Option",
+                "Remind Me to Eat": "Enable Meal-Time Reminder Option"
             ],
             path: ["Features", "Treatments", "Bolus Calculator"]
         ),
@@ -446,8 +450,10 @@ enum SettingItems {
         SettingItem(title: "Apple Health", view: .healthkit, path: ["Services"])
     ]
 
+    static let extensionItems = HiroExtensionCatalog.searchItems
+
     static var allItems: [SettingItem] {
-        trioConfig + devicesItems + therapyItems + algorithmItems + trioFeaturesItems + notificationItems + serviceItems
+        trioConfig + devicesItems + therapyItems + algorithmItems + trioFeaturesItems + notificationItems + serviceItems + extensionItems
     }
 
     static func filteredItems(searchText: String) -> [FilteredSettingItem] {

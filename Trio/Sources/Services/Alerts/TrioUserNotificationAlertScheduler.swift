@@ -2,66 +2,73 @@ import Foundation
 import LoopKit
 import UserNotifications
 
-protocol TrioUserNotificationAlertResponder: AnyObject {
-    func handleAcknowledgement(identifier: Alert.Identifier)
-}
-
 final class TrioUserNotificationAlertScheduler {
-    weak var responder: TrioUserNotificationAlertResponder?
-
     private let notificationCenter: UNUserNotificationCenter
+    private let confirmationWindow: HiroDeliveryConfirmationWindow
 
-    init(notificationCenter: UNUserNotificationCenter) {
+    init(notificationCenter: UNUserNotificationCenter, confirmationWindow: HiroDeliveryConfirmationWindow = .shared) {
         self.notificationCenter = notificationCenter
+        self.confirmationWindow = confirmationWindow
     }
 
-    /// `silenced` posts the notification without any sound. Used when another
-    /// channel (AlarmKit) is already sounding this alert, so the two don't
-    /// overlap into one very loud alarm.
-    func schedule(_ alert: Alert, muted: Bool, soundURL: URL?, silenced: Bool = false) {
-        let request = makeRequest(alert: alert, muted: muted, soundURL: soundURL, silenced: silenced)
-        notificationCenter.add(request) { error in
+    func schedule(_ alert: Alert, soundURL: URL?, onFailure: (() -> Void)? = nil, completion: ((UInt64) -> Void)? = nil) {
+        let request = makeRequest(alert: alert, soundURL: soundURL)
+        PrivacyNotificationLifecycle.schedule(request, center: notificationCenter) { error, revision in
             if let error = error {
+                DiagnosticEventStore.shared.record(feature: "alerts", stage: "plan", outcome: "failed")
                 warning(.alerts, "Scheduling alert notification \(alert.identifier.value) failed", error: error)
+                if let onFailure { onFailure(); return }
             }
+            completion?(revision)
         }
     }
 
     func unschedule(identifier: Alert.Identifier) {
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: [identifier.value])
-        notificationCenter.removeDeliveredNotifications(withIdentifiers: [identifier.value])
+        PrivacyNotificationLifecycle.cancel([identifier.value], center: notificationCenter)
     }
 
-    private func makeRequest(alert: Alert, muted: Bool, soundURL: URL?, silenced: Bool) -> UNNotificationRequest {
+    func makeRequest(alert: Alert, soundURL: URL?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = alert.backgroundContent.title
-        content.body = alert.backgroundContent.body
+        let presentation = TrioPrivacyAlert.content(alert.backgroundContent, for: alert) ?? alert.backgroundContent
+        content.title = presentation.title
+        content.body = presentation.body
         content.threadIdentifier = alert.identifier.managerIdentifier
         content.userInfo = [
             AlertUserInfoKey.managerIdentifier.rawValue: alert.identifier.managerIdentifier,
             AlertUserInfoKey.alertIdentifier.rawValue: alert.identifier.alertIdentifier
         ]
-        content.interruptionLevel = alert.interruptionLevel.unNotificationLevel
-        content.sound = silenced ? nil : sound(for: alert, muted: muted, soundURL: soundURL)
-        // Surface the four quick-snooze actions (15 min / 1 h / 3 h / 6 h)
-        // on both phone and watch lock-screen notifications. The category +
-        // its actions are registered by `NotificationCategoryFactory` on
-        // both the phone (`BaseUserNotificationsManager`) and watch
-        // (`WatchNotificationHandler`) UN delegates.
-        content.categoryIdentifier = NotificationCategoryIdentifier.trioAlert.rawValue
+        content.interruptionLevel = alert.interruptionLevel == .critical && !alert.hiroOverridesFocus
+            ? .timeSensitive : alert.interruptionLevel.unNotificationLevel
+        if let occurrence = alert.metadata?[HiroAlertJournal.occurrenceKey]?.wrapped as? String {
+            content.userInfo[HiroAlertJournal.occurrenceKey] = occurrence
+        }
+        content.sound = sound(for: alert, soundURL: soundURL)
+        content.categoryIdentifier = NotificationCategoryIdentifier.alert(isCritical: alert.interruptionLevel == .critical,
+            slug: alert.identifier.alertIdentifier, managerIdentifier: alert.identifier.managerIdentifier).rawValue
 
+        var trigger = alert.trigger.unTrigger
+        if case .delayed = alert.trigger,
+           alert.identifier == HiroPumpDeliveryConfirmation.identifier,
+           let pump = alert.metadata?[HiroDeliveryConfirmationWindow.markerKey]?.wrapped as? String,
+           let episode = try? confirmationWindow.current(), episode.pump == pump {
+            if episode.deadline > Date() {
+                var components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: episode.deadline)
+                components.timeZone = .current
+                trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            } else {
+                trigger = nil
+            }
+        }
         return UNNotificationRequest(
             identifier: alert.identifier.value,
             content: content,
-            trigger: alert.trigger.unTrigger
+            trigger: trigger
         )
     }
 
-    private func sound(for alert: Alert, muted: Bool, soundURL: URL?) -> UNNotificationSound? {
-        let isCritical = alert.interruptionLevel == .critical
-        if muted {
-            return isCritical ? .defaultCriticalSound(withAudioVolume: 0) : nil
-        }
+    private func sound(for alert: Alert, soundURL: URL?) -> UNNotificationSound? {
+        guard !HiroAlarmControls.shared.isSilent(alert.identifier) else { return nil }
+        let isCritical = alert.interruptionLevel == .critical && alert.hiroOverridesFocus
         switch alert.sound {
         case .none,
              .vibrate:

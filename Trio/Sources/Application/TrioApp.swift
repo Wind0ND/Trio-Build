@@ -1,8 +1,13 @@
+import BackgroundKeepAliveKit
+import PrivacyAppKit
+import PrivacyKit
 import BackgroundTasks
 import CoreData
 import Foundation
 import SwiftUI
 import Swinject
+import UserNotifications
+import WidgetKit
 
 extension Notification.Name {
     static let initializationCompleted = Notification.Name("initializationCompleted")
@@ -26,6 +31,7 @@ extension Notification.Name {
         var error: Bool = false
         var migrationErrors: [String] = []
         var migrationFailed: Bool = false
+        var keepAliveHost: TrioKeepAliveHost?
     }
 
     // We use both InitState and @State variables to track coreDataStack
@@ -35,34 +41,38 @@ extension Notification.Name {
     let initState = InitState()
 
     @State private var appState = AppState()
+    @StateObject private var icons = Icons()
     @State private var developmentBranchAlerter = DevelopmentBranchAlerter.shared
     @State private var showLoadingView = true
     @State private var showLoadingError = false
     @State private var showOnboardingCompletedSplash = false
     @State private var showMigrationError: Bool = false
 
-    // Dependencies Assembler
-    // contain all dependencies Assemblies
-    // TODO: Remove static key after update "Use Dependencies" logic
-    private static var assembler = Assembler([
-        StorageAssembly(),
-        ServiceAssembly(),
-        APSAssembly(),
-        NetworkAssembly(),
-        UIAssembly(),
-        SecurityAssembly()
-    ], parent: nil, defaultObjectScope: .container)
-
-    // Simple thread-safe wrapper
-    private static let resolverLock = NSRecursiveLock()
-
     var resolver: Resolver {
         TrioApp.resolver
     }
 
-    static var resolver: Resolver {
-        // Return a simple wrapper that adds locking
-        LockedResolver(resolver: assembler.resolver, lock: resolverLock)
+    static let resolver = makeResolver()
+    @MainActor private static var initializationTask: Task<Void, Never>?
+
+    /// Awaits asynchronous Core Data and service graph initialization when launched cold by an AppIntent.
+    @MainActor static func waitForInitialization() async {
+        await initializationTask?.value
+    }
+
+    /// Swinject passes the synchronized resolver to every factory as `r`, so stored resolvers are locked too.
+    /// `extra` goes last so its registrations replace the app's; tests use it to swap in their CoreData stack.
+    static func makeResolver(adding extra: [Assembly] = []) -> Resolver {
+        let container = Container(defaultObjectScope: .container)
+        _ = Assembler([
+            StorageAssembly(),
+            ServiceAssembly(),
+            APSAssembly(),
+            NetworkAssembly(),
+            UIAssembly(),
+            SecurityAssembly()
+        ] + extra, container: container)
+        return container.synchronize()
     }
 
     private func loadServices() {
@@ -91,6 +101,7 @@ extension Notification.Name {
         // Last: needs the pump manager's AlertResponder registration and the
         // seeded DeviceAlertsStore in place before re-presenting alerts.
         resolver.resolve(TrioAlertManager.self)!.replayUnacknowledgedAlerts()
+        CriticalAlertAlarmScheduler.shared.auditSystemAlarms()
 
         startTelemetry()
     }
@@ -99,7 +110,7 @@ extension Notification.Name {
     /// `TelemetryClient` constructs the APS/device graph, whose first pump/CGM
     /// save crashes while the persistent stores are still loading.
     ///
-    /// Materialize the install ID even when sharing is disabled, then record
+    /// When sharing is enabled, record
     /// this cold launch into the sliding 7-day window, then drive cadence via
     /// layered triggers — listed below in priority of reliability:
     ///
@@ -117,7 +128,7 @@ extension Notification.Name {
         let telemetry = resolver.resolve(TelemetryClient.self)!
         // hands the foreground-transition hook its reference; nil until now
         appDelegate.telemetry = telemetry
-        telemetry.initializeInstallID()
+        guard PropertyPersistentFlags.shared.telemetrySharingEnabled != false else { return }
         telemetry.recordColdLaunch()
         Task.detached {
             if telemetry.buildShaChangedSinceLastSend() {
@@ -129,7 +140,30 @@ extension Notification.Name {
     }
 
     init() {
+        _ = PrivacyLockController.shared
+        _ = TrioPrivacyCoordinator.shared
+        // Before any service or device manager exists: pairing diagnostics must
+        // survive a relaunch even when registration never completes.
+        DiagnosticEventStore.shared.startObserving()
+        Icon_.recordBrandingRegistration()
+        DiagnosticEventStore.shared.record(feature: "app", stage: "launch", outcome: "started",
+            count: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0)
         TrioLogger.install(AppLogStore.shared)
+        let lifecycleDefaults = UserDefaults.standard
+        let previousPhase = lifecycleDefaults.string(forKey: "hiro.lifecycle.lastPhase")
+        if let previousPhase, previousPhase != "background" {
+            info(.lifecycle, "Previous session ended unexpectedly (lastPhase=\(previousPhase))")
+            DiagnosticEventStore.shared.record(feature: "app", stage: "launch", outcome: "unclean_exit")
+        }
+        lifecycleDefaults.set("launching", forKey: "hiro.lifecycle.lastPhase")
+        Foundation.NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            warning(.lifecycle, "iOS memory warning received")
+            DiagnosticEventStore.shared.record(feature: "app", stage: "memory", outcome: "warning")
+        }
         FileProtectionFixer.fixFlagFileProtectionForPropertyPersistentFlags() // TODO: ‼️ REMOVE ME BEFORE PUBLIC BETA / RELEASE
 
         let notificationCenter = Foundation.NotificationCenter.default
@@ -188,7 +222,7 @@ extension Notification.Name {
     /// Performs CoreDataStack initialization asynchronously and notifies the UI
     /// of completion or errors via notifications.
     private func deferredInitialization() {
-        Task {
+        let task = Task {
             do {
                 try await coreDataStack.initializeStack()
 
@@ -199,6 +233,19 @@ extension Notification.Name {
                     // Only load services after successful Core Data initialization
                     loadServices()
                     await resolver.resolve(TherapyProfileManager.self)?.completeInterruptedSwitch()
+                    await HiroAlertJournal.shared.importDeliveredWatchdog()
+                    let source = resolver.resolve(FetchGlucoseManager.self)
+                    let activity = resolver.resolve(LiveActivityManager.self)
+                    if let settingsManager = resolver.resolve(SettingsManager.self) {
+                        let host = TrioKeepAliveHost(
+                            settingsManager: settingsManager,
+                            source: source,
+                            activity: activity
+                        )
+                        initState.keepAliveHost = host
+                        BackgroundKeepAlive.shared.configure(host: host)
+                        BackgroundKeepAlive.shared.setBackground(scenePhase == .background)
+                    }
 
                     // Clear the persistentHistory and the NSManagedObjects that are older than 90 days every time the app starts
                     cleanupOldData()
@@ -228,6 +275,11 @@ extension Notification.Name {
                     Foundation.NotificationCenter.default.post(name: .initializationError, object: nil)
                 }
             }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { Self.initializationTask = task }
+        } else {
+            Task { @MainActor in Self.initializationTask = task }
         }
     }
 
@@ -356,7 +408,7 @@ extension Notification.Name {
                                 coreDataStack.persistentContainer.viewContext
                             )
                             .environment(appState)
-                            .environmentObject(Icons())
+                            .environmentObject(icons)
                             .onOpenURL(perform: handleURL)
                     }
                 } else if onboardingManager.shouldShowOnboarding {
@@ -373,13 +425,17 @@ extension Notification.Name {
                         .preferredColorScheme(colorScheme(for: colorSchemePreference) ?? nil)
                         .environment(\.managedObjectContext, coreDataStack.persistentContainer.viewContext)
                         .environment(appState)
-                        .environmentObject(Icons())
+                        .environmentObject(icons)
                         .onOpenURL(perform: handleURL)
                 }
             }
             // Global upper bound on Dynamic Type: keep accessibility scaling but stop before the
             // extreme sizes that shatter dense layouts. Fragile screens cap tighter (see Home, Statistics).
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .privacyViewingShield()
+            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in
+                Task { @MainActor in await HiroAlertBannerAction.openRingingAlarm() }
+            }
             .onReceive(Foundation.NotificationCenter.default.publisher(for: .onboardingCompleted)) { _ in
                 Task { @MainActor in
                     self.showOnboardingCompletedSplash = true
@@ -404,7 +460,26 @@ extension Notification.Name {
             .developmentBranchWarning(developmentBranchAlerter)
         }
         .onChange(of: scenePhase) { _, newScenePhase in
+            if newScenePhase == .background || newScenePhase == .active {
+                Task { @MainActor in
+                    if newScenePhase == .active {
+                        await HiroAlertJournal.shared.importDeliveredWatchdog()
+                        CriticalAlertAlarmScheduler.shared.auditSystemAlarms()
+                    }
+                    BackgroundKeepAlive.shared.setBackground(scenePhase == .background)
+                }
+            }
             info(.lifecycle, "Scene phase changed to \(newScenePhase)")
+            switch newScenePhase {
+            case .active:
+                UserDefaults.standard.set("active", forKey: "hiro.lifecycle.lastPhase")
+            case .inactive:
+                UserDefaults.standard.set("inactive", forKey: "hiro.lifecycle.lastPhase")
+            case .background:
+                UserDefaults.standard.set("background", forKey: "hiro.lifecycle.lastPhase")
+            @unknown default:
+                break
+            }
 
             /// If the App goes to the background we should ensure that all the changes are saved from the viewContext to the Persistent Container
             if newScenePhase == .background {
@@ -562,5 +637,75 @@ extension Notification.Name {
 public extension Bundle {
     var appDevVersion: String? {
         object(forInfoDictionaryKey: "AppDevVersion") as? String
+    }
+}
+
+@MainActor
+final class TrioKeepAliveHost: BackgroundKeepAliveHost {
+    private let settingsManager: SettingsManager
+    private let source: FetchGlucoseManager?
+    private weak var activity: LiveActivityManager?
+
+    init(settingsManager: SettingsManager, source: FetchGlucoseManager?, activity: LiveActivityManager?) {
+        self.settingsManager = settingsManager
+        self.source = source
+        self.activity = activity
+    }
+
+    var hasActiveSource: Bool {
+        settingsManager.settings.cgm != .none && settingsManager.settings.cgm != .simulator
+    }
+
+    var sourceIdentifier: String? {
+        source?.freshnessSourceID
+    }
+
+    var sensorWarmup: DateInterval? {
+        source.flatMap { CGMWarmup.confirmed(for: $0) }
+    }
+
+    var privateReminderTitle: String? {
+        PrivacyPreference.alertsEnabled ? PrivacyText.attention : nil
+    }
+
+    var isReminderSoundEnabled: Bool {
+        !HiroAlarmControls.shared.isSilent(.data)
+    }
+
+    func reminderOverridesFocus(at fireDate: Date) -> Bool {
+        let night = GlucoseAlertsStore.shared.configuration.isNight(at: fireDate)
+        return HiroAlarmControls.shared.overridesFocus(.data, isNight: night)
+    }
+
+    func requestRecovery(using request: BackgroundKeepAlive.RefreshRequest) {
+        guard let manager = source else {
+            request.complete(false)
+            return
+        }
+        let revision = manager.recoverySourceRevision
+        manager.requestRecovery { [weak activity] success in
+            Task { @MainActor in
+                guard request.isCurrent(), manager.recoverySourceRevision == revision else {
+                    request.complete(false)
+                    return
+                }
+                await activity?.refreshCurrentContent(isAuthorized: {
+                    request.isCurrent() && manager.recoverySourceRevision == revision
+                })
+                request.complete(success)
+            }
+        }
+    }
+
+    func interruptionChanged(deadline: Date?) {
+        HiroAlertJournal.shared.dataInterruption(deadline: deadline)
+    }
+
+    func interruptionDelivered(deadline: Date, deliveredAt: Date) {
+        HiroAlertJournal.shared.dataInterruption(deadline: deadline, deliveredAt: deliveredAt)
+    }
+
+    func scheduleSystemReminder(deadline: Date?, fireDate: Date?, title: String) async -> Bool {
+        await HiroDataAlarm.replace(deadline, fireDate, title)
     }
 }

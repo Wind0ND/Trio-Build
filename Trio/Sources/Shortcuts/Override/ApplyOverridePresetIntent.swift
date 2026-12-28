@@ -41,6 +41,7 @@ struct ApplyOverridePresetIntent: AppIntent {
     /// - Returns: A dialog indicating whether the override was successfully applied or failed.
     /// - Throws: An error if an issue occurs during execution.
     @MainActor func perform() async throws -> some ProvidesDialog {
+        await TrioApp.waitForInitialization()
         do {
             // Determine which preset to apply
             let presetToApply: OverridePreset

@@ -1,9 +1,31 @@
 import Foundation
 import Testing
+import LoopKit
+import MedtrumLifecycleKit
 
 @testable import Trio
 
 @Suite("Trio Alerts: alarm sound catalog") struct AlarmSoundCatalogTests {
+    @Test("Only a proven pulse preflight refusal permits native basal-only fallback")
+    func onlyPreflightCanFallback() {
+        enum OtherConfigurationError: LocalizedError { case example }
+        #expect(BaseAPSManager.isPulsePreflightFailure(MedtrumBasalPulseError.cannotRepresent))
+        #expect(BaseAPSManager.isPulsePreflightFailure(PumpManagerError.configuration(MedtrumBasalPulseError.alarmUnavailable)))
+        #expect(!BaseAPSManager.isPulsePreflightFailure(PumpManagerError.uncertainDelivery))
+        #expect(!BaseAPSManager.isPulsePreflightFailure(PumpManagerError.configuration(OtherConfigurationError.example)))
+    }
+
+    @Test("Short-temp alarm ownership is command-scoped and cannot collide with ordinary alarms")
+    func protectedShortTempIdentity() {
+        let a = Alert.Identifier(managerIdentifier: "Medtrum", alertIdentifier: "com.nightscout.medtrumkit.short-temp-cancel.A")
+        let b = Alert.Identifier(managerIdentifier: "Medtrum", alertIdentifier: "com.nightscout.medtrumkit.short-temp-cancel.B")
+        let ordinary = Alert.Identifier(managerIdentifier: "Trio", alertIdentifier: "loop.notActive")
+        #expect(CriticalAlertAlarmScheduler.isProtectedShortTemp(a))
+        #expect(!CriticalAlertAlarmScheduler.isProtectedShortTemp(ordinary))
+        #expect(CriticalAlertAlarmScheduler.alarmID(for: a) != CriticalAlertAlarmScheduler.alarmID(for: b))
+        #expect(CriticalAlertAlarmScheduler.alarmID(for: a) == CriticalAlertAlarmScheduler.alarmID(for: a))
+    }
+
     @Test("Every catalog filename is bundled at the main bundle root") func allBundled() {
         for filename in AlarmSoundCatalog.allFilenames {
             let resource = (filename as NSString).deletingPathExtension
