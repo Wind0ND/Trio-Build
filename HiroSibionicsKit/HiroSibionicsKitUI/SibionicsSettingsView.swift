@@ -18,6 +18,7 @@ struct SibionicsSettingsView: View {
     @State private var referenceDate = Date()
     @State private var referenceText = ""
     @State private var showsClearReferencesConfirmation = false
+    @State private var showingPlacementGuide = false
 
     var body: some View {
         List {
@@ -144,6 +145,9 @@ struct SibionicsSettingsView: View {
         .sheet(isPresented: $showsReferenceSheet) {
             referenceSheet
         }
+        .sheet(isPresented: $showingPlacementGuide) {
+            SibionicsPlacementGuideView()
+        }
         .task {
             // Replay progress is not a status change; keep the history rows
             // fresh while the screen is visible. A deleted sensor has nothing
@@ -161,6 +165,17 @@ struct SibionicsSettingsView: View {
         Section(SibionicsUILocalized.string("settings.section.sensor", fallback: "Sensor")) {
             ForEach(viewModel.sensorRows) { row in
                 valueRow(row)
+            }
+            Button {
+                showingPlacementGuide = true
+            } label: {
+                Label(
+                    SibionicsUILocalized.string(
+                        "onboarding.variant.placementGuide",
+                        fallback: "Placement Guide"
+                    ),
+                    systemImage: "book.pages"
+                )
             }
         }
     }

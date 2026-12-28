@@ -262230,7 +262230,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "贴敷指南"
+            "value": "敷贴与安装指南"
           }
         }
       }
@@ -433791,6 +433791,166 @@
           "stringUnit": {
             "state": "translated",
             "value": "首次高血糖报警后，仅在传感器读数持续下降期间暂停重复报警；一旦横盘不降或出现回升将立即恢复报警。"
+          }
+        }
+      }
+    },
+    "AiDEX X Placement Guide": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微泰 AiDEX X 敷贴指南"
+          }
+        }
+      }
+    },
+    "Step 1: Choose Site": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 1 步：选择佩戴部位"
+          }
+        }
+      }
+    },
+    "Choose a flat area on your abdomen (at least 5 cm away from the navel) or the outer upper arm.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择腹部（距离肚脐至少 5 厘米）或上臂外侧平坦、皮下脂肪适中的区域。"
+          }
+        }
+      }
+    },
+    "Avoid scars, moles, stretch marks, irritated skin, or sites within 2.5 cm of an insulin injection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "避开疤痕、痣、妊娠纹、皮肤破损处，并与胰岛素注射点保持至少 2.5 厘米距离。"
+          }
+        }
+      }
+    },
+    "Step 2: Clean and Air-Dry": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 2 步：酒精消毒并完全风干"
+          }
+        }
+      }
+    },
+    "Clean the chosen skin area thoroughly with an alcohol wipe and wait 1 to 2 minutes until completely dry.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用医用酒精棉片彻底擦拭清洁所选皮肤，并静待 1–2 分钟让酒精完全自然风干。"
+          }
+        }
+      }
+    },
+    "Moisture or skin oil weakens adhesion and can cause the sensor to loosen early.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "皮肤潮湿或残留油脂会降低医用胶带粘性，导致传感器提前翘边脱落。"
+          }
+        }
+      }
+    },
+    "Step 3: Open One-Piece Applicator": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 3 步：打开一体式敷贴器"
+          }
+        }
+      }
+    },
+    "Twist off the protective bottom cover of the one-piece AiDEX X applicator and peel off the adhesive liner.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旋开 AiDEX X 一体式敷贴器底部保护盖，并轻揭底胶保护纸。"
+          }
+        }
+      }
+    },
+    "Do not touch the adhesive surface or the sterile needle inside the applicator.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切勿用手触碰胶带粘面或敷贴器内部的无菌软针。"
+          }
+        }
+      }
+    },
+    "Step 4: Press Firmly to Apply": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 4 步：紧贴皮肤垂直按压"
+          }
+        }
+      }
+    },
+    "Hold the applicator flat against your skin and press firmly downward until the sensor deploys, then lift the shell away.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将敷贴器底面平整紧贴皮肤，垂直用力向下按压完成植入，随后轻轻移开外壳。"
+          }
+        }
+      }
+    },
+    "Keep the applicator steady and perpendicular to the skin during insertion.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按压过程中保持敷贴器平稳垂直紧贴皮肤，避免晃动。"
+          }
+        }
+      }
+    },
+    "Step 5: Smooth Edge and Pair": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 5 步：抚平边缘并连接启动"
+          }
+        }
+      }
+    },
+    "Run your finger around the adhesive edge to secure it, then scan the package code or select the nearby sensor to activate.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用手指沿胶带边缘轻压抚平确保贴牢，再扫描包装盒条码/二维码或选择附近传感器连接激活。"
+          }
+        }
+      }
+    },
+    "Allow about 60 minutes for sensor warmup before readings appear. Standard wear is 15 days.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新传感器需约 60 分钟预热后开始出数，额定佩戴周期为 15 天。"
           }
         }
       }

@@ -217,3 +217,24 @@
 
 /* Onboarding: unofficial and unaffiliated disclaimer */
 "onboarding.disclaimer" = "HiroSibionicsKit is unofficial and is not affiliated with SiBionics. It makes no accuracy claim. Readings feed an automated insulin delivery system, so keep a working alternative available.";
+
+/* Placement guide */
+"onboarding.variant.placementGuide" = "Placement Guide";
+"placement.title" = "SiBionics Placement Guide";
+"placement.back" = "Back";
+"placement.next" = "Next";
+"placement.step1.title" = "Step 1: Choose and Clean Site";
+"placement.step1.body" = "Choose a flat area on the outer back of your upper arm. Wipe thoroughly with an alcohol pad and let the skin air-dry completely.";
+"placement.step1.tip" = "Avoid scars, moles, bony areas, or sites within 2.5 cm of an insulin injection.";
+"placement.step2.title" = "Step 2: Assemble Applicator";
+"placement.step2.body" = "Peel open the sterile sensor pack, align the applicator directly over the sensor tray, and press straight down firmly until it clicks.";
+"placement.step2.tip" = "If using an all-in-one applicator that arrives pre-assembled, simply twist off the protective cap and continue to the next step.";
+"placement.step3.title" = "Step 3: Remove Safety Lock";
+"placement.step3.body" = "Remove the safety clip or protective ring from the applicator and peel off any adhesive liner without touching the adhesive or needle.";
+"placement.step3.tip" = "Do not press the launch button before the applicator is resting flat against your skin.";
+"placement.step4.title" = "Step 4: Press Button to Apply";
+"placement.step4.body" = "Place the applicator squarely against the prepared arm skin, press the top launch button firmly, then lift the applicator straight away.";
+"placement.step4.tip" = "Keep the applicator steady for a few seconds before lifting so the adhesive bonds evenly.";
+"placement.step5.title" = "Step 5: Smooth Adhesive and Scan";
+"placement.step5.body" = "Run your finger around the edge of the medical tape to secure it, then scan the GS1 QR code on the package to pair and start warm-up.";
+"placement.step5.tip" = "Warm-up takes about 1 to 2 hours before readings appear. Rated wear is 14 days for GS1.";

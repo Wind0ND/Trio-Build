@@ -13,71 +13,71 @@
       }
     },
     "Use another sensor" : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "改用其他传感器（保留原激活记录）"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用其他传感器（保留原激活记录）"
           }
         }
       }
     },
     "Abandon this unstarted lifetime request" : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "放弃此尚未尝试激活的寿命请求"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃此尚未尝试激活的寿命请求"
           }
         }
       }
     },
     "Resume the saved lifetime activation for this sensor. The original target is retained." : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "继续此传感器已保存的寿命激活流程，沿用首次确认的目标。"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续此传感器已保存的寿命激活流程，沿用首次确认的目标。"
           }
         }
       }
     },
     "Program lifetime when activating this new sensor" : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新传感器激活时写入寿命参数"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新传感器激活时写入寿命参数"
           }
         }
       }
     },
     "Uses the cloud-rated wear plus %lld extra days, capped at 30 days. Exact device readback is required before activation. Firmware acceptance and accuracy beyond rated wear are unverified; host glucose eligibility remains rated." : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "目标为云端额定寿命加 %lld 天，最多请求30天。激活前必须从设备精确读回目标。固件是否接受、超额定期限后的准确性仍待真机验证；传给主应用的血糖仍受额定期限限制。"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标为云端额定寿命加 %lld 天，最多请求30天。激活前必须从设备精确读回目标。固件是否接受、超额定期限后的准确性仍待真机验证；传给主应用的血糖仍受额定期限限制。"
           }
         }
       }
     },
     "Set Ottai extra wear days above zero in settings to enable this option." : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先在设置中将欧态延长佩戴天数设为大于0，才能启用此选项。"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先在设置中将欧态延长佩戴天数设为大于0，才能启用此选项。"
           }
         }
       }
     },
     "New-sensor lifetime (experimental)" : {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新传感器寿命写入（实验）"
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新传感器寿命写入（实验）"
           }
         }
       }
@@ -2620,6 +2620,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在解除与您账户的关联…"
+          }
+        }
+      }
+    },
+    "Gently press the tape around the edge of the Monitor to attach it firmly to the skin, then hold the top of your iPhone near the sensor to wake and activate it with NFC." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用手指沿传感器边缘胶带轻压抚平使其贴牢，随后将 iPhone 顶部靠近传感器，通过 NFC 一碰唤醒并自动激活连接。"
           }
         }
       }

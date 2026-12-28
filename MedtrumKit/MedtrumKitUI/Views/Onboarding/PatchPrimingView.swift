@@ -19,7 +19,7 @@ struct PatchPrimingView: View {
                 ])
 
                 Text(
-                    "Connect your pump base to a new patch and fill the patch with insulin. Then press the needle button and start priming.",
+                    "Connect your pump base to a new patch and fill the patch with insulin. Keeping the safety lock on, half-press the needle button and start priming.",
                     comment: "Patch priming screen: overview of the steps"
                 )
                 .fixedSize(horizontal: false, vertical: true)

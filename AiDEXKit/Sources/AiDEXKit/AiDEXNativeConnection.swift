@@ -58,7 +58,8 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
     var commands: [(UInt8, Data)] = []
     private var queuedWrite: (CBCharacteristic, Data)?
     var startDate: Date?
-    private var sessionMaximumMinutes = AiDEXProtocol.maximumActiveMinutes
+    private let persistedMaximumMinutes: Int
+    private var sessionMaximumMinutes: Int
     private var startupQueued = false
     private var streamingQueued = false
     var activationSession: AiDEXActivationSession
@@ -89,6 +90,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
 
     public init?(serial: String, peripheralID: UUID? = nil, pairKey: Data? = nil,
                  activateNewSensor: Bool = false, activationAttemptedAt: Date? = nil, expectedStart: Date? = nil,
+                 reportedLifetimeDays: Int? = nil,
                  activationLifetimeExtraDays: Int = 0, lifetimePreparationStarted: Bool = false,
                  restorationEnabled: Bool = true) {
         guard let matcher = AiDEXSerialMatcher(serial: serial),
@@ -96,6 +98,9 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         self.matcher = matcher
         self.material = material
         self.restorationEnabled = restorationEnabled
+        let initialMaximum = AiDEXProtocol.activeMinutes(forReportedDays: reportedLifetimeDays)
+        self.persistedMaximumMinutes = initialMaximum
+        self.sessionMaximumMinutes = initialMaximum
         selectedID = peripheralID
         savedPairKey = pairKey?.count == 16 ? pairKey : nil
         activationSession = AiDEXActivationSession(activateNewSensor: activateNewSensor,
@@ -183,7 +188,7 @@ public final class AiDEXNativeConnection: NSObject, CBCentralManagerDelegate, CB
         characteristics.removeAll(); outstandingServices.removeAll(); notificationQueue.removeAll()
         pairKey = nil; sessionKey = nil; awaitingPair = false; awaitingBond = false
         pendingCommand = nil; commands.removeAll(); queuedWrite = nil; startDate = nil
-        sessionMaximumMinutes = AiDEXProtocol.maximumActiveMinutes
+        sessionMaximumMinutes = max(sessionMaximumMinutes, persistedMaximumMinutes)
         startupQueued = false; streamingQueued = false; credentialPublished = false
         clockConfirmationAttempts = 0; consecutiveDataTimeouts = 0
     }

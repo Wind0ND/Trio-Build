@@ -107,3 +107,24 @@
 "settings.duration.minute" = "%ld 分钟";
 "settings.duration.minutes" = "%ld 分钟";
 "settings.percent" = "%ld%%";
+
+/* 敷贴与安装指南 */
+"onboarding.variant.placementGuide" = "敷贴与安装指南";
+"placement.title" = "硅基动感敷贴指南";
+"placement.back" = "上一步";
+"placement.next" = "下一步";
+"placement.step1.title" = "第 1 步：选位与消毒";
+"placement.step1.body" = "选择上臂后外侧平坦且脂肪较丰富的区域，用酒精棉片彻底擦拭消毒并等待皮肤完全风干。";
+"placement.step1.tip" = "避开疤痕、痣、骨骼突起处，并与胰岛素注射点保持至少 2.5 厘米距离。";
+"placement.step2.title" = "第 2 步：组装敷贴器";
+"placement.step2.body" = "撕开无菌传感器组件包封口，将敷贴器垂直对准底座卡槽用力向下压合，直至听到“咔哒”声。";
+"placement.step2.tip" = "若使用的是出厂已预装的一体式敷贴器，直接旋开保护盖进入下一步即可。";
+"placement.step3.title" = "第 3 步：取下安全扣";
+"placement.step3.body" = "取下敷贴器上的安全扣/限位卡，如有底胶保护纸请轻揭取下，切勿触碰胶面或内部软针。";
+"placement.step3.tip" = "敷贴器未平整紧贴皮肤前，切勿提前按压发射按钮。";
+"placement.step4.title" = "第 4 步：紧贴按压植入";
+"placement.step4.body" = "将敷贴器底面平稳紧贴消毒晾干的上臂皮肤，按下顶部发射按钮完成植入，随后垂直平稳移开敷贴器。";
+"placement.step4.tip" = "按下后可停留 2–3 秒再移开，有助于医用胶布均匀粘牢。";
+"placement.step5.title" = "第 5 步：抚平胶带并扫码配对";
+"placement.step5.body" = "用手指沿传感器周围胶带边缘轻压抚平，随后扫描包装盒或传感器上的 GS1 二维码完成配对与预热。";
+"placement.step5.tip" = "预热结束后自动出数（GS1 额定佩戴 14 天，如需软件延长期可在扩展设置开启）。";

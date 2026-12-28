@@ -19,6 +19,7 @@ struct SibionicsOnboardingView: View {
     /// The typed serial or pasted GS1 code, for a camera that cannot be used.
     @State private var manualEntry = ""
     @State private var selectedPhoto: PhotosPickerItem?
+    @State private var showingPlacementGuide = false
     /// True once the discovery screen has waited long enough to say it found
     /// nothing. The message still hides if a sensor arrives late.
     @State private var searchTimedOut = false
@@ -90,6 +91,9 @@ struct SibionicsOnboardingView: View {
                 ))
             }
             .onAppear { viewModel.refresh() }
+            .sheet(isPresented: $showingPlacementGuide) {
+                SibionicsPlacementGuideView()
+            }
             .task(id: selectedPhoto) {
                 guard let photo = selectedPhoto else { return }
                 await readSensorPhoto(photo)
@@ -214,6 +218,18 @@ struct SibionicsOnboardingView: View {
             }
 
             Section {
+                Button {
+                    showingPlacementGuide = true
+                } label: {
+                    Label(
+                        SibionicsUILocalized.string(
+                            "onboarding.variant.placementGuide",
+                            fallback: "Placement Guide"
+                        ),
+                        systemImage: "book.pages"
+                    )
+                }
+
                 Button {
                     viewModel.beginScanning()
                 } label: {
@@ -778,5 +794,194 @@ struct SibionicsOnboardingView: View {
         ))
         .font(.caption)
         .foregroundStyle(.secondary)
+    }
+}
+
+struct SibionicsPlacementStep: Identifiable {
+    let id: Int
+    let imageName: String
+    let title: String
+    let body: String
+    let tip: String
+}
+
+struct SibionicsPlacementGuideView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var step = 0
+
+    private var steps: [SibionicsPlacementStep] {
+        [
+            SibionicsPlacementStep(
+                id: 0,
+                imageName: "sibionics_step1",
+                title: SibionicsUILocalized.string("placement.step1.title", fallback: "Step 1: Choose and Clean Site"),
+                body: SibionicsUILocalized.string(
+                    "placement.step1.body",
+                    fallback: "Choose a flat area on the outer back of your upper arm. Wipe thoroughly with an alcohol pad and let the skin air-dry completely."
+                ),
+                tip: SibionicsUILocalized.string(
+                    "placement.step1.tip",
+                    fallback: "Avoid scars, moles, bony areas, or sites within 2.5 cm of an insulin injection."
+                )
+            ),
+            SibionicsPlacementStep(
+                id: 1,
+                imageName: "sibionics_step2",
+                title: SibionicsUILocalized.string("placement.step2.title", fallback: "Step 2: Assemble Applicator"),
+                body: SibionicsUILocalized.string(
+                    "placement.step2.body",
+                    fallback: "Peel open the sterile sensor pack, align the applicator directly over the sensor tray, and press straight down firmly until it clicks."
+                ),
+                tip: SibionicsUILocalized.string(
+                    "placement.step2.tip",
+                    fallback: "If using an all-in-one applicator that arrives pre-assembled, simply twist off the protective cap and continue to the next step."
+                )
+            ),
+            SibionicsPlacementStep(
+                id: 2,
+                imageName: "sibionics_step3",
+                title: SibionicsUILocalized.string("placement.step3.title", fallback: "Step 3: Remove Safety Lock"),
+                body: SibionicsUILocalized.string(
+                    "placement.step3.body",
+                    fallback: "Remove the safety clip or protective ring from the applicator and peel off any adhesive liner without touching the adhesive or needle."
+                ),
+                tip: SibionicsUILocalized.string(
+                    "placement.step3.tip",
+                    fallback: "Do not press the launch button before the applicator is resting flat against your skin."
+                )
+            ),
+            SibionicsPlacementStep(
+                id: 3,
+                imageName: "sibionics_step4",
+                title: SibionicsUILocalized.string("placement.step4.title", fallback: "Step 4: Press Button to Apply"),
+                body: SibionicsUILocalized.string(
+                    "placement.step4.body",
+                    fallback: "Place the applicator squarely against the prepared arm skin, press the top launch button firmly, then lift the applicator straight away."
+                ),
+                tip: SibionicsUILocalized.string(
+                    "placement.step4.tip",
+                    fallback: "Keep the applicator steady for a few seconds before lifting so the adhesive bonds evenly."
+                )
+            ),
+            SibionicsPlacementStep(
+                id: 4,
+                imageName: "sibionics_step5",
+                title: SibionicsUILocalized.string("placement.step5.title", fallback: "Step 5: Smooth Adhesive and Scan"),
+                body: SibionicsUILocalized.string(
+                    "placement.step5.body",
+                    fallback: "Run your finger around the edge of the medical tape to secure it, then scan the GS1 QR code on the package to pair and start warm-up."
+                ),
+                tip: SibionicsUILocalized.string(
+                    "placement.step5.tip",
+                    fallback: "Warm-up takes about 1 to 2 hours before readings appear. Rated wear is 14 days for GS1."
+                )
+            )
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                TabView(selection: $step) {
+                    ForEach(steps) { item in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                HStack(spacing: 12) {
+                                    Text("\(item.id + 1)")
+                                        .font(.headline)
+                                        .foregroundStyle(.white)
+                                        .frame(width: 30, height: 30)
+                                        .background(Circle().fill(Color.accentColor))
+                                    Text(item.title)
+                                        .font(.headline)
+                                }
+                                placementIllustration(named: item.imageName)
+
+                                Text(item.body)
+                                    .font(.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Image(systemName: "info.circle.fill")
+                                        .foregroundStyle(Color.accentColor)
+                                    Text(item.tip)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.accentColor.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .padding(16)
+                            .background(Color(UIColor.secondarySystemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .padding()
+                        }
+                        .tag(item.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+
+                VStack(spacing: 12) {
+                    HStack(spacing: 8) {
+                        ForEach(steps) { item in
+                            Circle()
+                                .fill(item.id == step ? Color.accentColor : Color.secondary.opacity(0.3))
+                                .frame(width: 7, height: 7)
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        if step > 0 {
+                            Button(SibionicsUILocalized.string("placement.back", fallback: "Back")) {
+                                withAnimation { step -= 1 }
+                            }
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                        }
+                        if step < steps.count - 1 {
+                            Button(SibionicsUILocalized.string("placement.next", fallback: "Next")) {
+                                withAnimation { step += 1 }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity)
+                        } else {
+                            Button(SibionicsUILocalized.string("onboarding.done", fallback: "Done")) {
+                                dismiss()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .padding()
+            }
+            .background(Color(UIColor.systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle(SibionicsUILocalized.string("placement.title", fallback: "SiBionics Placement Guide"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(SibionicsUILocalized.string("onboarding.done", fallback: "Done")) {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func placementIllustration(named name: String) -> some View {
+        if let image = UIImage(named: name, in: .main, compatibleWith: nil) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .frame(maxHeight: 230)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(6)
+                .background(Color(UIColor.tertiarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
     }
 }

@@ -6,10 +6,29 @@
 //  Licensed under the MIT License. See LICENSE in the project root.
 //
 
+import AudioToolbox
 import Combine
 @preconcurrency import CoreNFC
 import SwiftUI
+import UIKit
 import OttaiKit
+
+@MainActor enum OttaiPairingFeedback {
+    /// Apple Pay style crisp payment-success chime (SystemSoundID 1407) + success haptic.
+    static func playNFCWakeSuccess() {
+        AudioServicesPlaySystemSound(1407)
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
+    }
+
+    static func playActivationSuccess() {
+        AudioServicesPlaySystemSound(1407)
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
+    }
+}
 
 @MainActor final class OttaiPairingViewModel: ObservableObject {
     enum Phase {
@@ -217,6 +236,7 @@ import OttaiKit
         targetMAC: String?,
         wasScanned: Bool,
         dismissNFCOnMatch: Bool = false,
+        autoPairOnMatch: Bool = false,
         initialStatus: String? = nil
     ) {
         let previousTask = task
@@ -260,10 +280,19 @@ import OttaiKit
                 self.candidates = found
                 if let targetMAC {
                     if let match = OttaiWakeTargetMatcher.match(targetMAC: targetMAC, candidates: found) {
-                        if dismissNFCOnMatch { self.invalidatePendingWake() }
+                        if dismissNFCOnMatch {
+                            OttaiPairingFeedback.playNFCWakeSuccess()
+                            self.invalidatePendingWake()
+                        }
                         self.selectedMAC = match.mac
-                        self.phase = .confirming
                         self.errorMessage = nil
+                        OttaiDiagnosticEvent.record(.bleMatch, .matched, count: found.count)
+                        if autoPairOnMatch {
+                            self.task = nil
+                            self.pair()
+                            return
+                        }
+                        self.phase = .confirming
                         self.statusText = wasScanned
                             ? OttaiLocalizedString("The scanned sensor is awake. Confirm it is yours.",
                                 comment: "nfc wake matched QR sensor"
@@ -271,7 +300,6 @@ import OttaiKit
                             : OttaiLocalizedString("Sensor is awake. Confirm it is yours.",
                                 comment: "nfc wake matched selected sensor"
                             )
-                        OttaiDiagnosticEvent.record(.bleMatch, .matched, count: found.count)
                     } else {
                         if dismissNFCOnMatch && self.isWakingWithNFC { return }
                         self.selectedMAC = targetMAC
@@ -285,8 +313,17 @@ import OttaiKit
                     }
                 } else {
                     if !self.eligibleCandidates.isEmpty, dismissNFCOnMatch {
+                        OttaiPairingFeedback.playNFCWakeSuccess()
                         self.invalidatePendingWake()
                     } else if dismissNFCOnMatch && self.isWakingWithNFC {
+                        return
+                    }
+                    if autoPairOnMatch, self.eligibleCandidates.count == 1, let only = self.eligibleCandidates.first {
+                        self.selectedMAC = only.mac
+                        self.errorMessage = nil
+                        OttaiDiagnosticEvent.record(.bleMatch, .matched, count: 1)
+                        self.task = nil
+                        self.pair()
                         return
                     }
                     self.selectedMAC = nil
@@ -352,6 +389,7 @@ import OttaiKit
                 })
                 guard !Task.isCancelled else { return }
                 self.isFinished = true
+                OttaiPairingFeedback.playActivationSuccess()
                 OttaiDiagnosticEvent.record(.activation, .succeeded)
                 if self.reachedBindingStage {
                     OttaiDiagnosticEvent.record(.binding, .succeeded)
@@ -611,13 +649,14 @@ extension OttaiPairingViewModel {
         OttaiDiagnosticEvent.record(.nfc, .started, attempt: wakeAttempts)
         // Start BLE discovery in parallel with the NFC RF field so pure RF-wake or
         // ISO 15693 sensors that don't reply to tag detection still advance smoothly.
-        scanForTarget(targetMAC: target, wasScanned: wasScanned, dismissNFCOnMatch: true)
+        scanForTarget(targetMAC: target, wasScanned: wasScanned, dismissNFCOnMatch: true, autoPairOnMatch: true)
         OttaiNFCWaker.shared.begin { [weak self] result in
             Task { @MainActor in
                 guard let self, self.wakeGeneration == generation else { return }
                 self.isWakingWithNFC = false
                 switch result {
                 case .woke:
+                    OttaiPairingFeedback.playNFCWakeSuccess()
                     OttaiDiagnosticEvent.record(.nfc, .tagDetected, attempt: self.wakeAttempts)
                     // Always launch a fresh full BLE discovery window AFTER the NFC RF field
                     // actually woke the sensor; a pre-wake scan may have already exited early
@@ -625,6 +664,7 @@ extension OttaiPairingViewModel {
                     self.scanForTarget(
                         targetMAC: target,
                         wasScanned: wasScanned,
+                        autoPairOnMatch: true,
                         initialStatus: OttaiLocalizedString(
                             "NFC signal sent. Looking for the sensor's Bluetooth signal…",
                             comment: "nfc wake searching"

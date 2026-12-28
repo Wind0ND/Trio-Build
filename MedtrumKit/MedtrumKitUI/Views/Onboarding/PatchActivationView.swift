@@ -15,7 +15,7 @@ struct PatchActivationView: View {
                     .fontWeight(.semibold)
 
                 Text(
-                    "Priming is complete. Remove the safety lock, attach the patch to your body and press the needle button to insert the needle. Then activate the patch.",
+                    "Priming is complete. Attach the patch to your body, slide off the safety lock, and press the needle button to insert the cannula. Then activate the patch.",
                     comment: "Patch activation screen: overview of the steps"
                 )
                 .fixedSize(horizontal: false, vertical: true)

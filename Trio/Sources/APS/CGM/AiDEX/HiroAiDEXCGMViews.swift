@@ -44,6 +44,7 @@ extension HiroAiDEXCGMManager {
     @State private var invalidSerial = false
     @State private var activateNewSensor = false
     @State private var selectedSensor: AiDEXDiscoveredSensor?
+    @State private var showingPlacementGuide = false
     @StateObject private var discovery = AiDEXNearbyDiscovery()
 
     var body: some View {
@@ -53,6 +54,11 @@ extension HiroAiDEXCGMManager {
                     .font(.headline)
                 Text("Choose a nearby sensor or scan its package. Connect an existing session, or explicitly activate a new sensor here.")
                     .font(.footnote)
+                Button {
+                    showingPlacementGuide = true
+                } label: {
+                    Label(String(localized: "Placement Guide"), systemImage: "book.pages")
+                }
             }
             if let manager {
                 HiroAiDEXPreview(manager: manager) { complete(manager) }
@@ -136,6 +142,9 @@ extension HiroAiDEXCGMManager {
             }
         }
         .navigationTitle("AiDEX X")
+        .sheet(isPresented: $showingPlacementGuide) {
+            HiroAiDEXPlacementGuideView()
+        }
         .onAppear { if manager == nil { discovery.start() } }
         .onDisappear { discovery.stop(); manager?.stopSetup() }
     }
@@ -182,6 +191,7 @@ private struct HiroAiDEXSettingsView: View {
     let done: () -> Void
     @State private var confirmRemoval = false
     @State private var showAllReadings = false
+    @State private var showingPlacementGuide = false
     private let ticker = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     @State private var tick = Date()
 
@@ -202,6 +212,11 @@ private struct HiroAiDEXSettingsView: View {
                     if tick.timeIntervalSince(date) >= 360 { Text("No recent sensor reading").foregroundStyle(.orange) }
                 }
                 Button("Retry connection") { manager.retryConnection() }
+                Button {
+                    showingPlacementGuide = true
+                } label: {
+                    Label(String(localized: "Placement Guide"), systemImage: "book.pages")
+                }
             }
             if !manager.recentReadings.isEmpty {
                 Section("Recent Readings") {
@@ -249,6 +264,9 @@ private struct HiroAiDEXSettingsView: View {
                 .navigationTitle("Recent Readings")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showAllReadings = false } } }
             }
+        }
+        .sheet(isPresented: $showingPlacementGuide) {
+            HiroAiDEXPlacementGuideView()
         }
         .confirmationDialog("Remove this sensor?", isPresented: $confirmRemoval, titleVisibility: .visible) {
             Button("Remove this sensor", role: .destructive) { Task { await manager.delete(); done() } }
@@ -300,5 +318,155 @@ private struct HiroAiDEXReadingRow: View {
         if rate <= -2 { return "arrow.down" }
         if rate <= -1 { return "arrow.down.right" }
         return "arrow.right"
+    }
+}
+
+private struct HiroAiDEXPlacementStep: Identifiable {
+    let id: Int
+    let imageName: String
+    let title: String
+    let body: String
+    let tip: String
+}
+
+private struct HiroAiDEXPlacementGuideView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var step = 0
+
+    private var steps: [HiroAiDEXPlacementStep] {
+        [
+            HiroAiDEXPlacementStep(
+                id: 0,
+                imageName: "aidex_step1",
+                title: String(localized: "Step 1: Choose Site"),
+                body: String(localized: "Choose a flat area on your abdomen (at least 5 cm away from the navel) or the outer upper arm."),
+                tip: String(localized: "Avoid scars, moles, stretch marks, irritated skin, or sites within 2.5 cm of an insulin injection.")
+            ),
+            HiroAiDEXPlacementStep(
+                id: 1,
+                imageName: "aidex_step2",
+                title: String(localized: "Step 2: Clean and Air-Dry"),
+                body: String(localized: "Clean the chosen skin area thoroughly with an alcohol wipe and wait 1 to 2 minutes until completely dry."),
+                tip: String(localized: "Moisture or skin oil weakens adhesion and can cause the sensor to loosen early.")
+            ),
+            HiroAiDEXPlacementStep(
+                id: 2,
+                imageName: "aidex_step3",
+                title: String(localized: "Step 3: Open One-Piece Applicator"),
+                body: String(localized: "Twist off the protective bottom cover of the one-piece AiDEX X applicator and peel off the adhesive liner."),
+                tip: String(localized: "Do not touch the adhesive surface or the sterile needle inside the applicator.")
+            ),
+            HiroAiDEXPlacementStep(
+                id: 3,
+                imageName: "aidex_step4",
+                title: String(localized: "Step 4: Press Firmly to Apply"),
+                body: String(localized: "Hold the applicator flat against your skin and press firmly downward until the sensor deploys, then lift the shell away."),
+                tip: String(localized: "Keep the applicator steady and perpendicular to the skin during insertion.")
+            ),
+            HiroAiDEXPlacementStep(
+                id: 4,
+                imageName: "aidex_step5",
+                title: String(localized: "Step 5: Smooth Edge and Pair"),
+                body: String(localized: "Run your finger around the adhesive edge to secure it, then scan the package code or select the nearby sensor to activate."),
+                tip: String(localized: "Allow about 60 minutes for sensor warmup before readings appear. Standard wear is 15 days.")
+            )
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                TabView(selection: $step) {
+                    ForEach(steps) { item in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                HStack(spacing: 12) {
+                                    Text("\(item.id + 1)")
+                                        .font(.headline)
+                                        .foregroundStyle(.white)
+                                        .frame(width: 30, height: 30)
+                                        .background(Circle().fill(Color.accentColor))
+                                    Text(item.title)
+                                        .font(.headline)
+                                }
+                                Image(item.imageName)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: .infinity)
+                                    .frame(maxHeight: 230)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .padding(6)
+                                    .background(Color(UIColor.tertiarySystemGroupedBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                                Text(item.body)
+                                    .font(.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Image(systemName: "info.circle.fill")
+                                        .foregroundStyle(Color.accentColor)
+                                    Text(item.tip)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.accentColor.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .padding(16)
+                            .background(Color(UIColor.secondarySystemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .padding()
+                        }
+                        .tag(item.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+
+                VStack(spacing: 12) {
+                    HStack(spacing: 8) {
+                        ForEach(steps) { item in
+                            Circle()
+                                .fill(item.id == step ? Color.accentColor : Color.secondary.opacity(0.3))
+                                .frame(width: 7, height: 7)
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        if step > 0 {
+                            Button(String(localized: "Back")) {
+                                withAnimation { step -= 1 }
+                            }
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                        }
+                        if step < steps.count - 1 {
+                            Button(String(localized: "Next")) {
+                                withAnimation { step += 1 }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity)
+                        } else {
+                            Button(String(localized: "Done")) {
+                                dismiss()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .padding()
+            }
+            .background(Color(UIColor.systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle(String(localized: "AiDEX X Placement Guide"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done")) { dismiss() }
+                }
+            }
+        }
     }
 }

@@ -126,8 +126,8 @@ enum PatchInstructionSteps {
                 section: prime,
                 assetName: "step_prime",
                 body: String(
-                    localized: "With the safety lock still on, press the needle button, then tap \"Start priming\".",
-                    comment: "Prime step: press the needle button and start priming"
+                    localized: "With the safety lock still on, half-press the needle button until it clicks, then tap \"Start priming\".",
+                    comment: "Prime step: half-press the needle button and start priming"
                 ),
                 notes: [
                     notOnBodyNote,
@@ -166,16 +166,11 @@ enum PatchInstructionSteps {
             ),
             Draft(
                 section: apply,
-                assetName: "step_remove_safety_lock",
-                body: String(
-                    localized: "Slide the safety lock off horizontally.",
-                    comment: "Activation step: remove the safety lock"
-                )
-            ),
-            Draft(
-                section: apply,
                 assetName: "step_peel_liner",
-                body: String(localized: "Peel off the adhesive liners.", comment: "Activation step: peel off the liners")
+                body: String(
+                    localized: "Keep the safety lock on and peel off the adhesive liners.",
+                    comment: "Activation step: peel off the liners with safety lock on"
+                )
             ),
             Draft(
                 section: apply,
@@ -191,10 +186,22 @@ enum PatchInstructionSteps {
                 )
             ),
             Draft(
+                section: apply,
+                assetName: "step_remove_safety_lock",
+                body: String(
+                    localized: "Slide the safety lock off horizontally.",
+                    comment: "Activation step: remove the safety lock"
+                ),
+                notes: [.warning(String(
+                    localized: "Only remove the safety lock after the patch is firmly attached to your skin.",
+                    comment: "Activation step note: remove safety lock only after attaching"
+                ))]
+            ),
+            Draft(
                 section: insert,
                 assetName: "step_insert_needle",
                 body: String(
-                    localized: "Press the needle button with one quick motion to insert the needle, then tap \"Activate Patch\".",
+                    localized: "Press the needle button firmly in one quick motion to insert the cannula, then tap \"Activate Patch\".",
                     comment: "Activation step: insert the needle and activate"
                 )
             )

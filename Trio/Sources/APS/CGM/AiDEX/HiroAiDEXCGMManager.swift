@@ -268,12 +268,13 @@ final class HiroAiDEXCGMManager: NSObject, CGMManagerUI, ObservableObject, @unch
     @MainActor func startConnection() {
         guard connection == nil, !locked({ deleted }) else { return }
         #if !targetEnvironment(simulator)
-        let snapshot = locked { (selectedPeripheralID, activateNewSensor && timeline == nil, activationAttemptedAt, timeline?.startedAt, standardLifetimeActivation) }
+        let snapshot = locked { (selectedPeripheralID, activateNewSensor && timeline == nil, activationAttemptedAt, timeline?.startedAt, standardLifetimeActivation, reportedLifetimeDays) }
         let attempted = snapshot.2 ?? readActivationAttempt()
         let allowRestoration = cgmManagerDelegate != nil
         guard let native = AiDEXNativeConnection(serial: serial, peripheralID: snapshot.0, pairKey: readPairKey(),
                                                  activateNewSensor: snapshot.1, activationAttemptedAt: attempted,
                                                  expectedStart: snapshot.3,
+                                                 reportedLifetimeDays: snapshot.5,
                                                  activationLifetimeExtraDays: snapshot.1 && !snapshot.4 ? AiDEXActivationLifetimePreference.extraDays() : 0,
                                                  lifetimePreparationStarted: hasLifetimePreparationAttempt(),
                                                  restorationEnabled: allowRestoration) else { return }

@@ -13,8 +13,7 @@ import UIKit
 struct OttaiSensorPlacementView: View {
     var onDone: (() -> Void)?
 
-    /// The Ottai sensor is a self-contained disc with no applicator, so the
-    /// Ottai applicator walkthrough would be misleading. Same steps, own art.
+    /// Ottai uses its own one-piece applicator illustrations (`ottai_step1`..`ottai_step5`).
     var ottai = false
 
     @State private var step = 0
@@ -115,7 +114,7 @@ struct OttaiSensorPlacementView: View {
             }
 
         case 3:
-            stepCard(4, Text("Step 4", bundle: .ottaiUI, comment: "placement step 4 label"), images: art(["ottai_step4", "ottai_step5"], ["placement_step5", "placement_step6"])) {
+            stepCard(4, Text("Step 4", bundle: .ottaiUI, comment: "placement step 4 label"), images: art(["ottai_step4"], ["placement_step5", "placement_step6"])) {
                 Text(
                     "Place the Applicator over your arm, press the launch button on the top, and gently pull away the Applicator. The Monitor should now be attached to the skin.", bundle: .ottaiUI,
                     comment: "placement step 4 body"
@@ -146,9 +145,9 @@ struct OttaiSensorPlacementView: View {
             }
 
         default:
-            stepCard(5, Text("Step 5", bundle: .ottaiUI, comment: "placement step 5 label"), images: art(["ottai_step6", "ottai_step7"], ["placement_step7"])) {
+            stepCard(5, Text("Step 5", bundle: .ottaiUI, comment: "placement step 5 label"), images: art(["ottai_step5"], ["placement_step7"])) {
                 Text(
-                    "Gently press the tape around the edge of the Monitor to attach it firmly to the skin.", bundle: .ottaiUI,
+                    "Gently press the tape around the edge of the Monitor to attach it firmly to the skin, then hold the top of your iPhone near the sensor to wake and activate it with NFC.", bundle: .ottaiUI,
                     comment: "placement step 5 body"
                 )
                 callout(.note, Text("Note", bundle: .ottaiUI, comment: "placement note label")) {
@@ -232,13 +231,14 @@ struct OttaiSensorPlacementView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity)
-                    .frame(maxHeight: 180)
+                    .frame(maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
-        .padding(10)
+        .padding(8)
         .frame(maxWidth: .infinity)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color(UIColor.tertiarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private enum CalloutKind {
