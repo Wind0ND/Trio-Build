@@ -166,11 +166,20 @@ enum PatchInstructionSteps {
             ),
             Draft(
                 section: apply,
-                assetName: "step_peel_liner",
+                assetName: "step_remove_safety_lock",
                 body: String(
-                    localized: "Keep the safety lock on and peel off the adhesive liners.",
-                    comment: "Activation step: peel off the liners with safety lock on"
-                )
+                    localized: "After priming completes, slide the safety lock off horizontally so the needle retracts fully.",
+                    comment: "Activation step: remove the safety lock after priming"
+                ),
+                notes: [.warning(String(
+                    localized: "Do not press the needle button until the patch is firmly attached to your skin.",
+                    comment: "Activation step note: do not press needle button before attaching"
+                ))]
+            ),
+            Draft(
+                section: apply,
+                assetName: "step_peel_liner",
+                body: String(localized: "Peel off the adhesive liners.", comment: "Activation step: peel off the liners")
             ),
             Draft(
                 section: apply,
@@ -184,18 +193,6 @@ enum PatchInstructionSteps {
                     localized: "Run your finger around the entire edge of the adhesive pad and press the patch in place for 5 to 10 seconds.",
                     comment: "Activation step: secure the adhesive"
                 )
-            ),
-            Draft(
-                section: apply,
-                assetName: "step_remove_safety_lock",
-                body: String(
-                    localized: "Slide the safety lock off horizontally.",
-                    comment: "Activation step: remove the safety lock"
-                ),
-                notes: [.warning(String(
-                    localized: "Only remove the safety lock after the patch is firmly attached to your skin.",
-                    comment: "Activation step note: remove safety lock only after attaching"
-                ))]
             ),
             Draft(
                 section: insert,

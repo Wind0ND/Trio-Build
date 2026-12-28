@@ -39725,26 +39725,6 @@
         }
       }
     },
-    "Keep the safety lock on and peel off the adhesive liners." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保持安全锁就位，撕去贴泵底部的背胶保护纸。"
-          }
-        }
-      }
-    },
-    "Only remove the safety lock after the patch is firmly attached to your skin." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "务必先将贴泵牢固贴在皮肤上，再水平滑下安全锁，避免手持时误触弹针。"
-          }
-        }
-      }
-    },
     "Press the needle button firmly in one quick motion to insert the cannula, then tap \"Activate Patch\"." : {
       "localizations" : {
         "zh-Hans" : {
@@ -39755,12 +39735,32 @@
         }
       }
     },
-    "Priming is complete. Attach the patch to your body, slide off the safety lock, and press the needle button to insert the cannula. Then activate the patch." : {
+    "After priming completes, slide the safety lock off horizontally so the needle retracts fully." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "预充完成。先将贴泵贴牢在皮肤上，再水平滑下安全锁，快速按下进针按钮完成进针，最后激活贴泵。"
+            "value" : "排气/预充完成后，水平滑下并拔掉安全锁，让针头完全退到底。"
+          }
+        }
+      }
+    },
+    "Do not press the needle button until the patch is firmly attached to your skin." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在贴泵贴牢皮肤之前，切勿触碰或按下进针按钮。"
+          }
+        }
+      }
+    },
+    "Priming is complete. Slide off the safety lock, peel the liners, attach the patch to your body, and press the needle button to insert the cannula. Then activate the patch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预充完成。先水平拔下安全锁让针退到底，再撕去底纸、贴牢皮肤，最后按下进针按钮并激活贴泵。"
           }
         }
       }

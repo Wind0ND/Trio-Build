@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Added chime and haptic feedback with automatic pairing after NFC wake, preserved extended device lifetime across reconnects, and updated step-by-step setup guides and illustrations across supported accessories."
+    "whats_new": "Aligned patch activation step order and illustrations to remove the safety lock after priming before applying to the skin."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "新增 NFC 唤醒音效/震动反馈及一碰自动连接激活，修复延长期重连的时长保持问题，并全面校正和重绘各支持设备的图文安装指导。"
+    "whats_new": "校正贴泵激活步骤顺序与配图：排气完成后先拔下安全锁再贴敷皮肤与进针。"
   }
 }
