@@ -24,14 +24,24 @@ struct LiveActivityView: View {
             let isStale = context.isStale || privacy.isStale(at: Date())
             if isWatchOS {
                 HStack {
-                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 20)
+                    PrivacyCoverView(
+                        data: privacy.cover,
+                        preset: privacy.resolvedCoverPreset,
+                        size: 20,
+                        brightness: privacy.resolvedCoverBrightness
+                    )
                     Spacer()
                     PrivacyWaveformView(state: privacy, stale: isStale, height: 20, presentation: .standard)
                 }
                 .addLiveActivityModifiers(isWatchOS: true)
             } else {
                 HStack {
-                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 22)
+                    PrivacyCoverView(
+                        data: privacy.cover,
+                        preset: privacy.resolvedCoverPreset,
+                        size: 22,
+                        brightness: privacy.resolvedCoverBrightness
+                    )
                     Spacer(minLength: 12)
                     PrivacyWaveformView(state: privacy, stale: isStale, height: 22, presentation: .compact)
                         .frame(width: 24, height: 22)

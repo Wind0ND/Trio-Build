@@ -1870,6 +1870,17 @@
         }
       }
     },
+    "Cover brightness": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面亮度"
+          }
+        }
+      }
+    },
     "Quiet": {
       "extractionState": "manual",
       "localizations": {

@@ -18,6 +18,7 @@ func privacyText(_ key: String) -> String {
     private var shield: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var pendingAction: (() -> Void)?
+    private var pendingCancel: (() -> Void)?
     private var context: LAContext?
     private var authenticationGeneration = 0
     private var autoBiometricsAttemptedForCurrentLock = false
@@ -45,12 +46,18 @@ func privacyText(_ key: String) -> String {
         updateShield()
     }
 
-    public func requireAuthentication(_ action: @escaping () -> Void) {
+    public func requireAuthentication(_ action: @escaping () -> Void, onCancel: (() -> Void)? = nil) {
         guard configured else { action(); return }
         ensureShieldAttachedIfNeeded()
         if !isLocked {
-            guard shield != nil else { return }
+            guard shield != nil else {
+                onCancel?()
+                return
+            }
+            let replacedCancel = pendingCancel
             pendingAction = action
+            pendingCancel = onCancel
+            replacedCancel?()
             isStepUpPrompt = true
             autoBiometricsAttemptedForCurrentLock = false
             message = nil
@@ -61,7 +68,10 @@ func privacyText(_ key: String) -> String {
             }
             return
         }
+        let replacedCancel = pendingCancel
         pendingAction = action
+        pendingCancel = onCancel
+        replacedCancel?()
         isStepUpPrompt = false
         autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
@@ -72,21 +82,27 @@ func privacyText(_ key: String) -> String {
     public func cancelPendingAuthentication() {
         authenticationGeneration += 1
         context?.invalidate()
+        let cancel = pendingCancel
         pendingAction = nil
+        pendingCancel = nil
         isStepUpPrompt = false
         message = nil
         updateShield()
+        cancel?()
     }
 
     public func lockNow() {
         guard configured else { return }
         ensureShieldAttachedIfNeeded()
         guard shield != nil else { return }
+        let cancel = pendingCancel
         pendingAction = nil
+        pendingCancel = nil
         isStepUpPrompt = false
         autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         updateShield()
+        cancel?()
     }
 
     private func ensureShieldAttachedIfNeeded() {
@@ -113,11 +129,14 @@ func privacyText(_ key: String) -> String {
         }
         authenticationGeneration += 1
         context?.invalidate()
+        let cancel = pendingCancel
         pendingAction = nil
+        pendingCancel = nil
         isStepUpPrompt = false
         autoBiometricsAttemptedForCurrentLock = false
         isLocked = true
         showShield()
+        cancel?()
     }
 
     @objc private func becameActive() {
@@ -156,6 +175,7 @@ func privacyText(_ key: String) -> String {
         PrivacyPreference.record(stage: "authentication", outcome: "succeeded")
         let action = pendingAction
         pendingAction = nil
+        pendingCancel = nil
         action?()
     }
 
@@ -204,6 +224,7 @@ func privacyText(_ key: String) -> String {
             if reset {
                 try PrivacyVault.clear()
                 pendingAction = nil
+                pendingCancel = nil
                 isStepUpPrompt = false
                 isLocked = false
                 message = nil
@@ -222,6 +243,7 @@ func privacyText(_ key: String) -> String {
     func configure(method: PrivacyLockMethod, secret: String) async throws {
         try await Task.detached(priority: .userInitiated) { try PrivacyVault.configure(method: method, secret: secret) }.value
         pendingAction = nil
+        pendingCancel = nil
         isStepUpPrompt = false
         message = nil
         isLocked = UIApplication.shared.applicationState != .active
@@ -235,6 +257,7 @@ func privacyText(_ key: String) -> String {
         do {
             try PrivacyVault.clear()
             pendingAction = nil
+            pendingCancel = nil
             isStepUpPrompt = false
             message = nil
             isLocked = false

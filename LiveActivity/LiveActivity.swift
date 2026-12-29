@@ -16,7 +16,12 @@ struct LiveActivity: Widget {
             let island = DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     if let privacy = context.state.privacy {
-                        PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 22)
+                        PrivacyCoverView(
+                            data: privacy.cover,
+                            preset: privacy.resolvedCoverPreset,
+                            size: 22,
+                            brightness: privacy.resolvedCoverBrightness
+                        )
                             .frame(width: 24, height: 24)
                     } else {
                     LiveActivityExpandedLeadingView(
@@ -57,7 +62,12 @@ struct LiveActivity: Widget {
                 }
             } compactLeading: {
                 if let privacy = context.state.privacy {
-                    PrivacyCoverView(data: privacy.cover, preset: privacy.resolvedCoverPreset, size: 20)
+                    PrivacyCoverView(
+                        data: privacy.cover,
+                        preset: privacy.resolvedCoverPreset,
+                        size: 20,
+                        brightness: privacy.resolvedCoverBrightness
+                    )
                         .frame(width: 22, height: 22)
                 } else {
                 LiveActivityCompactLeadingView(

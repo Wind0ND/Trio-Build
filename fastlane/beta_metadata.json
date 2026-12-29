@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Added the band-percentage bar style and saturation/brightness tuning sliders for the private Live Activity, and aligned patch activation steps and illustrations to remove the safety lock after priming before skin attachment."
+    "whats_new": "Added a left-side cover brightness slider (35%–100%) for the private Live Activity, synced expanded progress tracks to custom palette tuning, rolled back slider drafts when viewing-lock auth is cancelled, and hardened core SQLite thread safety."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "隐私灵动岛新增「段内占比柱」波形样式及饱和度/亮度滑动微调（4 套配色转为推荐快捷档），并校正贴泵激活步骤与配图。"
+    "whats_new": "隐私灵动岛新增左侧「封面亮度（35%–100%）」调节滑块，展开态进度轨同步响应自定义饱和度/亮度，查看锁取消鉴权时自动回滚滑块草稿，并加固核心 SQLite 并发锁安全。"
   }
 }

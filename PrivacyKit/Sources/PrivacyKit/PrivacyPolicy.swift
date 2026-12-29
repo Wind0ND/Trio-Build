@@ -17,9 +17,11 @@ public enum PrivacyPreference {
     public static let coverModeKey = "privacy.cover.mode"
     public static let coverPresetKey = "privacy.cover.preset"
     public static let coverSeedKey = "privacy.cover.seed"
+    public static let coverBrightnessKey = "privacy.cover.brightness"
 
     public static let saturationRange: ClosedRange<Double> = 0.30 ... 1.00
     public static let brightnessRange: ClosedRange<Double> = 0.45 ... 1.00
+    public static let coverBrightnessRange: ClosedRange<Double> = 0.35 ... 1.00
 
     public static func clampedSaturation(_ value: Double) -> Double {
         guard value.isFinite else { return PrivacyPalettePreset.quiet.recommendedTuning.saturation }
@@ -31,6 +33,11 @@ public enum PrivacyPreference {
         return min(brightnessRange.upperBound, max(brightnessRange.lowerBound, value))
     }
 
+    public static func clampedCoverBrightness(_ value: Double) -> Double {
+        guard value.isFinite else { return 1.0 }
+        return min(coverBrightnessRange.upperBound, max(coverBrightnessRange.lowerBound, value))
+    }
+
     public static func storedSaturation(in defaults: UserDefaults = .standard) -> Double? {
         guard defaults.object(forKey: saturationKey) != nil else { return nil }
         return clampedSaturation(defaults.double(forKey: saturationKey))
@@ -39,6 +46,11 @@ public enum PrivacyPreference {
     public static func storedBrightness(in defaults: UserDefaults = .standard) -> Double? {
         guard defaults.object(forKey: brightnessKey) != nil else { return nil }
         return clampedBrightness(defaults.double(forKey: brightnessKey))
+    }
+
+    public static func storedCoverBrightness(in defaults: UserDefaults = .standard) -> Double {
+        guard defaults.object(forKey: coverBrightnessKey) != nil else { return 1.0 }
+        return clampedCoverBrightness(defaults.double(forKey: coverBrightnessKey))
     }
 
     public static var displayEnabled: Bool { UserDefaults.standard.bool(forKey: displayKey) }
@@ -285,6 +297,9 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
     public private(set) var showBaseline: Bool?
     public private(set) var coverPreset: String?
     public private(set) var palettePreset: String?
+    public private(set) var tunedSaturationPct: Int?
+    public private(set) var tunedBrightnessPct: Int?
+    public private(set) var coverBrightnessPct: Int?
 
     public init(
         readings: [PrivacyReading],
@@ -295,13 +310,18 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         meterStyle: PrivacyMeterStyle = .bars,
         colorMode: PrivacyColorMode = .perPoint,
         showBaseline: Bool = true,
-        coverPreset: PrivacyCoverPreset? = nil
+        coverPreset: PrivacyCoverPreset? = nil,
+        coverBrightness: Double = 1.0
     ) {
         self.meterStyle = meterStyle == .bars ? nil : meterStyle.rawValue
         self.colorMode = colorMode == .perPoint ? nil : colorMode.rawValue
         self.showBaseline = showBaseline ? nil : false
         self.coverPreset = coverPreset.flatMap { $0 == .vinylDark ? nil : $0.rawValue }
         self.palettePreset = palette.preset == .quiet ? nil : palette.preset.rawValue
+        self.tunedSaturationPct = palette.saturation.map { Int(($0 * 100).rounded()) }
+        self.tunedBrightnessPct = palette.brightness.map { Int(($0 * 100).rounded()) }
+        let coverPct = Int((PrivacyPreference.clampedCoverBrightness(coverBrightness) * 100).rounded())
+        self.coverBrightnessPct = coverPct >= 100 ? nil : coverPct
         // A future or invalid reading cannot become the color/freshness anchor.
         let valid = readings.filter { $0.mgDL.isFinite && $0.mgDL > 0 && $0.mgDL <= 1000 && $0.date <= now }
             .sorted { $0.date > $1.date }
@@ -359,6 +379,15 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
     public var resolvedShowBaseline: Bool { showBaseline ?? true }
     public var resolvedCoverPreset: PrivacyCoverPreset { PrivacyCoverPreset.resolved(rawValue: coverPreset) }
     public var resolvedPalettePreset: PrivacyPalettePreset { PrivacyPalettePreset.resolved(rawValue: palettePreset) }
+    public var resolvedPaletteColors: [PrivacyColor] {
+        let sat = tunedSaturationPct.map { Double($0) / 100.0 }
+        let bri = tunedBrightnessPct.map { Double($0) / 100.0 }
+        return PrivacyPalette(preset: resolvedPalettePreset, saturation: sat, brightness: bri).resolvedColors
+    }
+    public var resolvedCoverBrightness: Double {
+        guard let coverBrightnessPct else { return 1.0 }
+        return PrivacyPreference.clampedCoverBrightness(Double(coverBrightnessPct) / 100.0)
+    }
 
     public var waveformHeights: [Double?] { heights }
     public var wideWaveformHeights: [Double?] {
@@ -391,6 +420,13 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         return copy
     }
 
+    public func replacingCoverBrightness(_ brightness: Double) -> Self {
+        var copy = self
+        let pct = Int((PrivacyPreference.clampedCoverBrightness(brightness) * 100).rounded())
+        copy.coverBrightnessPct = pct >= 100 ? nil : pct
+        return copy
+    }
+
     public func replacingMeterStyle(_ style: PrivacyMeterStyle) -> Self {
         var copy = self
         copy.meterStyle = style == .bars ? nil : style.rawValue
@@ -401,7 +437,9 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         meterStyle: PrivacyMeterStyle,
         colorMode: PrivacyColorMode,
         showBaseline: Bool,
-        palettePreset: PrivacyPalettePreset? = nil
+        palettePreset: PrivacyPalettePreset? = nil,
+        tunedSaturation: Double? = nil,
+        tunedBrightness: Double? = nil
     ) -> Self {
         var copy = self
         copy.meterStyle = meterStyle == .bars ? nil : meterStyle.rawValue
@@ -409,6 +447,8 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         copy.showBaseline = showBaseline ? nil : false
         if let palettePreset {
             copy.palettePreset = palettePreset == .quiet ? nil : palettePreset.rawValue
+            copy.tunedSaturationPct = tunedSaturation.map { Int((PrivacyPreference.clampedSaturation($0) * 100).rounded()) }
+            copy.tunedBrightnessPct = tunedBrightness.map { Int((PrivacyPreference.clampedBrightness($0) * 100).rounded()) }
         }
         return copy
     }

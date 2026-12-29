@@ -37,6 +37,29 @@ final class PrivacyDisplayOptionsTests: XCTestCase {
         XCTAssertEqual(vivid.brightness, 1.0)
         XCTAssertEqual(Set(vivid.resolvedColors.map(\.hexValue)).count, 7)
         XCTAssertNotEqual(lowClamp.bandColor(mgDL: 5.5 * 18), vivid.bandColor(mgDL: 5.5 * 18))
+
+        let defaultState = PrivacyActivityState(readings: [], now: Date())
+        XCTAssertNil(defaultState.tunedSaturationPct)
+        XCTAssertNil(defaultState.tunedBrightnessPct)
+        XCTAssertNil(defaultState.coverBrightnessPct)
+        XCTAssertEqual(defaultState.resolvedCoverBrightness, 1.0)
+        XCTAssertEqual(defaultState.resolvedPaletteColors, PrivacyPalettePreset.quiet.colors)
+
+        let tunedState = PrivacyActivityState(
+            readings: [],
+            now: Date(),
+            palette: lowClamp,
+            coverBrightness: 0.20
+        )
+        XCTAssertEqual(tunedState.tunedSaturationPct, 30)
+        XCTAssertEqual(tunedState.tunedBrightnessPct, 45)
+        XCTAssertEqual(tunedState.coverBrightnessPct, 35)
+        XCTAssertEqual(tunedState.resolvedCoverBrightness, 0.35, accuracy: 0.001)
+        XCTAssertEqual(tunedState.resolvedPaletteColors, lowClamp.resolvedColors)
+
+        let restored = tunedState.replacingCoverBrightness(1.0)
+        XCTAssertNil(restored.coverBrightnessPct)
+        XCTAssertEqual(restored.resolvedCoverBrightness, 1.0)
     }
 
     func testThreeStylesAndPerPointVsMonochromeColoring() throws {

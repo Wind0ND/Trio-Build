@@ -42,14 +42,18 @@ extension LiveActivityAttributes.ContentState {
         )
         // A public chart no longer carries manual provenance. Wait for an accepted CGM snapshot.
         let readings: [PrivacyReading] = []
+        let coverBrightness = PrivacyPreference.storedCoverBrightness()
         let snapshot = previous?.privacy?
             .replacingCover(resolvedCover)
             .replacingCoverPreset(resolvedPreset)
+            .replacingCoverBrightness(coverBrightness)
             .replacingAppearance(
                 meterStyle: .stored(),
                 colorMode: .stored(),
                 showBaseline: PrivacyPreference.showBaseline,
-                palettePreset: .stored()
+                palettePreset: .stored(),
+                tunedSaturation: PrivacyPreference.storedSaturation(),
+                tunedBrightness: PrivacyPreference.storedBrightness()
             )
             ?? PrivacyActivityState(
                 readings: readings, now: Date(), palette: .stored(),
@@ -57,7 +61,8 @@ extension LiveActivityAttributes.ContentState {
                 meterStyle: .stored(),
                 colorMode: .stored(),
                 showBaseline: PrivacyPreference.showBaseline,
-                coverPreset: resolvedPreset
+                coverPreset: resolvedPreset,
+                coverBrightness: coverBrightness
             )
         let empty = LiveActivityAttributes.ContentAdditionalState(
             chart: [], rotationDegrees: 0, cob: 0, iob: 0, tdd: 0,
@@ -208,7 +213,8 @@ extension LiveActivityAttributes.ContentState {
             meterStyle: .stored(),
             colorMode: .stored(),
             showBaseline: PrivacyPreference.showBaseline,
-            coverPreset: resolvedCoverPreset
+            coverPreset: resolvedCoverPreset,
+            coverBrightness: PrivacyPreference.storedCoverBrightness()
         ) : nil
         let glucose = bg.glucose
         let formattedBG = glucose.formatted(for: units)

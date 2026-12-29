@@ -28,6 +28,7 @@ public struct PrivacySettingsView: View {
         ?? PrivacyPalettePreset.stored().recommendedTuning.saturation
     @State private var brightnessDraft: Double = PrivacyPreference.storedBrightness()
         ?? PrivacyPalettePreset.stored().recommendedTuning.brightness
+    @State private var coverBrightnessDraft: Double = PrivacyPreference.storedCoverBrightness()
     @State private var isCustomTuning: Bool = PrivacyPreference.storedSaturation() != nil || PrivacyPreference.storedBrightness() != nil
     @State private var message: String?
 
@@ -50,7 +51,7 @@ public struct PrivacySettingsView: View {
                 VStack(spacing: 10) {
                     // Compact Dynamic Island live preview
                     HStack {
-                        PrivacyCoverView(data: previewCoverData, preset: previewCoverPreset, size: 20)
+                        PrivacyCoverView(data: previewCoverData, preset: previewCoverPreset, size: 20, brightness: coverBrightnessDraft)
                         Spacer()
                         PrivacyWaveformView(state: previewState, stale: false, height: 18, presentation: .compact)
                     }
@@ -61,7 +62,7 @@ public struct PrivacySettingsView: View {
 
                     // Lock Screen compact card live preview
                     HStack {
-                        PrivacyCoverView(data: previewCoverData, preset: previewCoverPreset, size: 22)
+                        PrivacyCoverView(data: previewCoverData, preset: previewCoverPreset, size: 22, brightness: coverBrightnessDraft)
                         Spacer(minLength: 12)
                         PrivacyWaveformView(state: previewState, stale: false, height: 22, presentation: .compact)
                             .frame(width: 24, height: 22)
@@ -157,6 +158,25 @@ public struct PrivacySettingsView: View {
                     }
                 }
 
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(privacyText("Cover brightness"))
+                        Spacer()
+                        Text("\(Int((coverBrightnessDraft * 100).rounded()))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: $coverBrightnessDraft,
+                        in: PrivacyPreference.coverBrightnessRange,
+                        step: 0.01
+                    ) { editing in
+                        if !editing {
+                            commitCoverBrightness()
+                        }
+                    }
+                }
+
                 HStack(spacing: 4) {
                     ForEach(0 ..< 7, id: \.self) { index in
                         VStack(spacing: 3) {
@@ -218,7 +238,7 @@ public struct PrivacySettingsView: View {
 
                 case .randomDark, .randomAll:
                     HStack(spacing: 12) {
-                        PrivacyCoverView(data: nil, preset: previewCoverPreset, size: 36)
+                        PrivacyCoverView(data: nil, preset: previewCoverPreset, size: 36, brightness: coverBrightnessDraft)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(privacyText(coverName(previewCoverPreset ?? .vinylDark))).font(.subheadline)
                             Text(privacyText("Rotates automatically when the Live Activity is recreated."))
@@ -238,7 +258,7 @@ public struct PrivacySettingsView: View {
 
                 case .photo:
                     HStack {
-                        PrivacyCoverView(data: cover, preset: .vinylDark, size: 36)
+                        PrivacyCoverView(data: cover, preset: .vinylDark, size: 36, brightness: coverBrightnessDraft)
                         PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .compatible) {
                             Text(privacyText("Choose from Photos"))
                         }
@@ -419,6 +439,7 @@ public struct PrivacySettingsView: View {
         isCustomTuning = savedS != nil || savedB != nil
         saturationDraft = savedS ?? preset.recommendedTuning.saturation
         brightnessDraft = savedB ?? preset.recommendedTuning.brightness
+        coverBrightnessDraft = PrivacyPreference.storedCoverBrightness()
     }
 
     private func applyRecommendedPalette(_ preset: PrivacyPalettePreset) {
@@ -437,7 +458,7 @@ public struct PrivacySettingsView: View {
     private func commitCustomTuning() {
         let targetS = PrivacyPreference.clampedSaturation(saturationDraft)
         let targetB = PrivacyPreference.clampedBrightness(brightnessDraft)
-        lock.requireAuthentication {
+        lock.requireAuthentication({
             UserDefaults.standard.set(targetS, forKey: PrivacyPreference.saturationKey)
             UserDefaults.standard.set(targetB, forKey: PrivacyPreference.brightnessKey)
             isCustomTuning = true
@@ -445,7 +466,26 @@ public struct PrivacySettingsView: View {
             brightnessDraft = targetB
             PrivacyPreference.record(stage: "settings", outcome: "changed")
             PrivacyPreference.notifyChanged()
-        }
+        }, onCancel: {
+            syncTuningDraftFromStorage()
+        })
+    }
+
+    private func commitCoverBrightness() {
+        let target = PrivacyPreference.clampedCoverBrightness(coverBrightnessDraft)
+        lock.requireAuthentication({
+            if Int((target * 100).rounded()) >= 100 {
+                UserDefaults.standard.removeObject(forKey: PrivacyPreference.coverBrightnessKey)
+                coverBrightnessDraft = 1.0
+            } else {
+                UserDefaults.standard.set(target, forKey: PrivacyPreference.coverBrightnessKey)
+                coverBrightnessDraft = target
+            }
+            PrivacyPreference.record(stage: "cover", outcome: "changed")
+            PrivacyPreference.notifyChanged()
+        }, onCancel: {
+            syncTuningDraftFromStorage()
+        })
     }
 
     private var previewState: PrivacyActivityState {
@@ -464,7 +504,8 @@ public struct PrivacySettingsView: View {
             meterStyle: style,
             colorMode: cMode,
             showBaseline: showBaseline,
-            coverPreset: previewCoverPreset
+            coverPreset: previewCoverPreset,
+            coverBrightness: coverBrightnessDraft
         )
     }
 

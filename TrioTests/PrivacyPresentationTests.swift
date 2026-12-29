@@ -163,6 +163,34 @@ import UIKit
             }
             #expect(lit > 0, "Expected visible pixels for cover preset \(preset)")
         }
+        // Dimmed cover brightness must still render cleanly without Canvas and produce darker output than 100%.
+        let bright = PrivacyCoverView(data: nil, preset: .sunsetVivid, size: 22, brightness: 1.0)
+            .background(Color.black).environment(\.colorScheme, .dark)
+        let dimmed = PrivacyCoverView(data: nil, preset: .sunsetVivid, size: 22, brightness: 0.45)
+            .background(Color.black).environment(\.colorScheme, .dark)
+        @MainActor func totalLuma<V: View>(_ view: V) throws -> Int {
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let cgImage = try #require(renderer.cgImage)
+            let bytesPerRow = cgImage.width * 4
+            var bytes = [UInt8](repeating: 0, count: bytesPerRow * cgImage.height)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try #require(CGContext(
+                    data: buffer.baseAddress, width: cgImage.width, height: cgImage.height,
+                    bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                ))
+                context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+            }
+            var sum = 0
+            for idx in stride(from: 0, to: bytes.count, by: 4) {
+                sum += Int(bytes[idx]) + Int(bytes[idx + 1]) + Int(bytes[idx + 2])
+            }
+            return sum
+        }
+        let brightLuma = try totalLuma(bright)
+        let dimmedLuma = try totalLuma(dimmed)
+        #expect(dimmedLuma > 0 && dimmedLuma < brightLuma)
     }
 
     @Test("Overdue paused state renders subtly for all styles without crashing") @MainActor

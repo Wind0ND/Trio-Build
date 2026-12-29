@@ -87,19 +87,27 @@ public struct PrivacyCoverView: View {
     private let data: Data?
     private let preset: PrivacyCoverPreset
     private let size: CGFloat
+    private let brightness: Double
 
-    public init(data: Data?, preset: PrivacyCoverPreset? = nil, size: CGFloat = 24) {
+    public init(data: Data?, preset: PrivacyCoverPreset? = nil, size: CGFloat = 24, brightness: Double = 1.0) {
         self.data = data
         self.preset = preset ?? .vinylDark
         self.size = size
+        self.brightness = PrivacyPreference.clampedCoverBrightness(brightness)
     }
 
     public var body: some View {
+        let dimOpacity = max(0, min(0.65, 1.0 - brightness))
         Group {
             if let data, data.count <= 1200, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 vectorCover(preset)
+            }
+        }
+        .overlay {
+            if dimOpacity > 0.001 {
+                Color.black.opacity(dimOpacity)
             }
         }
         .frame(width: size, height: size)
@@ -579,7 +587,7 @@ public struct PrivacyWaveformView: View {
 
     private func progressTrackLayer(isStale: Bool) -> some View {
         let pct = CGFloat(min(0.96, max(0.04, state.progressFraction ?? 0.5)))
-        let gradientColors = state.resolvedPalettePreset.colors.map(\.swiftUIColor)
+        let gradientColors = state.resolvedPaletteColors.map(\.swiftUIColor)
         let usePerPointGradient = !isStale && state.resolvedColorMode == .perPoint
 
         return GeometryReader { proxy in
