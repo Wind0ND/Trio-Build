@@ -128,7 +128,7 @@ jobs:
               --sdk "$SDK_PATH"
           done
 
-      - name: Generate and sign Restart Live Activity shortcut
+      - name: Verify Restart Live Activity shortcut generation
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -138,16 +138,6 @@ jobs:
             --input "$RUNNER_TEMP/shortcut/unsigned.shortcut" \
             --output "$RUNNER_TEMP/shortcut/Restart-hiro-Live-Activity.shortcut"
           ls -lh "$RUNNER_TEMP/shortcut/Restart-hiro-Live-Activity.shortcut"
-
-      - name: Upload signed shortcut artifact
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: hiro-live-activity-shortcut
-          path: ${{ runner.temp }}/shortcut/Restart-hiro-Live-Activity.shortcut
-          retention-days: 1
-          if-no-files-found: ignore
 
   ios-app-tests:
     if: github.repository_owner != 'nightscout'

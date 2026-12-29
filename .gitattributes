@@ -1,0 +1,5 @@
+*.sh text eol=lf
+*.pbxproj text eol=lf
+*.py text eol=lf
+*.swift text eol=lf
+Fastfile text eol=lf
