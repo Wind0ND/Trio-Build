@@ -26,6 +26,19 @@ final class PrivacyDisplayOptionsTests: XCTestCase {
         XCTAssertEqual(PrivacyPalettePreset.resolved(rawValue: nil), .quiet)
     }
 
+    func testCustomSaturationAndBrightnessTuningClampsAndKeepsSevenDistinctColors() {
+        let lowClamp = PrivacyPalette(preset: .quiet, saturation: 0.0, brightness: 0.0)
+        XCTAssertEqual(lowClamp.saturation, PrivacyPreference.saturationRange.lowerBound)
+        XCTAssertEqual(lowClamp.brightness, PrivacyPreference.brightnessRange.lowerBound)
+        XCTAssertEqual(Set(lowClamp.resolvedColors.map(\.hexValue)).count, 7)
+
+        let vivid = PrivacyPalette(preset: .quiet, saturation: 1.5, brightness: 1.5)
+        XCTAssertEqual(vivid.saturation, 1.0)
+        XCTAssertEqual(vivid.brightness, 1.0)
+        XCTAssertEqual(Set(vivid.resolvedColors.map(\.hexValue)).count, 7)
+        XCTAssertNotEqual(lowClamp.bandColor(mgDL: 5.5 * 18), vivid.bandColor(mgDL: 5.5 * 18))
+    }
+
     func testThreeStylesAndPerPointVsMonochromeColoring() throws {
         let now = Date()
         let readings = [2.8, 3.5, 4.5, 5.5, 6.5, 8.6].enumerated().map { idx, mmol in

@@ -16,6 +16,16 @@ public enum PrivacyPalettePreset: String, CaseIterable, Identifiable, Sendable {
         return values.map(PrivacyColor.init(hex:))
     }
 
+    /// Recommended (saturation, brightness) slider starting points for each preset.
+    public var recommendedTuning: (saturation: Double, brightness: Double) {
+        switch self {
+        case .quiet:   return (0.62, 0.80)
+        case .clarity: return (0.95, 0.95)
+        case .pastel:  return (0.55, 0.98)
+        case .cinema:  return (0.42, 0.64)
+        }
+    }
+
     public static func resolved(rawValue: String?) -> Self {
         rawValue.flatMap(Self.init(rawValue:)) ?? .quiet
     }

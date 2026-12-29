@@ -24,6 +24,11 @@ public struct PrivacySettingsView: View {
     @State private var loadingCover = false
     @State private var cover = UserDefaults.standard.data(forKey: PrivacyPreference.coverKey)
     @State private var boundaryText = PrivacyPalette.stored().boundaries.map { formatBoundary($0) }
+    @State private var saturationDraft: Double = PrivacyPreference.storedSaturation()
+        ?? PrivacyPalettePreset.stored().recommendedTuning.saturation
+    @State private var brightnessDraft: Double = PrivacyPreference.storedBrightness()
+        ?? PrivacyPalettePreset.stored().recommendedTuning.brightness
+    @State private var isCustomTuning: Bool = PrivacyPreference.storedSaturation() != nil || PrivacyPreference.storedBrightness() != nil
     @State private var message: String?
 
     private static let bandLabels = ["<3", "3–4", "4–5", "5–6", "6–7", "7–8", "≥8"]
@@ -81,11 +86,75 @@ public struct PrivacySettingsView: View {
                     Text(privacyText("Monochrome fade")).tag(PrivacyColorMode.monochrome.rawValue)
                 }
 
-                Picker(privacyText("Color palette"), selection: protected($palette)) {
-                    Text(privacyText("Quiet balanced")).tag(PrivacyPalettePreset.quiet.rawValue)
-                    Text(privacyText("Clear 7-color")).tag(PrivacyPalettePreset.clarity.rawValue)
-                    Text(privacyText("Soft pastel")).tag(PrivacyPalettePreset.pastel.rawValue)
-                    Text(privacyText("Muted film")).tag(PrivacyPalettePreset.cinema.rawValue)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(privacyText("Recommended palettes"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(PrivacyPalettePreset.allCases) { item in
+                            let isSelected = !isCustomTuning && palette == item.rawValue
+                            Button {
+                                applyRecommendedPalette(item)
+                            } label: {
+                                Text(privacyText(shortPaletteName(item)))
+                                    .font(.footnote.weight(isSelected ? .semibold : .regular))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(isSelected ? Color.accentColor.opacity(0.18) : Color(.tertiarySystemFill))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(privacyText("Saturation"))
+                        Spacer()
+                        Text("\(Int((saturationDraft * 100).rounded()))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: $saturationDraft,
+                        in: PrivacyPreference.saturationRange,
+                        step: 0.01
+                    ) { editing in
+                        if editing {
+                            isCustomTuning = true
+                        } else {
+                            commitCustomTuning()
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(privacyText("Brightness"))
+                        Spacer()
+                        Text("\(Int((brightnessDraft * 100).rounded()))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: $brightnessDraft,
+                        in: PrivacyPreference.brightnessRange,
+                        step: 0.01
+                    ) { editing in
+                        if editing {
+                            isCustomTuning = true
+                        } else {
+                            commitCustomTuning()
+                        }
+                    }
                 }
 
                 HStack(spacing: 4) {
@@ -226,6 +295,7 @@ public struct PrivacySettingsView: View {
             if PrivacyCoverMode(rawValue: coverMode) == nil { coverMode = PrivacyCoverMode.stored().rawValue }
             if PrivacyCoverPreset(rawValue: coverPreset) == nil { coverPreset = PrivacyCoverPreset.vinylDark.rawValue }
             boundaryText = PrivacyPalette.stored().boundaries.map { Self.formatBoundary($0) }
+            syncTuningDraftFromStorage()
         }
         .sheet(isPresented: $showSetup, onDismiss: { method = lock.method }) {
             PrivacyLockSetup(method: method, controller: lock)
@@ -319,13 +389,67 @@ public struct PrivacySettingsView: View {
         })
     }
 
+    private var activePalette: PrivacyPalette {
+        let preset = PrivacyPalettePreset.resolved(rawValue: palette)
+        return PrivacyPalette(
+            boundaries: PrivacyPalette.stored().boundaries,
+            preset: preset,
+            saturation: isCustomTuning ? saturationDraft : nil,
+            brightness: isCustomTuning ? brightnessDraft : nil
+        )
+    }
+
     private var selectedColors: [PrivacyColor] {
-        PrivacyPalettePreset.resolved(rawValue: palette).colors
+        activePalette.resolvedColors
+    }
+
+    private func shortPaletteName(_ preset: PrivacyPalettePreset) -> String {
+        switch preset {
+        case .quiet: return "Quiet"
+        case .clarity: return "Clear"
+        case .pastel: return "Pastel"
+        case .cinema: return "Film"
+        }
+    }
+
+    private func syncTuningDraftFromStorage() {
+        let preset = PrivacyPalettePreset.resolved(rawValue: palette)
+        let savedS = PrivacyPreference.storedSaturation()
+        let savedB = PrivacyPreference.storedBrightness()
+        isCustomTuning = savedS != nil || savedB != nil
+        saturationDraft = savedS ?? preset.recommendedTuning.saturation
+        brightnessDraft = savedB ?? preset.recommendedTuning.brightness
+    }
+
+    private func applyRecommendedPalette(_ preset: PrivacyPalettePreset) {
+        lock.requireAuthentication {
+            palette = preset.rawValue
+            UserDefaults.standard.removeObject(forKey: PrivacyPreference.saturationKey)
+            UserDefaults.standard.removeObject(forKey: PrivacyPreference.brightnessKey)
+            isCustomTuning = false
+            saturationDraft = preset.recommendedTuning.saturation
+            brightnessDraft = preset.recommendedTuning.brightness
+            PrivacyPreference.record(stage: "settings", outcome: "changed")
+            PrivacyPreference.notifyChanged()
+        }
+    }
+
+    private func commitCustomTuning() {
+        let targetS = PrivacyPreference.clampedSaturation(saturationDraft)
+        let targetB = PrivacyPreference.clampedBrightness(brightnessDraft)
+        lock.requireAuthentication {
+            UserDefaults.standard.set(targetS, forKey: PrivacyPreference.saturationKey)
+            UserDefaults.standard.set(targetB, forKey: PrivacyPreference.brightnessKey)
+            isCustomTuning = true
+            saturationDraft = targetS
+            brightnessDraft = targetB
+            PrivacyPreference.record(stage: "settings", outcome: "changed")
+            PrivacyPreference.notifyChanged()
+        }
     }
 
     private var previewState: PrivacyActivityState {
         let now = Date()
-        let preset = PrivacyPalettePreset.resolved(rawValue: palette)
         let style = PrivacyMeterStyle.resolved(rawValue: meterStyle)
         let cMode = PrivacyColorMode.resolved(rawValue: colorMode)
         let sampleValuesMmolL: [Double] = [2.8, 3.3, 3.8, 4.3, 4.7, 5.1, 5.4, 5.8, 6.2, 6.7, 7.2, 7.6, 8.2, 8.6]
@@ -335,7 +459,7 @@ public struct PrivacySettingsView: View {
         return PrivacyActivityState(
             readings: readings,
             now: now,
-            palette: PrivacyPalette(boundaries: PrivacyPalette.stored().boundaries, preset: preset),
+            palette: activePalette,
             cover: previewCoverData,
             meterStyle: style,
             colorMode: cMode,
