@@ -71,6 +71,7 @@ public struct PrivacySettingsView: View {
 
                 Picker(privacyText("Waveform style"), selection: protected($meterStyle)) {
                     Text(privacyText("Audio bars")).tag(PrivacyMeterStyle.bars.rawValue)
+                    Text(privacyText("Band percentage bars")).tag(PrivacyMeterStyle.bandBars.rawValue)
                     Text(privacyText("Fluid wave")).tag(PrivacyMeterStyle.wave.rawValue)
                     Text(privacyText("Pulse dots")).tag(PrivacyMeterStyle.dots.rawValue)
                 }

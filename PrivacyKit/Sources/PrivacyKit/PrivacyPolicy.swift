@@ -114,6 +114,48 @@ public struct PrivacyPalette: Sendable {
         }
         return colors[6]
     }
+
+    /// Hard-cut pure band color without boundary blending, so adjacent band jumps stay unmistakable.
+    public func bandColor(mgDL: Double?) -> PrivacyColor {
+        guard let mgDL, mgDL.isFinite, mgDL > 0 else { return .unknown }
+        let value = mgDL / 18.0
+        let colors = preset.colors
+        for (index, boundary) in boundaries.enumerated() {
+            if value < boundary { return colors[index] }
+        }
+        return colors[6]
+    }
+
+    /// Position within the current glucose threshold band, mapped linearly to 0.18...1.00
+    /// so exact lower-boundary values (e.g. 5.0 mmol/L) stay clearly visible and distinct from 5.1.
+    public func bandFraction(mgDL: Double?) -> Double? {
+        guard let mgDL, mgDL.isFinite, mgDL > 0 else { return nil }
+        let value = mgDL / 18.0
+        let lo: Double
+        let hi: Double
+        if value < boundaries[0] {
+            lo = boundaries[0] - 1.0
+            hi = boundaries[0]
+        } else if value >= boundaries[boundaries.count - 1] {
+            lo = boundaries[boundaries.count - 1]
+            hi = lo + 4.0
+        } else {
+            var lower = boundaries[0]
+            var upper = boundaries[1]
+            for index in 0 ..< (boundaries.count - 1) {
+                if value < boundaries[index + 1] {
+                    lower = boundaries[index]
+                    upper = boundaries[index + 1]
+                    break
+                }
+            }
+            lo = lower
+            hi = upper
+        }
+        let span = max(0.1, hi - lo)
+        let pct = min(1.0, max(0.0, (value - lo) / span))
+        return 0.18 + 0.82 * pct
+    }
 }
 
 public struct PrivacyReading: Sendable {
@@ -188,7 +230,8 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
         } else {
             self.recoveredAt = nil
         }
-        color = palette.color(mgDL: valid.first?.mgDL)
+        let usesBandScale = meterStyle == .bandBars
+        color = usesBandScale ? palette.bandColor(mgDL: valid.first?.mgDL) : palette.color(mgDL: valid.first?.mgDL)
         self.cover = cover.flatMap { $0.count <= 1200 ? $0 : nil }
         guard let latest = valid.first else {
             heights = Array(repeating: nil, count: Self.compactSlotCount)
@@ -207,8 +250,13 @@ public struct PrivacyActivityState: Codable, Hashable, Sendable {
             let target = latest.date.addingTimeInterval(-Double(slot) * 300)
             let sample = valid.min { abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target)) }
             if let sample, abs(sample.date.timeIntervalSince(target)) < 150 {
-                computedHeights.append(Self.normalizedHeight(mgDL: sample.mgDL))
-                computedColors.append(palette.color(mgDL: sample.mgDL).hexValue)
+                if usesBandScale {
+                    computedHeights.append(palette.bandFraction(mgDL: sample.mgDL))
+                    computedColors.append(palette.bandColor(mgDL: sample.mgDL).hexValue)
+                } else {
+                    computedHeights.append(Self.normalizedHeight(mgDL: sample.mgDL))
+                    computedColors.append(palette.color(mgDL: sample.mgDL).hexValue)
+                }
             } else {
                 computedHeights.append(nil)
                 computedColors.append(nil)

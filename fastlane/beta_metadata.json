@@ -1,10 +1,10 @@
 {
   "en-US": {
     "description": "hiro is a personal test build with customizable on-screen presentation, viewing protection and device connectivity.",
-    "whats_new": "Aligned patch activation step order and illustrations to remove the safety lock after priming before applying to the skin."
+    "whats_new": "Added the band-percentage bar style for the private Live Activity, and aligned patch activation steps and illustrations to remove the safety lock after priming before skin attachment."
   },
   "zh-Hans": {
     "description": "hiro 是用于个人测试的应用版本，提供可自定义的界面展示、查看保护和设备连接功能。",
-    "whats_new": "校正贴泵激活步骤顺序与配图：排气完成后先拔下安全锁再贴敷皮肤与进针。"
+    "whats_new": "隐私灵动岛新增「段内占比柱」波形样式，并校正贴泵激活步骤与配图（排气后先拔下安全锁再贴敷皮肤与进针）。"
   }
 }

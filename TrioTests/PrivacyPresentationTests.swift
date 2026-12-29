@@ -92,7 +92,7 @@ import UIKit
         let state = PrivacyActivityState(readings: values.enumerated().map { idx, mmol in
             PrivacyReading(mgDL: mmol * 18, date: now.addingTimeInterval(-Double((values.count - 1 - idx) * 300)))
         }, now: now)
-        for style in [PrivacyMeterStyle.bars, .wave, .dots] {
+        for style in [PrivacyMeterStyle.bars, .bandBars, .wave, .dots] {
             for presentation in [PrivacyMeterPresentation.standard, .compact, .minimal] {
                 let width: Double = presentation == .minimal ? 16 : 24
                 let lit = try renderedLitPixels(state: state.replacingMeterStyle(style), stale: false, width: width, height: 18, presentation: presentation)
@@ -101,6 +101,39 @@ import UIKit
             let wideLit = try renderedLitPixels(state: state.replacingMeterStyle(style), stale: false, width: 240, height: 36, presentation: .wide)
             #expect(wideLit > 0, "Expected visible pixels for wide style \(style)")
         }
+    }
+
+    @Test("Band percentage bars keep 5.0 clearly visible, grow monotonically within a band, and hard-cut colors across boundaries")
+    func bandPercentageScaleAndHardCutColors() throws {
+        let palette = PrivacyPalette(boundaries: [3, 4, 5, 6, 7, 8], preset: .clarity)
+        let f49 = try #require(palette.bandFraction(mgDL: 4.9 * 18.0))
+        let f50 = try #require(palette.bandFraction(mgDL: 5.0 * 18.0))
+        let f51 = try #require(palette.bandFraction(mgDL: 5.1 * 18.0))
+        let f59 = try #require(palette.bandFraction(mgDL: 5.9 * 18.0))
+        let fLow = try #require(palette.bandFraction(mgDL: 2.0 * 18.0))
+        let fHighMid = try #require(palette.bandFraction(mgDL: 10.0 * 18.0))
+        let fHighCap = try #require(palette.bandFraction(mgDL: 13.0 * 18.0))
+
+        #expect(abs(f50 - 0.18) < 0.001)
+        #expect(f51 > f50 + 0.05)
+        #expect(f59 > f51 && f59 < 1.0)
+        #expect(f49 > 0.90)
+        #expect(abs(fLow - 0.18) < 0.001)
+        #expect(abs(fHighMid - 0.59) < 0.001)
+        #expect(abs(fHighCap - 1.0) < 0.001)
+
+        // Hard-cut band colors must not blend across 5.0 boundary.
+        #expect(palette.bandColor(mgDL: 4.95 * 18.0) == PrivacyPalettePreset.clarity.colors[2])
+        #expect(palette.bandColor(mgDL: 5.0 * 18.0) == PrivacyPalettePreset.clarity.colors[3])
+
+        let now = Date()
+        let readings = [4.9, 5.0, 5.5].enumerated().map { idx, mmol in
+            PrivacyReading(mgDL: mmol * 18.0, date: now.addingTimeInterval(-Double((2 - idx) * 300)))
+        }
+        let state = PrivacyActivityState(readings: readings, now: now, palette: palette, meterStyle: .bandBars)
+        #expect(state.resolvedMeterStyle == .bandBars)
+        #expect(state.color == PrivacyPalettePreset.clarity.colors[3])
+        #expect(abs((state.heights.last ?? nil ?? 0) - 0.59) < 0.001)
     }
 
     @Test("All 16 native vector cover presets render non-empty pixels without Canvas") @MainActor
@@ -138,7 +171,7 @@ import UIKit
         let state = PrivacyActivityState(readings: (0 ..< 6).map {
             PrivacyReading(mgDL: 108, date: now.addingTimeInterval(-Double($0) * 300))
         }, now: now)
-        for style in [PrivacyMeterStyle.bars, .wave, .dots] {
+        for style in [PrivacyMeterStyle.bars, .bandBars, .wave, .dots] {
             let lit = try renderedLitPixels(state: state.replacingMeterStyle(style), stale: true, width: 20, height: 18, presentation: .compact)
             #expect(lit > 0, "Expected subtle paused pixels for style \(style)")
         }

@@ -397,12 +397,19 @@ public struct PrivacyWaveformView: View {
         let style = state.resolvedMeterStyle
 
         Group {
-            if isWide && style == .bars {
+            if isWide && (style == .bars || style == .bandBars) {
                 VStack(spacing: 5) {
-                    barsLayer(isStale: isStale, wide: true)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: max(12, effectiveHeight - 12))
-                        .clipped()
+                    if style == .bandBars {
+                        bandBarsLayer(isStale: isStale, wide: true)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: max(12, effectiveHeight - 12))
+                            .clipped()
+                    } else {
+                        barsLayer(isStale: isStale, wide: true)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: max(12, effectiveHeight - 12))
+                            .clipped()
+                    }
 
                     progressTrackLayer(isStale: isStale)
                         .frame(maxWidth: .infinity)
@@ -435,6 +442,8 @@ public struct PrivacyWaveformView: View {
         switch style {
         case .bars:
             barsLayer(isStale: isStale, wide: wide)
+        case .bandBars:
+            bandBarsLayer(isStale: isStale, wide: wide)
         case .wave:
             waveLayer(isStale: isStale, wide: wide)
         case .dots:
@@ -506,6 +515,62 @@ public struct PrivacyWaveformView: View {
                             .fill(metrics.fill)
                             .frame(width: barW, height: metrics.height)
                             .position(x: x + barW / 2, y: midY)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bottom-aligned vertical bars whose height represents the percentage within
+    /// the reading's own color band (linearly mapped 0.18...1.00, no dim background tracks).
+    private func bandBarsLayer(isStale: Bool, wide: Bool) -> some View {
+        let count = wide ? 14 : (presentation == .minimal ? 5 : 6)
+        let slots = slotValues(count: count, wide: wide)
+        let padX: CGFloat = wide ? 2.0 : 0.7
+        let padY: CGFloat = 1.0
+        let gap: CGFloat = wide ? 3.2 : (presentation == .minimal ? 1.1 : 1.4)
+        let isMono = state.resolvedColorMode == .monochrome
+        let mutedGray = Color.secondary.opacity(0.42)
+
+        return GeometryReader { proxy in
+            let size = proxy.size
+            if size.width > 0, size.height > 0 {
+                let availW = max(1, size.width - padX * 2)
+                let bw = max(1.0, (availW - gap * CGFloat(count - 1)) / CGFloat(count))
+                let maxH = max(2, size.height - padY * 2)
+                let bottomY = size.height - padY
+
+                ZStack(alignment: .topLeading) {
+                    if state.resolvedShowBaseline && !isStale {
+                        // Subtle 50% mid-band reference line (0.18 + 0.82 * 0.5 = 0.59).
+                        let midBandY = bottomY - maxH * 0.59
+                        PrivacyHorizontalGuidesShape(ys: [midBandY], padX: padX)
+                            .stroke(.white.opacity(0.16), style: StrokeStyle(lineWidth: wide ? 0.7 : 0.55, dash: [2, 2.5]))
+                    }
+
+                    ForEach(0 ..< slots.count, id: \.self) { i in
+                        let slot = slots[i]
+                        let t = count > 1 ? Double(i) / Double(count - 1) : 1.0
+                        let x = padX + CGFloat(i) * (bw + gap)
+                        let isLast = i == count - 1
+                        let barW = (!wide && isLast) ? max(1.0, min(size.width - x, bw * 1.14)) : bw
+                        let metrics: (height: CGFloat, fill: Color) = {
+                            if isStale {
+                                return (max(2.2, maxH * 0.18), mutedGray)
+                            }
+                            guard let raw = slot.value, raw.isFinite else {
+                                return (max(2.0, maxH * 0.14), Color.secondary.opacity(0.22))
+                            }
+                            let frac = min(1.0, max(0.18, raw))
+                            let bh = max(2.4, maxH * frac)
+                            let opacity = isMono ? (0.38 + 0.62 * t) : (0.54 + 0.46 * t)
+                            return (bh, slot.color.opacity(opacity))
+                        }()
+
+                        Capsule()
+                            .fill(metrics.fill)
+                            .frame(width: barW, height: metrics.height)
+                            .position(x: x + barW / 2, y: bottomY - metrics.height / 2)
                     }
                 }
             }

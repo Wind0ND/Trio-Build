@@ -26,7 +26,7 @@ public enum PrivacyPalettePreset: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum PrivacyMeterStyle: String, CaseIterable, Identifiable, Sendable {
-    case bars, wave, dots
+    case bars, bandBars, wave, dots
     public var id: String { rawValue }
 
     public static func resolved(rawValue: String?) -> Self {
